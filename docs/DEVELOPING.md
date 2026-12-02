@@ -912,6 +912,13 @@ What is known so far:
   `[HEALTH]`. Since KPCR.Irql reads 0 outside the gate, a DPC goes through
   the raise and DirectSound's critical section too, where the console's
   DPC would skip both.
+- **Not only DPCs** (2026-12-02 soak, 2936 ms): a guest thread raised at
+  `0x0030E3A3` and then blocked in RtlEnterCriticalSection (the shadow
+  `EnterCriticalSection`) while a thread that was raising owned the
+  section. Toolkit `bbffe8a`: any thread holding the dispatch lock lets go
+  of it for the blocking wait (`xbox_DispatchLockDropForWait`, logged as
+  `[IRQL] ... lets go of the dispatch lock`; `RECOMP_CS_KEEP_DISPATCH=1`
+  restores the old way). Not yet seen firing in a soak.
 - `sub_00317C9B` / `sub_00317E25`: XACT elapsed-time reads
   (KeQuerySystemTime), one call each, not loops.
 - XACT's stream reader thread is `sub_003120E9` → `sub_003123A9`. Its loop:
