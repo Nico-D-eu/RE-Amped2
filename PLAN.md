@@ -2244,6 +2244,37 @@ Open:
   author whether a prepare-like step is planned.
 - [ ] `game.dumps` from Redump (verified-disc badge), cosmetic.
 
+### Phase 29: 0.6.0 — upstream sync, frame rate, wide screens, AUR
+
+**Goal:** players' requests from 0.5.0 (higher frame rates, ultrawide), the
+toolkit on upstream v0.18, RecompLauncher's changed spec, and an easy Linux
+install on Arch-based distros.
+
+Done (2026-12-02):
+- [x] xboxrecomp fork merged with upstream v0.18.0; the game regenerated
+  with its lifter (unimplemented sites 230 -> 167). `sub_002629C8` in
+  `config/no_optimize.txt` (MSVC took 40+ min on it).
+- [x] `FrameRate` (60 / display / 30-1000 / unlimited): the toolkit's
+  pacers. The game steps by measured time (frame timer `sub_000269E0`), so
+  its speed doesn't change. ML1 is CPU-bound at ~75-80 fps on a mid-range PC.
+- [x] `AspectRatio` (16:9 / 21:9 / 32:9 / W:H / window): camera aspect in
+  `sub_0015F810`, GUI squeezed about x = 0 in SetWorld `sub_00247D90`,
+  presentation at the wide shape and black bars on D3D11 and GL (both
+  window modes).
+- [x] RecompLauncher: `inputs`, `keeps_copy`, `wrong-input`, "Already
+  built", `RE-Amped2-Prepare.exe`; settings Frame rate and Screen shape.
+- [x] Linux: AUR package `re-amped2` (tools/linux/aur.sh, CI job `aur`) and
+  `install.sh --rebuild`.
+
+Open:
+- [ ] The hourly XACT hitch (dispatch lock held from guest `0x0030E3A3`
+  while a DirectSound critical section is taken).
+- [ ] Frame rate and screen shape in the RE-Amped2 menus.
+- [ ] The save indicator still draws at the far right on wide screens
+  (outside the 16:9 middle).
+- [ ] Faster levels at high frame rates: the guest code plus the push-buffer
+  executor take ~13 ms a frame in ML1.
+
 ## Risks
 
 | Risk | Impact | Mitigation |
