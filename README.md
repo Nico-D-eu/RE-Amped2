@@ -131,6 +131,48 @@ The roadmap, including the console plans, is in [PLAN.md](PLAN.md).
   missing (see below), they need up to 7 GB more on drive C:.
 - **An internet connection** during the install, for the build tools.
 
+### What to expect
+
+RE-Amped2 runs at 60 fps by default, as the original did, at 720p or
+whatever resolution you pick. Two things set how far beyond that it goes:
+
+- **Frame rate (`FrameRate`) depends mostly on your CPU**, one fast core in
+  particular: the game's own code and the translation of its graphics
+  commands take most of each frame. More cores don't help much.
+- **Resolution (`RenderScale`, and wider `AspectRatio`) depends on your
+  GPU.** The game is light by today's standards, so any dedicated graphics
+  card from the last ten years handles 4K; integrated graphics are the
+  ones that feel it.
+
+Measured on a riding level (ML1, frame rate unlimited, average and slowest
+10 seconds):
+
+| PC | OS | 720p | 1440p | 4K |
+|---|---|---|---|---|
+| Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 80 fps (73) | 84 fps (76) | 83 fps (75) |
+| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 78 fps (70) | 64 fps (57) | not tried |
+| Galaxy S25 (2025 phone) | Android | 58–60 fps at 60 | | |
+| Huawei Mate 10 Pro (2017 phone) | Android | about 19 fps | | |
+
+What other PCs should manage, **estimated** from the laptop above (no
+measurements yet; reports with your numbers are very welcome, F3 shows the
+frame rate):
+
+| Range | Example | Expect |
+|---|---|---|
+| Entry | Windows: Core i5-4590 or Ryzen 5 1600, GTX 1050 or RX 560 | 60 fps at 1080p. Little room above 60 |
+| Entry | Linux: Ryzen 5 5500U laptop, Radeon integrated graphics (Mesa) | 60 fps at 720p–1080p |
+| Mid | Windows: Core i5-12400 or Ryzen 5 5600, RTX 3060 or RX 6600 | 60 fps at 4K; about 100 fps uncapped |
+| Mid | Linux: Ryzen 5 5600, Radeon RX 6600 (Mesa) | 60 fps at 1440p–4K; about 100 fps uncapped |
+| High | Windows: Ryzen 7 7800X3D or Core i7-13700K, RTX 4070 or better | 4K at 120 fps or more, 21:9 included |
+| High | Linux: Ryzen 7 7700X, Radeon RX 7800 XT (Mesa) | 4K at 120 fps or more |
+
+The higher frame rates hold best in the menus; busy stretches of a level
+dip first. Whatever the frame rate, the game plays at its normal speed.
+On Linux you need OpenGL 3.3 (4.2 for the RE-Amped2 look); Linux is still
+a preview and has only been measured under WSL2, where it holds 60 fps on
+the laptop above.
+
 ### Install
 
 1. Download **`RE-Amped2-Setup.exe`** from the
