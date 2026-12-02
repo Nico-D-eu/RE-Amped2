@@ -2938,3 +2938,93 @@ void sub_00292F33(void)
     }
     sub_00292F33_gen();
 }
+
+/* ── Wide and ultrawide screens (RECOMP_ASPECT, ini [Display] AspectRatio) ──
+ *
+ * The game's own widescreen mode renders 1280x720 at 16:9. For a wider
+ * screen the frame keeps that size, but the 3D is drawn with a projection
+ * as wide as the screen (the camera's aspect below) and the presenter
+ * stretches the frame to that shape (xbox_AspectRatio in the toolkit's
+ * presenters), so the world fills the screen at its true proportions with
+ * more of it to the sides. The GUI (menus, HUD, text) is laid out for 16:9,
+ * so its drawing is squeezed back by 16:9 over the screen's aspect about the
+ * centre (SetWorld below): it stays at its own proportions, centred, and
+ * backgrounds meant to fill the screen get bars at the sides. Nothing
+ * changes at 16:9 or in the 4:3 mode. */
+extern double xbox_AspectRatio(double window_aspect);   /* toolkit, kernel.h */
+
+static int amped2_gui_is_169(void)
+{
+    uint32_t gui = MEM32(0x0038CDF4);
+    float sw, sh;
+    if (!gui)
+        return 0;
+    sw = (float)MEM32(gui + 0x1380);
+    sh = (float)MEM32(gui + 0x1384);
+    return sh > 0.f && sw / sh > 1.7f && sw / sh < 1.8f;
+}
+
+/*
+ * 0x0015F810: the camera's update (eax = camera). When the dirty byte +0x170
+ * is set it rebuilds the projection (vtable +0xC); +0x184 is the aspect,
+ * which the camera setup writes as 16:9 (0x3FE38E39, at 0x001D85F3) or 4:3
+ * (0x001D8618) for the video mode. A 16:9 aspect, or the wide one written
+ * here before (the window's shape can change), becomes the screen's, and the
+ * dirty byte makes the camera use it.
+ */
+extern void sub_0015F810_gen(void);
+void sub_0015F810(void)
+{
+    static uint32_t s_wide_bits;            /* the aspect this wrote last */
+    uint32_t cam = g_eax;
+    double a = xbox_AspectRatio(0);         /* the window's shape if "window" */
+
+    if (cam && a > 0) {
+        uint32_t cur = MEM32(cam + 0x184), want;
+        float f = (float)a;
+        memcpy(&want, &f, 4);
+        if ((cur == 0x3FE38E39u || (s_wide_bits && cur == s_wide_bits)) && cur != want) {
+            MEM32(cam + 0x184) = want;
+            MEM8(cam + 0x170) = 1;
+            s_wide_bits = want;
+        }
+    }
+    sub_0015F810_gen();
+}
+
+/*
+ * 0x00247D90: the GUI device's SetWorld (thiscall: ecx the device
+ * [0x0038CDFC], [esp+4] the world, ret 4), which copies the 4x4 world to
+ * device +0x10 and sets +0x191; the glyph and quad batches use that copy.
+ * On a wide screen the copy is squeezed horizontally by k = (16/9) / aspect
+ * about the screen's centre: x' = k*x + (1-k)*cx, so every GUI element keeps
+ * its 16:9 proportions once the frame is stretched to the screen.
+ * AMPED2_WIDE_CX=<px> overrides the centre (the GUI's x where the screen's
+ * middle is; 640 = half of the 1280 wide mode).
+ */
+extern void sub_00247D90_gen(void);
+void sub_00247D90(void)
+{
+    static float s_cx = -1.f;
+    uint32_t dev = g_ecx;
+    double a = xbox_AspectRatio(0);
+
+    sub_00247D90_gen();
+    if (!dev || a <= 0 || !amped2_gui_is_169())
+        return;
+    if (s_cx < 0.f) {
+        const char *e = getenv("AMPED2_WIDE_CX");
+        uint32_t gui = MEM32(0x0038CDF4);
+        s_cx = e && *e ? (float)atof(e) : (gui ? (float)MEM32(gui + 0x1380) * 0.5f : 640.f);
+    }
+    {
+        float k = (float)((16.0 / 9.0) / a), m[16];
+        int r;
+        memcpy(m, XBOX_PTR(dev + 0x10), sizeof m);
+        /* Row vectors (v * M): column 0 makes x. */
+        for (r = 0; r < 3; r++)
+            m[r * 4 + 0] *= k;
+        m[12] = k * m[12] + (1.f - k) * s_cx * m[15];
+        memcpy(XBOX_PTR(dev + 0x10), m, sizeof m);
+    }
+}

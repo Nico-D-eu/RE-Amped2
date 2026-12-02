@@ -34,18 +34,23 @@
 .PARAMETER Python
     The python.exe to run the toolkit with, instead of the py launcher's
     `py -3` (the installer passes the one in its own virtual environment).
+.PARAMETER Toolkit
+    The xboxrecomp checkout to run (default: ..\xboxrecomp beside the
+    project), e.g. a worktree of a branch that is not merged yet.
 #>
 param(
     [switch]$Ghidra,
     [switch]$SkipAnalysis,
     [string[]]$RecompArgs = @(),
-    [string]$Python = ''
+    [string]$Python = '',
+    [string]$Toolkit = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
 $Project = Split-Path -Parent $PSScriptRoot
-$Toolkit = Join-Path (Split-Path -Parent $Project) 'xboxrecomp'
+if (-not $Toolkit) { $Toolkit = Join-Path (Split-Path -Parent $Project) 'xboxrecomp' }
+$Toolkit = (Resolve-Path $Toolkit).Path
 $Ghidra_Home = Join-Path (Split-Path -Parent $Project) 'Ghidra'
 $Xbe     = Join-Path $Project 'game\default.xbe'
 $GenDir  = Join-Path $Project 'src\recomp\gen'

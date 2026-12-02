@@ -1112,6 +1112,16 @@ static const char k_ini_default[] =
     "; In the 16:9 mode the game stretches its 4:3 menus; 1 (default) draws\r\n"
     "; their text at its own proportions, 0 leaves it stretched.\r\n"
     ";TextAspect=1\r\n"
+    "; Frame rate: 60 (default, the Xbox's own), display (your monitor's\r\n"
+    "; refresh rate), a number such as 120 or 144, or unlimited. The game\r\n"
+    "; measures its own frame time, so it plays at the same speed; how high\r\n"
+    "; it goes depends on your PC.\r\n"
+    ";FrameRate=60\r\n"
+    "; Screen shape: 16:9 (default), 21:9, 32:9, another width:height, or\r\n"
+    "; window (the window's own shape). Wider than 16:9 shows more of the\r\n"
+    "; mountain to the sides; menus and the HUD stay 16:9 in the middle.\r\n"
+    "; Needs the widescreen mode (VideoModes with widescreen, the default).\r\n"
+    ";AspectRatio=16:9\r\n"
     "\r\n"
     "[Input]\r\n"
     "; default: arrows = d-pad, Z X A S = A B X Y, Q/E = white/black,\r\n"
@@ -1497,6 +1507,8 @@ static void load_settings(void)
         { "Display", "Upscale",        "RECOMP_GPU_UPSCALE" },
         { "Display", "Sharpen",        "RECOMP_GPU_SHARPEN" },
         { "Display", "TextAspect",     "AMPED2_TEXT_ASPECT" },
+        { "Display", "FrameRate",      "RECOMP_FRAME_RATE" },
+        { "Display", "AspectRatio",    "RECOMP_ASPECT" },
         { "Input",   "KeyboardPreset", "RECOMP_KEYMAP_PRESET" },
         { "Input",   "KeyMap",         "RECOMP_KEYMAP" },
         { "Input",   "DeadZone",       "RECOMP_PAD_DEADZONE" },

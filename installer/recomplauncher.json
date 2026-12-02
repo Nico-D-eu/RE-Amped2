@@ -151,6 +151,86 @@
       }
     },
     {
+      "id": "framerate",
+      "label": "Frame rate",
+      "help": "The game plays at the same speed at any rate; how high it goes depends on your PC.",
+      "choices": [
+        {
+          "label": "60 (the Xbox's own)",
+          "set": {
+            "Display/FrameRate": "60"
+          }
+        },
+        {
+          "label": "Your monitor's refresh rate",
+          "set": {
+            "Display/FrameRate": "display"
+          }
+        },
+        {
+          "label": "120",
+          "set": {
+            "Display/FrameRate": "120"
+          }
+        },
+        {
+          "label": "144",
+          "set": {
+            "Display/FrameRate": "144"
+          }
+        },
+        {
+          "label": "240",
+          "set": {
+            "Display/FrameRate": "240"
+          }
+        },
+        {
+          "label": "Unlimited",
+          "set": {
+            "Display/FrameRate": "unlimited"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/FrameRate": "60"
+      }
+    },
+    {
+      "id": "aspect",
+      "label": "Screen shape",
+      "help": "Wide screens see more of the mountain; menus and the HUD stay 16:9 in the middle.",
+      "choices": [
+        {
+          "label": "16:9",
+          "set": {
+            "Display/AspectRatio": "16:9"
+          }
+        },
+        {
+          "label": "21:9 ultrawide",
+          "set": {
+            "Display/AspectRatio": "21:9"
+          }
+        },
+        {
+          "label": "32:9 super ultrawide",
+          "set": {
+            "Display/AspectRatio": "32:9"
+          }
+        },
+        {
+          "label": "Fill the window",
+          "set": {
+            "Display/AspectRatio": "window"
+          }
+        }
+      ],
+      "defaults": {
+        "Display/AspectRatio": "16:9"
+      }
+    },
+    {
       "id": "upscale",
       "label": "Upscaling",
       "help": "FSR keeps edges sharp when the window is bigger than the resolution.",

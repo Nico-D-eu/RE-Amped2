@@ -8,3 +8,9 @@
 # rep movsd, 52,034 instructions. 2,121 s of the 2,133 s code generation of
 # its whole chunk at /O2 (so ~30 min of every full rebuild); it runs once.
 sub_00148D80
+
+# Found 2026-12-02 after the upstream v0.18.0 lifter regen: alone it never
+# finished at /O2 (killed after 40 min; its 249 neighbours in recomp_0041.c
+# compile in about 1 s per 21). 469 lines of generated C; bisected with
+# build/cgdiag/bisect.py. Not on a hot path that has shown up in profiles.
+sub_002629C8
