@@ -2,27 +2,37 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "RE-Amped2",
-  "game": {
-    "kind": "iso",
-    "label": "Your disc image (.iso or .xiso) of Amped 2 for the original Xbox, the USA or European release.",
-    "check": {
-      "xdvdfs": "default.xbe"
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your disc image of Amped 2 (USA or Europe)",
+      "help": "An .iso or .xiso made from your own original Xbox disc.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso",
+            "xiso"
+          ]
+        }
+      ],
+      "check": {
+        "xdvdfs": "default.xbe"
+      }
     }
-  },
+  ],
   "prepare": {
     "program": [
-      "RE-Amped2-Setup.exe"
+      "RE-Amped2-Prepare.exe"
     ],
     "args": [
       "--prepare",
-      "--game",
-      "{game}",
+      "--game={input:game}",
       "--dir",
       "{install}"
     ],
     "label": "Building RE-Amped2 from your disc (10 to 35 minutes)",
-    "timeout": 7200,
-    "version": "0.5.0",
     "done": [
       "{install}/RE-Amped2.exe"
     ],
@@ -58,7 +68,8 @@
           "--look"
         ]
       }
-    ]
+    ],
+    "keeps_copy": true
   },
   "start": {
     "program": [
@@ -345,6 +356,11 @@
     }
   ],
   "folders": {
+    "game": [
+      {
+        "path": "{install}/game"
+      }
+    ],
     "saves": [
       {
         "path": "{install}/game/UDATA"

@@ -22,6 +22,7 @@ namespace Amped2Installer
         public bool Android;         // also build the Android app (tools\android\build_android.ps1)
         public bool AndroidToPhone;  // ... and install it on a phone connected over USB
         public bool AndroidHdMovies; // ... with the HD movies (mods\movie_pack, about 4.3 GB on the phone)
+        public bool GameFromFolder;  // Disc is the game\ folder already there (DiscImage.FromGameFolder): no extraction
         /// <summary>Build tools the player agreed to have installed (ConsentDialog); nothing else is.</summary>
         public HashSet<string> ApprovedTools = new HashSet<string>();
     }
@@ -213,6 +214,17 @@ namespace Amped2Installer
 
         void StageExtract()
         {
+            if (_o.GameFromFolder)
+            {
+                // A rebuild from the game files of an earlier install
+                // (RecompLauncher's keeps_copy): nothing to copy.
+                Begin(1, "Using the game files already in the folder");
+                if (!File.Exists(Path.Combine(GameDir, "default.xbe")))
+                    throw new UserFacingException("The game files in " + GameDir + " are missing.",
+                                                  "Give the setup your disc image of Amped 2.");
+                SetFraction(1);
+                return;
+            }
             Begin(1, "Checking free space");
             var disc = _o.Disc;
 

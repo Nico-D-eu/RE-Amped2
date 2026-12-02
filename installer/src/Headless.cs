@@ -11,7 +11,7 @@ namespace Amped2Installer
     /// <summary>
     /// The installer without its window, for launchers:
     ///
-    ///   RE-Amped2-Setup.exe --prepare --game &lt;disc image&gt; --dir &lt;folder&gt;
+    ///   RE-Amped2-Prepare.exe --prepare [--game=&lt;disc image&gt;] --dir &lt;folder&gt;
     ///                       [--menus] [--look] [--accept-tools]
     ///
     /// It runs the same InstallJob the wizard runs, into the given folder
@@ -73,6 +73,9 @@ namespace Amped2Installer
             {
                 string a = args[i].ToLowerInvariant();
                 if (a == "--prepare") continue;
+                // --game=<copy> as one argument, as RecompLauncher passes it
+                // (keeps_copy: without the copy it leaves the whole argument out).
+                else if (a.StartsWith("--game=")) game = args[i].Substring("--game=".Length);
                 else if (a == "--game" && i + 1 < args.Length) game = args[++i];
                 else if (a == "--dir" && i + 1 < args.Length) dir = args[++i];
                 else if (a == "--menus") menus = true;
@@ -84,7 +87,7 @@ namespace Amped2Installer
                     return Usage();
                 }
             }
-            if (game == null || dir == null)
+            if (dir == null)
                 return Usage();
 
             string why = CheckFolder(ref dir);
@@ -119,8 +122,44 @@ namespace Amped2Installer
 
         static int Usage()
         {
-            Say("Usage: RE-Amped2-Setup.exe --prepare --game <disc image> --dir <folder> [--menus] [--look] [--accept-tools]");
+            Say("Usage: RE-Amped2-Prepare.exe --prepare [--game=<disc image>] --dir <folder> [--menus] [--look] [--accept-tools]");
+            Say("Without --game, the game files already in <folder>\\game are used (a rebuild after an update).");
             return ExitUsage;
+        }
+
+        /// <summary>
+        /// RecompLauncher's "wrong-input" line: the player's copy isn't the
+        /// game, so the launcher asks for it again, with this reason.
+        /// </summary>
+        static void WrongInput(string reason)
+        {
+            _out.WriteLine("wrong-input game " + reason.Replace('\r', ' ').Replace('\n', ' '));
+            _out.Flush();
+        }
+
+        /// <summary>
+        /// The build marker in the launcher's data folder ({data}, recompdata
+        /// in the game's folder, or RECOMPLAUNCHER_DATA). It names the sources
+        /// and options of the finished build; a setup run that finds the same
+        /// says "Already built" and stops, as RecompLauncher asks when a
+        /// release is installed again. Removed before a build starts, written
+        /// only once it has finished.
+        /// </summary>
+        static string MarkerPath(string dir)
+        {
+            var data = Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA");
+            if (string.IsNullOrEmpty(data))
+                data = Path.Combine(dir, "recompdata");
+            return Path.Combine(data, "re-amped2-build.txt");
+        }
+
+        static string BuildStamp(bool menus, bool look)
+        {
+            var m = Payload.Manifest;
+            m.TryGetValue("amped2", out string a);
+            m.TryGetValue("xboxrecomp", out string x);
+            m.TryGetValue("packed", out string when);
+            return $"amped2={a}\nxboxrecomp={x}\npacked={when}\nmenus={(menus ? 1 : 0)}\nlook={(look ? 1 : 0)}\n";
         }
 
         /// <summary>The wizard's folder rules: a full path, not a drive's top, not Program Files or Windows.</summary>
@@ -149,22 +188,44 @@ namespace Amped2Installer
 
         static int Install(string game, string dir, bool menus, bool look, bool acceptTools)
         {
-            Progress(0, "Checking the disc image");
-            DiscInfo disc;
+            string marker = MarkerPath(dir), stamp = BuildStamp(menus, look);
             try
             {
-                disc = DiscImage.Inspect(game);
+                if (File.Exists(Path.Combine(dir, "RE-Amped2.exe")) && File.Exists(marker) &&
+                    File.ReadAllText(marker) == stamp)
+                {
+                    Progress(1, "Already built");
+                    return ExitOk;
+                }
+            }
+            catch (Exception) { }
+
+            Progress(0, game != null ? "Checking the disc image" : "Checking the game files in the folder");
+            DiscInfo disc;
+            bool fromFolder = game == null;
+            try
+            {
+                disc = fromFolder ? DiscImage.FromGameFolder(Path.Combine(dir, "game")) : DiscImage.Inspect(game);
             }
             catch (UserFacingException e)
             {
-                Say(e.Message + (string.IsNullOrEmpty(e.Advice) ? "" : " " + e.Advice));
+                string msg = e.Message + (string.IsNullOrEmpty(e.Advice) ? "" : " " + e.Advice);
+                Say(msg);
+                WrongInput(e.Message);
                 return ExitDisc;
             }
             catch (Exception e)
             {
                 Say("The disc image couldn't be read: " + e.Message);
+                WrongInput("The disc image couldn't be read.");
                 return ExitDisc;
             }
+            try
+            {
+                if (File.Exists(marker))
+                    File.Delete(marker);
+            }
+            catch (Exception) { }
 
             // The same consent as the wizard's dialog, given up front by the
             // launcher's licence tick.
@@ -196,6 +257,7 @@ namespace Amped2Installer
                 HdMovies = false,              // a few hours: not a setup step
                 Android = false,
                 ApprovedTools = new HashSet<string>(installable.Select(t => t.Name)),
+                GameFromFolder = fromFolder,
             };
             var job = new InstallJob(o);
             Console.CancelKeyPress += (s, e) => { e.Cancel = true; job.Cancel(); };
@@ -235,6 +297,15 @@ namespace Amped2Installer
             }
             foreach (var note in new[] { r.MenuModNote }.Concat(r.Warnings).Where(n => !string.IsNullOrEmpty(n)))
                 Say(note);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(marker));
+                File.WriteAllText(marker, stamp);
+            }
+            catch (Exception e)
+            {
+                Say("The build marker couldn't be written (" + e.Message + "); the next setup builds again.");
+            }
             Progress(1, "Ready to play");
             return ExitOk;
         }

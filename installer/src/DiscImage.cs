@@ -95,6 +95,40 @@ namespace Amped2Installer
         }
 
         /// <summary>Title ID, name and region from the XBE certificate.</summary>
+        /// <summary>
+        /// The game files already extracted into a folder (an earlier install's
+        /// game\), checked as Inspect checks a disc image. RecompLauncher's
+        /// keeps_copy runs the build again after an update without the
+        /// player's copy; the game files in the folder stand in for it.
+        /// </summary>
+        public static DiscInfo FromGameFolder(string gameDir)
+        {
+            var xbe = Path.Combine(gameDir, "default.xbe");
+            if (!File.Exists(xbe))
+                throw new UserFacingException("There are no game files in " + gameDir + ".",
+                                              "Give the setup your disc image of Amped 2.");
+            var info = new DiscInfo { IsoPath = gameDir };
+            var root = Path.GetFullPath(gameDir).TrimEnd('\\') + "\\";
+            foreach (var f in Directory.EnumerateFiles(gameDir, "*", SearchOption.AllDirectories))
+            {
+                var rel = f.Substring(root.Length).Replace('\\', '/');
+                // What the game wrote itself is not part of the disc.
+                if (rel.StartsWith("UDATA/", StringComparison.OrdinalIgnoreCase) ||
+                    rel.StartsWith("TDATA/", StringComparison.OrdinalIgnoreCase) ||
+                    rel.StartsWith("CACHE/", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                long size = new FileInfo(f).Length;
+                info.FileSizes[rel] = size;
+                info.GameBytes += size;
+                info.FileCount++;
+            }
+            ParseXbe(File.ReadAllBytes(xbe), info);
+            if (!info.IsAmped2 || !info.IsRetailBuild)
+                throw new UserFacingException("The game files in " + gameDir + " aren't the retail Amped 2.",
+                                              "Give the setup your disc image of Amped 2 (USA or Europe).");
+            return info;
+        }
+
         static void ParseXbe(byte[] x, DiscInfo info)
         {
             if (x.Length < 0x200 || Encoding.ASCII.GetString(x, 0, 4) != "XBEH")
