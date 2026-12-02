@@ -7,7 +7,7 @@
 #
 # The package holds no game code or data: it installs the Linux release
 # (this project's sources, the xboxrecomp toolkit, xdvdfs and unluac) in
-# /opt/re-amped2, with the build tools as dependencies. Each player then
+# /usr/lib/re-amped2, with the build tools as dependencies. Each player then
 # builds the game from their own Amped 2 disc image:
 #
 #   re-amped2-install "Amped 2.iso"     (into ~/Games/RE-Amped2)
@@ -35,10 +35,10 @@ sha256sums=('@SHA256@')
 package() {
     local src="$srcdir/RE-Amped2-$pkgver-linux"
 
-    install -dm755 "$pkgdir/opt/$pkgname"
-    cp -a "$src/." "$pkgdir/opt/$pkgname/"
-    chmod -R u=rwX,go=rX "$pkgdir/opt/$pkgname"
-    chmod 755 "$pkgdir/opt/$pkgname/install.sh" "$pkgdir/opt/$pkgname/tools/xdvdfs"
+    install -dm755 "$pkgdir/usr/lib/$pkgname"
+    cp -a "$src/." "$pkgdir/usr/lib/$pkgname/"
+    chmod -R u=rwX,go=rX "$pkgdir/usr/lib/$pkgname"
+    chmod 755 "$pkgdir/usr/lib/$pkgname/install.sh" "$pkgdir/usr/lib/$pkgname/tools/xdvdfs"
 
     install -Dm644 "$src/amped2/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 "$src/amped2/NOTICE.md" "$pkgdir/usr/share/licenses/$pkgname/NOTICE.md"
@@ -50,7 +50,7 @@ package() {
 #   re-amped2-install "Amped 2.iso" [INSTALL_DIR]   (default ~/Games/RE-Amped2)
 #   re-amped2-install --rebuild [INSTALL_DIR]       (again, after an upgrade)
 #   re-amped2-install --help                        (all options)
-exec bash /opt/re-amped2/install.sh "$@"
+exec bash /usr/lib/re-amped2/install.sh "$@"
 EOF
 
     # re-amped2: starts the game the player built.

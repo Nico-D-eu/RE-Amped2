@@ -106,6 +106,8 @@ jobs:
           sudo -u builder makepkg --printsrcinfo | diff - "$GITHUB_WORKSPACE/amped2/installer/dist/aur/.SRCINFO"
           pacman -U --noconfirm re-amped2-*.pkg.tar.zst
           pacman -Qi re-amped2
+          # namcap, Arch's package linter, for the log (advice only).
+          pacman -S --noconfirm --needed namcap && namcap re-amped2-*.pkg.tar.zst || true
 
       - name: Check the installed commands
         run: |
@@ -119,7 +121,7 @@ jobs:
           grep 're-amped2-install' err.txt
           if sudo -u builder re-amped2-install --rebuild /home/builder/none 2> err.txt; then exit 1; fi
           grep 'No game files' err.txt
-          /opt/re-amped2/tools/xdvdfs --version
+          /usr/lib/re-amped2/tools/xdvdfs --version
           echo "AUR package \`$(grep -m1 '^pkgver=' amped2/installer/dist/aur/PKGBUILD)\` built, installed and checked" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the AUR files
