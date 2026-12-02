@@ -78,6 +78,7 @@ namespace Amped2Installer
                 else if (a.StartsWith("--game=")) game = args[i].Substring("--game=".Length);
                 else if (a == "--game" && i + 1 < args.Length) game = args[++i];
                 else if (a == "--dir" && i + 1 < args.Length) dir = args[++i];
+                else if (a.StartsWith("--dir=")) dir = args[i].Substring("--dir=".Length);
                 else if (a == "--menus") menus = true;
                 else if (a == "--look") look = true;
                 else if (a == "--accept-tools") acceptTools = true;
