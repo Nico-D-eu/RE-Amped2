@@ -108,7 +108,7 @@ writes `dist\RE-Amped2-v<version>-Windows-x64.zip` (below).
 ## For launchers: `--prepare` and recomplauncher.json
 
 ```
-RE-Amped2-Setup.exe --prepare --game <disc image> --dir <folder> [--menus] [--look] [--accept-tools]
+RE-Amped2-Prepare.exe --prepare [--game=<disc image>] --dir <folder> [--menus] [--look] [--accept-tools]
 ```
 
 runs the install with no window: the same `InstallJob` the wizard runs
@@ -118,7 +118,21 @@ to stderr and the full log to `<folder>\install.log`. No desktop shortcut, no
 HD movies, no Android app, and the wizard's registry entry is left alone.
 Build tools are installed only with `--accept-tools` (the player's tick in
 the launcher stands in for the consent dialog); without it a missing tool
-ends the run with exit code 3 and its name.
+ends the run with exit code 3 and its name. In the launcher zip the
+installer is named `RE-Amped2-Prepare.exe` (the same binary; RecompLauncher
+doesn't run installers, and the wizard still opens without arguments).
+
+- `--game=<path>` as one argument (or `--game <path>`). Without it, the game
+  files already in `<folder>\game` are used, checked as a disc is (title ID
+  and retail entry point): RecompLauncher's `keeps_copy` runs the build
+  again after an update without asking for the disc.
+- A wrong disc also prints `wrong-input game <reason>` on stdout, so the
+  launcher asks for the copy again.
+- `recompdata\re-amped2-build.txt` (or `RECOMPLAUNCHER_DATA`) records the
+  sources and options of a finished build; removed before a build, written
+  after it. A run that finds it unchanged, with `RE-Amped2.exe` there,
+  prints `progress 1 Already built` and exits 0 (a reinstall of the same
+  release).
 
 | Exit code | Meaning |
 |---|---|
@@ -139,9 +153,9 @@ start, the saves (`game\UDATA`, `game\TDATA`, `amped2.ini`,
 `devchallenges.json`), the `amped2.ini` settings it shows on the game's
 page, folders, buttons and messages for the exit codes. It validates against
 https://recomplauncher.com/schema/recomplauncher.json. `pack-launcher-zip.ps1`
-puts it beside `RE-Amped2-Setup.exe` in the release zip and sets
-`prepare.version` to the installer's version, so every update builds the
-game again (it is compiled from that release's sources). When `amped2.ini`
+puts it beside `RE-Amped2-Prepare.exe` in the release zip.
+RecompLauncher runs the step again after every new release, which the game
+needs (it is compiled from that release's sources). When `amped2.ini`
 keys change, change the `settings` here too. RecompLauncher's Developer
 tools (Settings › Developers, "Add a build" on an unzipped release) check
 the file. In Big Picture mode RecompLauncher sets
