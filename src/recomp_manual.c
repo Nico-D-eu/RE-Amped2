@@ -2999,23 +2999,30 @@ void sub_0015F810(void)
  * On a wide screen the copy is squeezed horizontally by k = (16/9) / aspect
  * about the screen's centre: x' = k*x + (1-k)*cx, so every GUI element keeps
  * its 16:9 proportions once the frame is stretched to the screen.
- * AMPED2_WIDE_CX=<px> overrides the centre (the GUI's x where the screen's
- * middle is; 640 = half of the 1280 wide mode).
+ * AMPED2_WIDE_CX=<x> overrides the centre (the GUI's x where the screen's
+ * middle is: 0, its world is centred).
  */
 extern void sub_00247D90_gen(void);
 void sub_00247D90(void)
 {
-    static float s_cx = -1.f;
+    static float s_cx;
+    static int s_cx_read;
     uint32_t dev = g_ecx;
     double a = xbox_AspectRatio(0);
 
     sub_00247D90_gen();
     if (!dev || a <= 0 || !amped2_gui_is_169())
         return;
-    if (s_cx < 0.f) {
+    if (!s_cx_read) {
         const char *e = getenv("AMPED2_WIDE_CX");
         uint32_t gui = MEM32(0x0038CDF4);
-        s_cx = e && *e ? (float)atof(e) : (gui ? (float)MEM32(gui + 0x1380) * 0.5f : 640.f);
+        s_cx_read = 1;
+        /* The GUI's world is centred: x runs from -W/2 to W/2 and its view
+         * puts 0 in the middle of the screen. Measured: centre 640 put the
+         * full-width career panel at 315-1275 of 1280, 320 at 235-1195, so
+         * 0 is at 155-1115 -- the middle three quarters at 21:9. */
+        s_cx = e && *e ? (float)atof(e) : 0.f;
+        (void)gui;
     }
     {
         float k = (float)((16.0 / 9.0) / a), m[16];
