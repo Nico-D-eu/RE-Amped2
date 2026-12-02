@@ -3015,23 +3015,21 @@ void sub_00247D90(void)
         return;
     if (!s_cx_read) {
         const char *e = getenv("AMPED2_WIDE_CX");
-        uint32_t gui = MEM32(0x0038CDF4);
         s_cx_read = 1;
         /* The GUI's world is centred: x runs from -W/2 to W/2 and its view
          * puts 0 in the middle of the screen. Measured: centre 640 put the
          * full-width career panel at 315-1275 of 1280, 320 at 235-1195, so
          * 0 is at 155-1115 -- the middle three quarters at 21:9. */
         s_cx = e && *e ? (float)atof(e) : 0.f;
-        (void)gui;
     }
     {
         float k = (float)((16.0 / 9.0) / a), m[16];
         int r;
-        memcpy(m, XBOX_PTR(dev + 0x10), sizeof m);
+        memcpy(m, (const void *)XBOX_PTR(dev + 0x10), sizeof m);
         /* Row vectors (v * M): column 0 makes x. */
         for (r = 0; r < 3; r++)
             m[r * 4 + 0] *= k;
         m[12] = k * m[12] + (1.f - k) * s_cx * m[15];
-        memcpy(XBOX_PTR(dev + 0x10), m, sizeof m);
+        memcpy((void *)XBOX_PTR(dev + 0x10), m, sizeof m);
     }
 }
