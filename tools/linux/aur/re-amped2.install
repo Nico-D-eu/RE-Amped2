@@ -1,0 +1,12 @@
+post_install() {
+    echo "RE-Amped2 holds no game data. Build the game from your own Amped 2 disc"
+    echo "image (USA or Europe/Australia), as your user, not root:"
+    echo "  re-amped2-install \"Amped 2.iso\"      (into ~/Games/RE-Amped2, 10-30 min)"
+    echo "Then start it from the applications menu or with: re-amped2"
+}
+
+post_upgrade() {
+    echo "RE-Amped2 is compiled from these sources: build the game again to use"
+    echo "the new version (your saves are kept), as your user:"
+    echo "  re-amped2-install --rebuild          (uses ~/Games/RE-Amped2/game, no disc needed)"
+}

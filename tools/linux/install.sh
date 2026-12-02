@@ -5,7 +5,12 @@
 # the xboxrecomp toolkit and xdvdfs, and no game code or data.
 #
 #   ./install.sh DISC.iso [INSTALL_DIR]      (default ~/Games/RE-Amped2)
+#   ./install.sh --rebuild [INSTALL_DIR]
 #
+#   --rebuild         build again from the game files already in
+#                     INSTALL_DIR/game (checked as a disc is), without the
+#                     disc image: after an update of these sources (a new
+#                     release, or the AUR package's upgrade)
 #   --no-menu-entry   don't add RE-Amped2 to the applications menu
 #   --no-look         leave out the RE-Amped2 look (logo, splash, loading
 #                     screen, sharp fonts); an update removes it
@@ -39,6 +44,7 @@ LOOK=1
 MENUS=1
 HD_MOVIES=0
 KEEP_TEMP=0
+REBUILD=0
 ARGS=()
 OPTS=()
 for a in "$@"; do
@@ -48,16 +54,27 @@ for a in "$@"; do
         --no-menus) MENUS=0; OPTS+=("$a") ;;
         --hd-movies) HD_MOVIES=1; OPTS+=("$a") ;;
         --keep-temp) KEEP_TEMP=1; OPTS+=("$a") ;;
+        --rebuild) REBUILD=1; OPTS+=("$a") ;;
         -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
         -*) echo "install.sh: unknown option $a" >&2; exit 2 ;;
         *) ARGS+=("$a") ;;
     esac
 done
-[ ${#ARGS[@]} -ge 1 ] && [ ${#ARGS[@]} -le 2 ] || {
-    echo "usage: ./install.sh DISC.iso [INSTALL_DIR]" >&2; exit 2; }
-
-DISC=$(realpath -e "${ARGS[0]}") || { echo "No disc image at ${ARGS[0]}" >&2; exit 1; }
-DEST=$(realpath -m "${ARGS[1]:-$HOME/Games/RE-Amped2}")
+if [ "$REBUILD" = 1 ]; then
+    [ ${#ARGS[@]} -le 1 ] || {
+        echo "usage: ./install.sh --rebuild [INSTALL_DIR]" >&2; exit 2; }
+    DISC=''
+    DEST=$(realpath -m "${ARGS[0]:-$HOME/Games/RE-Amped2}")
+    [ -f "$DEST/game/default.xbe" ] || {
+        echo "No game files in $DEST/game to build again from." >&2
+        echo "Install with your disc image first: ./install.sh DISC.iso [INSTALL_DIR]" >&2
+        exit 1; }
+else
+    [ ${#ARGS[@]} -ge 1 ] && [ ${#ARGS[@]} -le 2 ] || {
+        echo "usage: ./install.sh DISC.iso [INSTALL_DIR]" >&2; exit 2; }
+    DISC=$(realpath -e "${ARGS[0]}") || { echo "No disc image at ${ARGS[0]}" >&2; exit 1; }
+    DEST=$(realpath -m "${ARGS[1]:-$HOME/Games/RE-Amped2}")
+fi
 # The payload: amped2/ and xboxrecomp/ side by side, xdvdfs in tools/.
 PAYLOAD=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 XDVDFS="$PAYLOAD/tools/xdvdfs"
@@ -102,7 +119,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "RE-Amped2 for Linux: building from $DISC into $DEST"
+if [ "$REBUILD" = 1 ]; then
+    say "RE-Amped2 for Linux: building again from $DEST/game"
+else
+    say "RE-Amped2 for Linux: building from $DISC into $DEST"
+fi
 
 # ── Build tools ───────────────────────────────────────────────────────
 stage "Build tools"
@@ -146,8 +167,9 @@ if [ ${#missing[@]} -gt 0 ] && [ -e /run/ostree-booted ] && [ -z "$IN_BOX" ]; th
     fi
     host() { case "$1" in "$HOME"/*) printf '%s' "$1" ;; *) printf '/run/host%s' "$1" ;; esac; }
     say "Continuing inside the container (its first start sets it up, which takes a few minutes)."
+    disc=(); [ -n "$DISC" ] && disc=("$(host "$DISC")")
     exec distrobox enter "$BOX" -- bash "$(host "$(readlink -f "${BASH_SOURCE[0]}")")" \
-        "${OPTS[@]}" "$(host "$DISC")" "$DEST"
+        "${OPTS[@]}" "${disc[@]}" "$DEST"
 fi
 if [ ${#missing[@]} -gt 0 ]; then
     . /etc/os-release 2>/dev/null || true
@@ -210,6 +232,9 @@ fi
 
 # ── Disc ──────────────────────────────────────────────────────────────
 stage "Disc"
+if [ "$REBUILD" = 1 ]; then
+    say "Using the game files in $DEST/game (no disc image)."
+else
 [ -x "$XDVDFS" ] || fail "xdvdfs is missing from the download ($PAYLOAD/tools/xdvdfs)."
 "$XDVDFS" --version >/dev/null 2>&1 \
     || fail "The bundled xdvdfs does not run on this CPU ($(uname -m)). Install one with 'cargo install xdvdfs-cli' and run this again."
@@ -227,6 +252,7 @@ mkdir -p "$DEST/game"
     mv -f "$DISC_TMP/$f" "$DEST/game/$f"
 done
 rm -rf "$DISC_TMP"
+fi
 # The recompiled code is tied to one build of the game, the retail one on
 # both the USA and the European/Australian discs. Pre-release and dev-kit
 # builds carry the same title ID but other code, so the entry point (stored
@@ -376,7 +402,7 @@ open(path, 'w').write('{ "packs": [' + ', '.join('"%s"' % p for p in packs) + ']
 EOF
 if [ "$LOOK" = 1 ]; then say "Added the RE-Amped2 look (mods/packs/re-amped2)."; fi
 {
-    echo "Installed $(date -u '+%Y-%m-%d %H:%M UTC') from $DISC"
+    echo "Installed $(date -u '+%Y-%m-%d %H:%M UTC') from ${DISC:-$DEST/game (rebuild)}"
     [ -f "$PAYLOAD/manifest.txt" ] && cat "$PAYLOAD/manifest.txt"
 } > "$DEST/install-info.txt"
 # Built in a container: the game needs its libraries, so it starts through it.

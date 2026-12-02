@@ -10,6 +10,14 @@
 # The tarball holds sources only; install.sh in it builds the game from the
 # player's own disc. The result is a workflow artifact; publishing a
 # release stays manual.
+#
+# The aur job makes the AUR package from that same tarball (tools/linux/
+# aur.sh: PKGBUILD, .SRCINFO, re-amped2.install), builds and installs it in
+# an Arch Linux container and runs its commands, then uploads the three
+# files as the artifact RE-Amped2-aur. The PKGBUILD carries the tarball's
+# SHA-256, so upload this run's tarball to the release, then commit the AUR
+# files to ssh://aur@aur.archlinux.org/re-amped2.git (by hand, after the
+# release is public: the PKGBUILD downloads from it).
 
 name: Linux
 
@@ -59,4 +67,68 @@ jobs:
           path: |
             amped2/installer/dist/RE-Amped2-*-linux.tar.gz
             amped2/installer/dist/RE-Amped2-*-linux.tar.gz.sha256
+          if-no-files-found: error
+
+  aur:
+    needs: package
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Check out RE-Amped2
+        uses: actions/checkout@v4
+        with:
+          path: amped2
+          persist-credentials: false
+
+      - name: Get the tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: RE-Amped2-linux
+          path: amped2/installer/dist
+
+      - name: Make the AUR package files
+        run: |
+          pacman -Syu --noconfirm --needed git
+          bash amped2/tools/linux/aur.sh amped2/installer/dist/RE-Amped2-*-linux.tar.gz
+
+      - name: Build and install the package
+        run: |
+          # makepkg won't run as root. The tarball sits beside the PKGBUILD,
+          # so makepkg takes it instead of downloading from the release.
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          mkdir /home/builder/pkg
+          cp amped2/installer/dist/aur/PKGBUILD amped2/installer/dist/aur/re-amped2.install \
+             amped2/installer/dist/RE-Amped2-*-linux.tar.gz /home/builder/pkg/
+          chown -R builder /home/builder/pkg
+          cd /home/builder/pkg
+          sudo -u builder makepkg --syncdeps --noconfirm
+          sudo -u builder makepkg --printsrcinfo | diff - "$GITHUB_WORKSPACE/amped2/installer/dist/aur/.SRCINFO"
+          pacman -U --noconfirm re-amped2-*.pkg.tar.zst
+          pacman -Qi re-amped2
+
+      - name: Check the installed commands
+        run: |
+          # As a user, as players run them: the help text, the clear message
+          # before a build, and a refused --rebuild without game files.
+          # (No `! cmd` under -e, which never fails a step; no grep -q
+          # under pipefail, which can fail on the writer's SIGPIPE.)
+          sudo -u builder re-amped2-install --help > help.txt
+          grep -- '--rebuild' help.txt
+          if sudo -u builder re-amped2 2> err.txt; then exit 1; fi
+          grep 're-amped2-install' err.txt
+          if sudo -u builder re-amped2-install --rebuild /home/builder/none 2> err.txt; then exit 1; fi
+          grep 'No game files' err.txt
+          /opt/re-amped2/tools/xdvdfs --version
+          echo "AUR package \`$(grep -m1 '^pkgver=' amped2/installer/dist/aur/PKGBUILD)\` built, installed and checked" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the AUR files
+        uses: actions/upload-artifact@v4
+        with:
+          name: RE-Amped2-aur
+          path: |
+            amped2/installer/dist/aur/PKGBUILD
+            amped2/installer/dist/aur/.SRCINFO
+            amped2/installer/dist/aur/re-amped2.install
+          include-hidden-files: true
           if-no-files-found: error
