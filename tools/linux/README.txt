@@ -37,6 +37,11 @@ Settings
   time the game starts. Remove the ; in front of a line to use it.
   RESOLUTION (RenderScale in amped2.ini) draws the game at 2x or more:
   sharper, and a little slower.
+  FrameRate in amped2.ini: 60 (default), display (the monitor's refresh
+  rate), a number such as 120 or 144, or unlimited; the game keeps its
+  speed. AspectRatio: 16:9 (default), 21:9, 32:9 or window, for wide
+  screens: more of the mountain to the sides, menus and HUD at 16:9 in
+  the middle.
   The RE-Amped2 look (logo, splash, loading screen) is the mod pack in
   mods/packs/re-amped2, listed in mods/mods.json. Install with --no-look
   to leave it out.
@@ -55,6 +60,10 @@ Report a problem
 
 New versions
   https://github.com/Nico-D-eu/RE-Amped2/releases
+  Unpack the new version and run ./install.sh --rebuild in it (with this
+  folder after it if it isn't ~/Games/RE-Amped2): it builds the new
+  version from the game files here, without the disc image. From the AUR
+  (package re-amped2): re-amped2-install --rebuild after an upgrade.
 
 About
   RE-Amped2 is an unofficial, free fan project. It is not affiliated with or

@@ -109,7 +109,7 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | **Mods** | Mod packs, single-file replacements, script mods | ✅ |
 | | New characters and remixed levels | ⬜ planned |
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
-| | Linux | 🟡 preview: an install script that builds the game from your disc. Tested only under WSL2 (Ubuntu 24.04) so far, not yet on a real Linux PC |
+| | Linux | 🟡 preview: an install script that builds the game from your disc, and the AUR package `re-amped2` (new in 0.6.0) for Arch, CachyOS and the like. Tested only under WSL2 (Ubuntu 24.04) so far, not yet on a real Linux PC |
 | | Android phones and tablets (with a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
 | | Steam Deck, macOS | ⬜ planned, after Linux (macOS builds, untested) |
 | **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows) |
@@ -186,8 +186,29 @@ and please report how it goes.
 3. Start **RE-Amped2** from your applications menu, or `./RE-Amped2` in the
    install folder.
 
+After an update, unpack the new tarball and run
+`./install.sh --rebuild [INSTALL_DIR]`: it builds the new version from the
+game files already installed, so the disc image isn't needed again. Saves
+are kept either way.
+
 You need OpenGL 3.3 or newer, and 4.2 for the RE-Amped2 look. Java is only
 needed for the RE-Amped2 menus; without it they are left out.
+
+#### On Arch, CachyOS, EndeavourOS, Manjaro, Omarchy: the AUR (new in 0.6.0)
+
+The [AUR](https://aur.archlinux.org/packages/re-amped2) package
+`re-amped2` holds the same sources as the tarball, with the build tools as
+dependencies, so pacman installs them:
+
+```bash
+yay -S re-amped2                       # or paru -S re-amped2
+re-amped2-install "/path/to/Amped 2.iso"
+```
+
+`re-amped2-install` takes the same options as `install.sh` (`--help`) and
+builds into `~/Games/RE-Amped2`. Run it as your user, not with sudo. Start
+the game from the applications menu or with `re-amped2`. When the package
+is upgraded, build the game again with `re-amped2-install --rebuild`.
 
 ### In RecompLauncher (new in 0.5.0)
 
@@ -336,7 +357,7 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.5.0):
+In the current release (0.6.0):
 
 - **Linux is a preview.** It has only been tested under WSL2 (Ubuntu 24.04
   on Windows): install, menus and riding a level. It has not been run on a
@@ -439,7 +460,11 @@ tool that rips original Xbox discs to `.iso` or `.xiso` works.
 
 - **What you download:** `RE-Amped2-Setup.exe` (Windows) and
   `RE-Amped2-<version>-linux.tar.gz` (Linux), from the
-  [Releases page](../../releases) only. Neither is code-signed.
+  [Releases page](../../releases) only. Neither is code-signed. The AUR
+  package `re-amped2` downloads that same tarball from the release and
+  checks its SHA-256 (made by the
+  [Linux workflow](.github/workflows/linux.yml), which also builds and
+  installs the package on Arch Linux).
   `RE-Amped2-v<version>-Windows-x64.zip` is the same installer with
   [installer/recomplauncher.json](installer/recomplauncher.json), for
   RecompLauncher. The game
