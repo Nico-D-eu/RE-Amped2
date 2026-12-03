@@ -5,9 +5,10 @@
 # no build tools (tools/portable_tools.py, installer/README.md).
 #
 # Run by hand when the kit changes. Publish the artifact's .tar.xz as the
-# only asset of its own release (tag linux-kit-<n>, not a game release, so
-# RecompLauncher never takes it for the game), then put its SHA-256 and URL
-# in tools/portable_tools.py (PINNED_LINUX["kit"]). The archive is not
+# only asset of a release of the toolkit fork, Nico-D-eu/xboxrecomp (tag
+# linux-kit-<n>; a release here could become RE-Amped2's "latest", which
+# RecompLauncher installs), then put its SHA-256 and URL in
+# tools/portable_tools.py (PINNED_LINUX["kit"]). The archive is not
 # byte-for-byte reproducible: pin the file you upload.
 
 name: Linux kit

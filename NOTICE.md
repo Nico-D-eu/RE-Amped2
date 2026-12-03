@@ -89,7 +89,7 @@ On Linux the same option (RecompLauncher's setup step,
 | zig 0.14.1 (the compiler: Clang/LLVM, with glibc and Linux headers) | ziglang.org, fixed SHA-256 | MIT (LLVM: Apache-2.0 with LLVM exception; glibc headers: LGPL-2.1) |
 | CMake 3.31.10, Ninja 1.12.1 | their GitHub releases, fixed SHA-256 | BSD-3-Clause, Apache-2.0 |
 | Eclipse Temurin JRE 21.0.9 | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception |
-| RE-Amped2 Linux kit 1 | this project's release `linux-kit-1` (`tools/linux/build-kit.sh`), fixed SHA-256 | see below |
+| RE-Amped2 Linux kit 1 | release `linux-kit-1` of the toolkit fork Nico-D-eu/xboxrecomp (`tools/linux/build-kit.sh`), fixed SHA-256 | see below |
 
 The kit is built by this project from unmodified sources and so is
 redistributed by it: SDL2 2.30.12 (zlib licence), libepoxy 1.5.10 (MIT),

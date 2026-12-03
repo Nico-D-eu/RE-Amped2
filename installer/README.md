@@ -243,9 +243,10 @@ again with `--tools=<that folder>`; later setups (updates) reuse it:
   glibc. The game is linked with an rpath of `$ORIGIN/lib`, and install.sh
   puts the three libraries in `lib/` beside it with their licences.
 
-The kit is a release asset of its own (tag `linux-kit-1`, not in a game
-release, so RecompLauncher never takes it for the game); its URL and
-SHA-256 are in `tools/portable_tools.py`. `AMPED2_LINUX_KIT_URL` (a URL or
+The kit is a release of the toolkit fork (Nico-D-eu/xboxrecomp, tag
+`linux-kit-1`): a release in RE-Amped2's own repository could become its
+"latest", which RecompLauncher installs. Its URL and SHA-256 are in
+`tools/portable_tools.py`. `AMPED2_LINUX_KIT_URL` (a URL or
 a local file) replaces it for tests. A PC that has the tools builds as
 before, with its own libraries. The game, not the tools, is what needs a
 desktop: its GL comes from the system's driver.

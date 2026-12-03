@@ -70,9 +70,10 @@ PINNED_LINUX = {
     "java": ("https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/"
              "OpenJDK21U-jre_x64_linux_hotspot_21.0.9_10.tar.gz",
              "aeab55d064a1a27a3744b0880b9b414077b4ed2b1790817eea3df60aec946431"),
-    # tools/linux/build-kit.sh's output, a release asset of its own (not in a
-    # game release, so RecompLauncher never mistakes it for the game).
-    "kit": ("https://github.com/Nico-D-eu/RE-Amped2/releases/download/linux-kit-1/"
+    # tools/linux/build-kit.sh's output, a release of the toolkit fork: a
+    # release in RE-Amped2's own repository could become its "latest", which
+    # is what RecompLauncher installs.
+    "kit": ("https://github.com/Nico-D-eu/xboxrecomp/releases/download/linux-kit-1/"
             "re-amped2-kit-1-glibc2.31-x86_64.tar.xz",
             "bce5c271796ec7625cab98e5f06b47302756ea50a2ac7dd16fb66bd263d189f0"),
 }
