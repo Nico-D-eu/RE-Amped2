@@ -79,3 +79,6 @@ installer/dist/
 
 # Branding work files (drafts, 4x sources); only branding/RE-Amped2.ico is tracked
 /branding/drafts/
+
+# Recomp Achievements SDK: fetched, not committed (tools/fetch_rl_achievements.py)
+/third_party/rl-achievements/

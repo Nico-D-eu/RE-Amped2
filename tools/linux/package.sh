@@ -79,6 +79,11 @@ echo "$UNLUAC_SHA  $UNLUAC" | sha256sum -c --quiet ||
 mkdir -p "$ROOT/amped2/tools/bin"
 install -m 644 "$UNLUAC" "$ROOT/amped2/tools/bin/unluac.jar"
 
+# The Recomp Achievements SDK, at its fixed commit and hash (not MIT, so
+# not in the repository; the game is built with it on the player's PC).
+python3 "$PROJECT/tools/fetch_rl_achievements.py" "$ROOT/amped2/third_party/rl-achievements"
+RLACH=$(cut -d' ' -f2 "$ROOT/amped2/third_party/rl-achievements/COMMIT")
+
 describe() {
     local c; c=$(git -C "$1" rev-parse HEAD)
     # autocrlf as the Windows checkout has it, or every file reads as changed.
@@ -92,6 +97,7 @@ describe() {
     echo "xboxrecomp $(describe "$TOOLKIT")"
     echo "xdvdfs     0.8.3"
     echo "unluac     2025-12-23"
+    echo "rl-achievements $RLACH"
 } > "$ROOT/manifest.txt"
 
 # The icon's largest image, for the applications menu (Vista-style ICOs keep

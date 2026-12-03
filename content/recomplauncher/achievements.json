@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "game": "re-amped2",
+  "source": "events",
+  "console": "xbox",
+  "versions": ">=0.7.0",
+  "achievements": [
+    {"id": 1, "title": "Local Legend", "description": "Own 2 mountains", "points": 10, "type": "progression", "event": "own_mountains_2"},
+    {"id": 2, "title": "Halfway Up", "description": "Own 5 mountains", "points": 25, "type": "progression", "event": "own_mountains_5"},
+    {"id": 3, "title": "Own Every Mountain", "description": "Own all 10 mountains", "points": 50, "event": "own_mountains_10"},
+
+    {"id": 4, "title": "Keeping Up With the Pros", "description": "Beat 10 pro challenges", "points": 10, "type": "progression", "event": "pro_challenges_10"},
+    {"id": 5, "title": "Pro Material", "description": "Beat 20 pro challenges", "points": 25, "event": "pro_challenges_20"},
+    {"id": 6, "title": "Better Than the Pros", "description": "Beat all 30 pro challenges", "points": 50, "event": "pro_challenges_30"},
+
+    {"id": 7, "title": "Camera Ready", "description": "Beat 10 photo score challenges", "points": 10, "type": "progression", "event": "photo_challenges_10"},
+    {"id": 8, "title": "Magazine Spread", "description": "Beat 20 photo score challenges", "points": 25, "event": "photo_challenges_20"},
+    {"id": 9, "title": "Cover Shot", "description": "Beat all 30 photo score challenges", "points": 50, "event": "photo_challenges_30"},
+
+    {"id": 10, "title": "Stuff of Legend", "description": "Beat 3 legendary challenges", "points": 25, "event": "legend_challenges_3"},
+    {"id": 11, "title": "Living Legend", "description": "Beat 5 legendary challenges", "points": 50, "event": "legend_challenges_5"},
+    {"id": 12, "title": "Legendary", "description": "Beat all 10 legendary challenges", "points": 50, "event": "legend_challenges_10"},
+
+    {"id": 13, "title": "Event 1 Champion", "description": "Take 1st place in Event 1", "points": 10, "type": "progression", "event": "event1_first"},
+    {"id": 14, "title": "Event 2 Champion", "description": "Take 1st place in Event 2", "points": 10, "type": "progression", "event": "event2_first"},
+    {"id": 15, "title": "Event 3 Champion", "description": "Take 1st place in Event 3", "points": 25, "type": "progression", "event": "event3_first"},
+    {"id": 16, "title": "Event 4 Champion", "description": "Take 1st place in Event 4", "points": 25, "type": "progression", "event": "event4_first"},
+
+    {"id": 17, "title": "Number One", "description": "Reach world rank #1", "points": 50, "type": "win", "event": "world_rank_1"}
+  ],
+  "leaderboards": [
+    {"id": 101, "title": "Millicent 1: High Score", "format": "score"},
+    {"id": 102, "title": "Breckenridge: High Score", "format": "score"},
+    {"id": 103, "title": "Bear Mtn. 1: High Score", "format": "score"},
+    {"id": 104, "title": "Mt. Hood: High Score", "format": "score"},
+    {"id": 105, "title": "Laax 1: High Score", "format": "score"},
+    {"id": 106, "title": "Mt. Buller: High Score", "format": "score"},
+    {"id": 107, "title": "New Zealand: High Score", "format": "score"},
+    {"id": 108, "title": "Millicent: High Score", "format": "score"},
+    {"id": 109, "title": "Bear Mtn.: High Score", "format": "score"},
+    {"id": 110, "title": "Laax: High Score", "format": "score"},
+
+    {"id": 201, "title": "Millicent 1: Photo Score", "format": "score"},
+    {"id": 202, "title": "Breckenridge: Photo Score", "format": "score"},
+    {"id": 203, "title": "Bear Mtn. 1: Photo Score", "format": "score"},
+    {"id": 204, "title": "Mt. Hood: Photo Score", "format": "score"},
+    {"id": 205, "title": "Laax 1: Photo Score", "format": "score"},
+    {"id": 206, "title": "Mt. Buller: Photo Score", "format": "score"},
+    {"id": 207, "title": "New Zealand: Photo Score", "format": "score"},
+    {"id": 208, "title": "Millicent: Photo Score", "format": "score"},
+    {"id": 209, "title": "Bear Mtn.: Photo Score", "format": "score"},
+    {"id": 210, "title": "Laax: Photo Score", "format": "score"}
+  ]
+}

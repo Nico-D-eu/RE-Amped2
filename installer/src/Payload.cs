@@ -84,6 +84,9 @@ namespace Amped2Installer
             ("xboxrecomp/LICENSES/LGPL-2.1.txt", "LGPL-2.1.txt"),
             ("amped2/licenses/xdvdfs-LICENSE.txt", "xdvdfs-LICENSE.txt"),
             ("amped2/licenses/unluac-LICENSE.txt", "unluac-LICENSE.txt"),
+            ("amped2/third_party/rl-achievements/LICENSE", "RecompAchievements-LICENSE.txt"),
+            ("amped2/third_party/rl-achievements/sdk/third_party/cjson/LICENSE", "cJSON-LICENSE.txt"),
+            ("amped2/third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE", "rcheevos-LICENSE.txt"),
         };
 
         /// <summary>Writes the licence texts into <paramref name="destDir"/>; returns how many it found.</summary>

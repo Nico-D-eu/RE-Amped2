@@ -355,6 +355,9 @@ lic xboxrecomp/NOTICE xboxrecomp-NOTICE.txt
 lic xboxrecomp/LICENSES/LGPL-2.1.txt LGPL-2.1.txt
 lic amped2/licenses/xdvdfs-LICENSE.txt xdvdfs-LICENSE.txt
 lic amped2/licenses/unluac-LICENSE.txt unluac-LICENSE.txt
+lic amped2/third_party/rl-achievements/LICENSE RecompAchievements-LICENSE.txt
+lic amped2/third_party/rl-achievements/sdk/third_party/cjson/LICENSE cJSON-LICENSE.txt
+lic amped2/third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE rcheevos-LICENSE.txt
 # The RE-Amped2 look, as the Windows installer adds it: branding/pack's
 # textures (RE-Amped2 art only, keyed by the originals' hashes) as the mod
 # pack mods/packs/re-amped2, first in mods/mods.json; other packs are kept.
