@@ -111,8 +111,10 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
 | | Linux | 🟡 preview: an install script that builds the game from your disc, and the AUR package `re-amped2` (new in 0.6.0) for Arch, CachyOS and the like. Tested only under WSL2 (Ubuntu 24.04) so far, not yet on a real Linux PC |
 | | Android phones and tablets (with a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
-| | Steam Deck, macOS | ⬜ planned, after Linux (macOS builds, untested) |
-| **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows) |
+| | Steam Deck | 🟡 through RecompLauncher, new in 0.6.1 (it downloads its own build tools; not yet tried on a Deck) |
+| | macOS | ⬜ planned (builds, untested) |
+| **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows); Linux and Steam Deck new in 0.6.1, with the build tools downloaded into the game's folder (no administrator rights, no `sudo`) |
+| | RecompLauncher achievements and leaderboards: own the mountains, pro, photo and legendary challenges, event wins, rank #1; high and photo scores per mountain | ✅ new in 0.6.1 |
 | | Xbox Series X\|S (Dev Mode) | ⬜ planned |
 | | PlayStation 5 (homebrew) | ⬜ being explored |
 
@@ -404,7 +406,7 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.6.0):
+In the current release (0.6.1):
 
 - **Linux is a preview.** It has only been tested under WSL2 (Ubuntu 24.04
   on Windows): install, menus and riding a level. It has not been run on a
@@ -420,8 +422,12 @@ In the current release (0.6.0):
 - **An occasional 1–2 second hitch** in a level, about once an hour.
 - **Android needs a gamepad.** There are no touch controls yet. Older
   phones are slower: a 2017 Mate 10 Pro runs levels at about 19 fps.
-- **RecompLauncher installs the Windows version only** for now. On Linux,
-  use the install script.
+- **RecompLauncher on Linux** is new and has been tested in a clean Ubuntu
+  container and under WSL2, not yet on a Steam Deck or another real Linux
+  PC; x86-64 only (on arm64, use the install script).
+- **Achievements** read your career save: progress from before the first
+  run with RecompLauncher counts when the game next saves, as "Casual"
+  (earned earlier). There are no best-trick leaderboards yet.
 - **Android: reinstalling from another PC** (a new install folder makes a
   new signing key) needs the old app uninstalled first, which deletes its
   saves. Copy `Android/data/org.reamped2.app/files/game/UDATA` off the phone
