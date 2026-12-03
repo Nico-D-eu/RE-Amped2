@@ -230,6 +230,13 @@ namespace Amped2Installer
 
             // The same consent as the wizard's dialog, given up front by the
             // launcher's licence tick.
+            // From RecompLauncher, missing tools are fetched portable into its
+            // data folder ({install}\recompdata\tools), never installed: no
+            // administrator rights, nothing on drive C:, and the launcher's
+            // Uninstall takes them with the game. A rebuild after an update
+            // finds them there.
+            if (Environment.GetEnvironmentVariable("RECOMPLAUNCHER") == "1")
+                Toolchain.PortableRoot = Path.Combine(Path.GetDirectoryName(marker), "tools");
             Progress(0.005, "Looking for the build tools");
             var tools = Toolchain.Detect(menus);
             var missing = tools.Describe(menus).Where(t => !t.Found).ToList();

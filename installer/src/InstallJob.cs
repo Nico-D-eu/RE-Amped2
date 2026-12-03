@@ -118,6 +118,8 @@ namespace Amped2Installer
         string Amped2 => Path.Combine(Src, "amped2");
         string GameLink => Path.Combine(Amped2, "game");
         string BuildDir => Path.Combine(Amped2, "build");
+        /// <summary>Where the exe lands: Visual Studio's build\Release, or build\ itself with Ninja (one configuration).</summary>
+        string OutDir => _tools != null && _tools.Portable ? BuildDir : Path.Combine(BuildDir, "Release");
         string VenvPython => Path.Combine(Work, @"venv\Scripts\python.exe");
 
         // ── Driver ───────────────────────────────────────────────────
@@ -389,10 +391,22 @@ namespace Amped2Installer
                 ["MSBUILDDISABLENODEREUSE"] = "1",      // no idle MSBuild nodes holding the work folder
             };
 
-            int code = ProcessRunner.Run(_tools.CMakeExe,
-                $"-S {ProcessRunner.Quote(Amped2)} -B {ProcessRunner.Quote(BuildDir)} -G {ProcessRunner.Quote(_tools.CMakeGenerator)} -A x64 " +
-                $"-DCMAKE_GENERATOR_INSTANCE={ProcessRunner.Quote(_tools.VsPath)} -DAMPED2_MP_JOBS={CompileJobs()}",
-                Amped2, Log, Ct, env);
+            // The portable compiler (RecompLauncher, Toolchain.InstallPortable)
+            // has no Visual Studio around it: Ninja runs cl.exe with its
+            // PATH, INCLUDE and LIB, one compiler per job.
+            string configure = _tools.Portable
+                ? $"-S {ProcessRunner.Quote(Amped2)} -B {ProcessRunner.Quote(BuildDir)} -G Ninja " +
+                  // Its compiler checks link as Release too: only the release
+                  // C runtime is fetched (no MSVCRTD.lib).
+                  $"-DCMAKE_MAKE_PROGRAM={ProcessRunner.Quote(_tools.NinjaExe)} -DCMAKE_BUILD_TYPE=Release " +
+                  "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release " +
+                  "-DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe -DAMPED2_MP_JOBS=1"
+                : $"-S {ProcessRunner.Quote(Amped2)} -B {ProcessRunner.Quote(BuildDir)} -G {ProcessRunner.Quote(_tools.CMakeGenerator)} -A x64 " +
+                  $"-DCMAKE_GENERATOR_INSTANCE={ProcessRunner.Quote(_tools.VsPath)} -DAMPED2_MP_JOBS={CompileJobs()}";
+            if (_tools.Portable)
+                foreach (var kv in _tools.BuildEnv)
+                    env[kv.Key] = kv.Value;
+            int code = ProcessRunner.Run(_tools.CMakeExe, configure, Amped2, Log, Ct, env);
             if (code != 0)
                 throw new UserFacingException("The build couldn't be set up.",
                     "Microsoft's C++ build tools may be incomplete. Open the Visual Studio Installer, check that " +
@@ -401,11 +415,19 @@ namespace Amped2Installer
 
             var compiled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var errors = new List<string>();
-            var source = new Regex(@"^\s{1,4}([\w\-.]+\.c)\s*$");
+            // MSBuild names each source file on its own line; Ninja says
+            // "[n/N] Building C object .../recomp_0012.c.obj".
+            var source = _tools.Portable
+                ? new Regex(@"^\[\d+/\d+\] Building C object .*[\\/]([\w\-.]+\.c)\.obj")
+                : new Regex(@"^\s{1,4}([\w\-.]+\.c)\s*$");
             var error = new Regex(@"\b(fatal error|error) [A-Z]+\d+");
             Detail = $"Compiled 0 of {total} code files";
             code = ProcessRunner.Run(_tools.CMakeExe,
-                $"--build {ProcessRunner.Quote(BuildDir)} --config Release --parallel", Amped2, line =>
+                $"--build {ProcessRunner.Quote(BuildDir)} --config Release --parallel" +
+                // Only the game: the toolkit's test programs compile sources
+                // from other folders, which Ninja names after their full
+                // path, past Windows' 260 characters in a deep game folder.
+                (_tools.Portable ? $" {CompileJobs()} --target RE-Amped2" : ""), Amped2, line =>
                 {
                     Log(line);
                     var m = source.Match(line);
@@ -420,7 +442,7 @@ namespace Amped2Installer
                     if (error.IsMatch(line) && errors.Count < 10)
                         errors.Add(line.Trim());
                 }, Ct, env);
-            var exe = Path.Combine(BuildDir, "Release", ExeName);
+            var exe = Path.Combine(OutDir, ExeName);
             if (code != 0 || !File.Exists(exe))
             {
                 if (errors.Count > 0)
@@ -620,7 +642,7 @@ namespace Amped2Installer
             var exe = Path.Combine(Dest, ExeName);
             try
             {
-                File.Copy(Path.Combine(BuildDir, "Release", ExeName), exe, true);
+                File.Copy(Path.Combine(OutDir, ExeName), exe, true);
             }
             catch (IOException e) when (IsLocked(e))
             {
@@ -629,7 +651,7 @@ namespace Amped2Installer
             // The crash handler names guest functions from the .pdb, found by
             // the name the linker recorded.
             var pdbName = Path.ChangeExtension(ExeName, ".pdb");
-            var pdb = Path.Combine(BuildDir, "Release", pdbName);
+            var pdb = Path.Combine(OutDir, pdbName);
             if (File.Exists(pdb))
                 File.Copy(pdb, Path.Combine(Dest, pdbName), true);
             foreach (var old in LegacyFiles)
@@ -859,6 +881,11 @@ namespace Amped2Installer
 
         void CleanUp(InstallResult r)
         {
+            // cl.exe's PDB server outlives the build, running from the portable
+            // compiler's folder: it would hold the work folder and keep the
+            // launcher's Uninstall from removing the tools.
+            if (_tools != null && _tools.Portable)
+                Toolchain.StopPortableProcesses(Log);
             try
             {
                 if (Directory.Exists(DiscStaging))

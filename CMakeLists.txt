@@ -198,8 +198,9 @@ if(MSVC)
     # a faulting host RIP into the guest function's name (sub_XXXXXXXX) through
     # dbghelp, and without the .pdb beside the .exe it can only print addresses.
     # /OPT:REF,ICF keeps /DEBUG from switching off the linker's Release
-    # optimisations.
-    target_compile_options(${PROJECT_NAME} PRIVATE /Zi)
+    # optimisations. /FS: with Ninja (the installer's portable compiler)
+    # several cl.exe processes write that one .pdb at once.
+    target_compile_options(${PROJECT_NAME} PRIVATE /Zi /FS)
     target_link_options(${PROJECT_NAME} PRIVATE /DEBUG /OPT:REF /OPT:ICF)
 
     # F5 in Visual Studio: the game as the startup project, run from the

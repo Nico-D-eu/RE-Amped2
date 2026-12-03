@@ -116,9 +116,44 @@ runs the install with no window: the same `InstallJob` the wizard runs
 RecompLauncher's form, `progress 0.420 Compiling the game: ...`; messages go
 to stderr and the full log to `<folder>\install.log`. No desktop shortcut, no
 HD movies, no Android app, and the wizard's registry entry is left alone.
-Build tools are installed only with `--accept-tools` (the player's tick in
+Build tools are fetched only with `--accept-tools` (the player's tick in
 the launcher stands in for the consent dialog); without it a missing tool
-ends the run with exit code 3 and its name. In the launcher zip the
+ends the run with exit code 3 and its name.
+
+With `RECOMPLAUNCHER=1` nothing is installed and nothing asks for
+administrator rights: missing tools are downloaded, portable, into
+`{data}\tools` (`recompdata\tools` in the game's folder, or
+`RECOMPLAUNCHER_DATA`), on the game's drive, and the launcher's Uninstall
+removes them with the game. Tools the PC already has are used as before.
+
+- Python: python.org's NuGet package (a whole Python, venv and pip
+  included, as a zip; pinned version and SHA-256 in `src\Toolchain.cs`).
+- `tools\portable_tools.py` (run with that Python) fetches the rest:
+  Microsoft's C/C++ compiler and the Windows SDK straight from the Visual
+  Studio 2022 channel manifest (compiler packages are zips, the SDK's MSIs
+  are unpacked with `msiexec /a`, an extraction that needs no elevation;
+  every file checked against the manifest's SHA-256), then CMake, Ninja and
+  a Temurin JRE for the menus (pinned versions and hashes). About 500 MB
+  download, 1.2 GB on disk; the other processors' libraries, the SDK's
+  sources and C++/WinRT headers, and `vctip.exe` (the compiler's telemetry)
+  are left out. msiexec can't write paths over 260 characters, so the SDK
+  is unpacked in a short temporary folder (`<drive>:\ra2sdk-*`, else
+  `%LOCALAPPDATA%\Temp`) and moved.
+- The build then uses CMake's Ninja generator with the compiler's `PATH`,
+  `INCLUDE` and `LIB` (`msvc\env.txt`), not MSBuild: there is no Visual
+  Studio. The exe lands in `build\` instead of `build\Release\`.
+- Only the game target is built (`--target RE-Amped2`): Ninja names the
+  objects of the toolkit's test programs after their sources' full paths,
+  which pass Windows' 260 characters in a deep game folder. The game's own
+  deepest object sits about 90 characters below the game folder, so a
+  folder up to about 150 characters long builds.
+- A rebuild after an update finds the tools there and downloads nothing.
+- `AMPED2_PORTABLE_TOOLS_ONLY=1` (tests) ignores the PC's own tools.
+
+Outside the launcher (the wizard, or `--prepare` without
+`RECOMPLAUNCHER=1`) winget installs them as before.
+
+In the launcher zip the
 installer is named `RE-Amped2-Prepare.exe` (the same binary; RecompLauncher
 doesn't run installers, and the wizard still opens without arguments).
 
@@ -183,6 +218,30 @@ Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
 3 (build tools), 4 (the build failed), 10 (no game files to build again
 from). The other Linux tarball is named `...-linux-source.tar.gz`, so the
 launcher never takes it for the game.
+
+**Not yet: build tools without `sudo` on Linux.** The Linux step can't
+fetch build tools, so a PC without them (and every Steam Deck or image-based
+system, where packages can't be installed) stops at code 3. The plan,
+mirroring Windows (and what RecompLauncher's "ship an AppImage" request
+can usefully mean for a game that may only ship sources):
+
+- a `tools` option for Linux that fetches, into `{data}/tools`: zig (its
+  `zig cc` is Clang with its own glibc headers, one ~50 MB tarball;
+  RE-Amped2 already builds with Clang), CMake and Ninja (static Linux
+  builds), a relocatable Python (python-build-standalone, venv included), a
+  Temurin JRE, and an "SDK" tarball we build in CI on an old base
+  (Steam Runtime sniper or ubuntu:22.04): SDL2, libepoxy and OpenSSL
+  headers plus their shared libraries, which the game then loads from its
+  own folder (rpath `$ORIGIN/lib`, as an AppImage would);
+- `install.sh` taking that tool folder (`CC="zig cc"`, the SDK's
+  `CMAKE_PREFIX_PATH`) instead of the system's;
+- the same thing packed as an AppImage (AppRun = the setup step, then the
+  game; `/recomplauncher.json` at its root) if the launcher prefers one
+  file: about 250 MB instead of a 17 MB tarball plus an on-demand download.
+
+The first try (zig 0.14.1 targeting glibc 2.31 against the system's SDL2)
+stopped where expected: a cross-target compiler doesn't see the system's
+libraries, so the SDK tarball comes first.
 
 Achievements and leaderboards: [docs/achievements.md](../docs/achievements.md).
 

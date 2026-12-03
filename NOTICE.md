@@ -65,6 +65,21 @@ package manager (winget), under the publishers' own terms:
 | CMake (Kitware) | https://cmake.org/licensing/ |
 | Microsoft Build of OpenJDK 21 (only for the menu mod) | https://openjdk.org/legal/gplv2+ce.html |
 
+Set up from RecompLauncher, nothing is installed: when the player ticks the
+launcher's build-tools option (which shows Microsoft's Build Tools licence),
+the missing tools are downloaded from their publishers into the game's own
+folder (`recompdata\tools`), unpacked, and used from there
+(`installer/src/Toolchain.cs`, `tools/portable_tools.py`). RE-Amped2 does
+not ship or redistribute them.
+
+| Tool | Where it comes from | Licence |
+|---|---|---|
+| MSVC compiler and Windows SDK (Microsoft) | Microsoft's Visual Studio 2022 channel manifest, each file checked against its SHA-256 | Visual Studio Build Tools licence, https://visualstudio.microsoft.com/license-terms/ |
+| Python 3.13.17 (Python Software Foundation) | python.org's NuGet package, fixed SHA-256 | https://docs.python.org/3/license.html |
+| CMake 3.31.10 (Kitware) | Kitware's GitHub release, fixed SHA-256 | BSD-3-Clause, https://cmake.org/licensing/ |
+| Ninja 1.12.1 | ninja-build's GitHub release, fixed SHA-256 | Apache-2.0 |
+| Eclipse Temurin JRE 21.0.9 (only for the menu mod) | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception, https://openjdk.org/legal/gplv2+ce.html |
+
 ### HD movie tools the installer can download
 
 When the player ticks "Convert the movies to HD" and agrees in the

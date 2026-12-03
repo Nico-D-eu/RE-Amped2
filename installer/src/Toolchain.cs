@@ -43,7 +43,27 @@ namespace Amped2Installer
         public string JavaExe;
         public string WingetExe;
 
-        public bool BuildReady => PythonExe != null && VsPath != null && WindowsSdk && CMakeExe != null;
+        /// <summary>
+        /// Set up from RecompLauncher (Headless, RECOMPLAUNCHER=1): the tools
+        /// folder in the launcher's data folder ({install}\recompdata\tools).
+        /// Missing tools are then fetched into it, portable, instead of
+        /// installed with winget: a game set up from the launcher must never
+        /// ask for administrator rights, and the launcher's Uninstall removes
+        /// the folder with the game. Null for the wizard.
+        /// </summary>
+        public static string PortableRoot;
+
+        /// <summary>The compiler is the portable one: CMake's Ninja generator with <see cref="BuildEnv"/>.</summary>
+        public bool Portable;
+        public string NinjaExe;
+        public Dictionary<string, string> BuildEnv;
+
+        public bool BuildReady => PythonExe != null && CMakeExe != null && ((VsPath != null && WindowsSdk) || Portable);
+
+        // python.org's NuGet package: a whole Python (venv and pip too), as a
+        // zip, so nothing is installed. Change the version and hash together.
+        const string PythonNupkgUrl = "https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg";
+        const string PythonNupkgSha256 = "dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5";
 
         // ── Detection ────────────────────────────────────────────────
 
@@ -51,18 +71,97 @@ namespace Amped2Installer
         {
             RefreshPath();
             var t = new Toolchain();
-            t.FindPython();
-            t.FindVisualStudio();
-            t.FindCMake();
-            if (wantJava)
-                t.FindJava();
-            t.FindWinget();
+            // Tests: as on a PC with none of the tools installed.
+            bool onlyPortable = PortableRoot != null &&
+                                Environment.GetEnvironmentVariable("AMPED2_PORTABLE_TOOLS_ONLY") == "1";
+            if (!onlyPortable)
+            {
+                t.FindPython();
+                t.FindVisualStudio();
+                t.FindCMake();
+                if (wantJava)
+                    t.FindJava();
+                t.FindWinget();
+            }
+            if (PortableRoot != null)
+                t.FindPortable(wantJava);
             return t;
+        }
+
+        /// <summary>Fills what the PC lacks from <see cref="PortableRoot"/>, where a previous setup put it.</summary>
+        void FindPortable(bool wantJava)
+        {
+            var root = PortableRoot;
+            if (PythonExe == null)
+            {
+                var py = Path.Combine(root, @"python\tools\python.exe");
+                var v = File.Exists(py) ? PythonVersionOf(py) : null;
+                if (v != null)
+                {
+                    PythonExe = py;
+                    PythonVersion = v.ToString(2);
+                }
+            }
+            if (VsPath == null || !WindowsSdk)
+            {
+                var msvc = Path.Combine(root, "msvc");
+                var cmake = Path.Combine(root, @"cmake\bin\cmake.exe");
+                var ninja = Path.Combine(root, "ninja.exe");
+                var env = ReadBuildEnv(msvc, out string name);
+                if (env != null && File.Exists(cmake) && File.Exists(ninja) && File.Exists(Path.Combine(root, ".msvc.done")))
+                {
+                    Portable = true;
+                    BuildEnv = env;
+                    VsName = name;
+                    CMakeExe = cmake;
+                    CMakeGenerator = "Ninja";
+                    NinjaExe = ninja;
+                }
+            }
+            if (wantJava && JavaExe == null)
+            {
+                var java = Path.Combine(root, @"java\bin\java.exe");
+                if (File.Exists(java))
+                    JavaExe = java;
+            }
+        }
+
+        /// <summary>
+        /// The portable compiler's environment, from msvc\env.txt that
+        /// tools\portable_tools.py writes: PATH (put first), INCLUDE and LIB,
+        /// relative to msvc\ and joined with ';'.
+        /// </summary>
+        static Dictionary<string, string> ReadBuildEnv(string msvc, out string name)
+        {
+            name = null;
+            var file = Path.Combine(msvc, "env.txt");
+            if (!File.Exists(file))
+                return null;
+            var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string tools = null, sdk = null;
+            foreach (var line in File.ReadAllLines(file))
+            {
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq), val = line.Substring(eq + 1);
+                if (key == "msvc") { tools = val; continue; }
+                if (key == "sdk") { sdk = val; continue; }
+                env[key] = string.Join(";", val.Split(';').Where(p => p.Length > 0)
+                                               .Select(p => Path.Combine(msvc, p.Replace('/', '\\'))));
+            }
+            if (!env.ContainsKey("PATH") || !env.ContainsKey("INCLUDE") || !env.ContainsKey("LIB"))
+                return null;
+            env["PATH"] = env["PATH"] + ";" + Environment.GetEnvironmentVariable("PATH");
+            name = $"MSVC {tools} with Windows SDK {sdk} (portable)";
+            return env;
         }
 
         public List<ToolStatus> Describe(bool wantJava)
         {
             bool winget = WingetExe != null;
+            // Under RecompLauncher every tool can be fetched, portable, into
+            // the game's folder (InstallPortable), with no installer.
+            bool portable = PortableRoot != null;
             var list = new List<ToolStatus>
             {
                 new ToolStatus
@@ -73,8 +172,10 @@ namespace Amped2Installer
                     LicenseUrl = "https://visualstudio.microsoft.com/license-terms/",
                     Found = VsPath != null && WindowsSdk,
                     FoundAs = VsName,
-                    CanInstall = winget,
-                    InstallNote = "about 3 GB download, needs about 7 GB on drive C: and asks for administrator rights",
+                    CanInstall = portable || winget,
+                    InstallNote = portable
+                        ? "about 400 MB download into the game's folder (about 1 GB there), with CMake and Ninja; no administrator rights"
+                        : "about 3 GB download, needs about 7 GB on drive C: and asks for administrator rights",
                     ManualUrl = "https://visualstudio.microsoft.com/visual-cpp-build-tools/",
                 },
                 new ToolStatus
@@ -85,8 +186,8 @@ namespace Amped2Installer
                     LicenseUrl = "https://docs.python.org/3/license.html",
                     Found = PythonExe != null,
                     FoundAs = PythonVersion != null ? "version " + PythonVersion : null,
-                    CanInstall = winget,
-                    InstallNote = "about 30 MB download",
+                    CanInstall = portable || winget,
+                    InstallNote = portable ? "about 15 MB download into the game's folder" : "about 30 MB download",
                     ManualUrl = "https://www.python.org/downloads/windows/",
                 },
             };
@@ -100,8 +201,8 @@ namespace Amped2Installer
                     Publisher = "Kitware",
                     LicenseUrl = "https://cmake.org/licensing/",
                     Found = false,
-                    CanInstall = winget,
-                    InstallNote = "about 40 MB download",
+                    CanInstall = portable || winget,
+                    InstallNote = portable ? "about 45 MB download into the game's folder" : "about 40 MB download",
                     ManualUrl = "https://cmake.org/download/",
                 });
             if (wantJava)
@@ -109,12 +210,12 @@ namespace Amped2Installer
                 {
                     Name = JavaTool,
                     Purpose = "needed only for the RE-Amped2 menus",
-                    Publisher = "Microsoft (Microsoft Build of OpenJDK)",
+                    Publisher = portable ? "Eclipse Adoptium (Temurin)" : "Microsoft (Microsoft Build of OpenJDK)",
                     LicenseUrl = "https://openjdk.org/legal/gplv2+ce.html",
                     Found = JavaExe != null,
                     FoundAs = JavaExe != null ? "Java" : null,
-                    CanInstall = winget,
-                    InstallNote = "about 180 MB download",
+                    CanInstall = portable || winget,
+                    InstallNote = portable ? "about 50 MB download into the game's folder" : "about 180 MB download",
                     ManualUrl = "https://learn.microsoft.com/java/openjdk/download",
                     Optional = true,
                 });
@@ -165,15 +266,8 @@ namespace Amped2Installer
             foreach (var exe in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!File.Exists(exe)) continue;
-                // 64-bit, 3.10 or newer, with venv (the embeddable zips have none).
-                var output = ProcessRunner.Capture(exe,
-                    "-c \"import sys, struct, venv; print('%d.%d' % sys.version_info[:2], struct.calcsize('P') * 8)\"",
-                    out int code, 20000);
-                if (output == null || code != 0) continue;
-                var m = Regex.Match(output, @"(\d+)\.(\d+) 64");
-                if (!m.Success) continue;
-                var v = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
-                if (v < new Version(3, 10)) continue;
+                var v = PythonVersionOf(exe);
+                if (v == null) continue;
                 if (best == null || v > best)
                 {
                     best = v;
@@ -181,6 +275,19 @@ namespace Amped2Installer
                     PythonVersion = v.ToString(2);
                 }
             }
+        }
+
+        /// <summary>The version of a usable Python: 64-bit, 3.10 or newer, with venv (the embeddable zips have none). Null otherwise.</summary>
+        static Version PythonVersionOf(string exe)
+        {
+            var output = ProcessRunner.Capture(exe,
+                "-c \"import sys, struct, venv; print('%d.%d' % sys.version_info[:2], struct.calcsize('P') * 8)\"",
+                out int code, 20000);
+            if (output == null || code != 0) return null;
+            var m = Regex.Match(output, @"(\d+)\.(\d+) 64");
+            if (!m.Success) return null;
+            var v = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+            return v < new Version(3, 10) ? null : v;
         }
 
         void FindVisualStudio()
@@ -309,6 +416,8 @@ namespace Amped2Installer
         {
             if (t.BuildReady && (!wantJava || t.JavaExe != null))
                 return t;
+            if (PortableRoot != null)
+                return InstallPortable(t, wantJava, approved, status, log, ct);
 
             // A required tool the player didn't agree to install: stop and ask
             // them to go back, rather than install it anyway.
@@ -379,6 +488,112 @@ namespace Amped2Installer
                 throw new UserFacingException("CMake couldn't be installed.",
                     "Install CMake from cmake.org, then run this installer again.");
             return again;
+        }
+
+        /// <summary>
+        /// RecompLauncher's way: what is missing goes into
+        /// <see cref="PortableRoot"/>, downloaded and unpacked, never
+        /// installed, so nothing asks for administrator rights. Python first
+        /// (python.org's NuGet package), then tools\portable_tools.py from the
+        /// payload fetches the compiler and Windows SDK (from Microsoft's
+        /// Visual Studio manifest), CMake, Ninja and Java. Only approved
+        /// tools: the player ticked the launcher's build-tools option.
+        /// </summary>
+        static Toolchain InstallPortable(Toolchain t, bool wantJava, ICollection<string> approved,
+                                         Action<string> status, Action<string> log, CancellationToken ct)
+        {
+            void Require(string name)
+            {
+                if (approved.Contains(name)) return;
+                log(name + " is missing and wasn't approved for installation.");
+                throw new UserFacingException(name + " is needed to build the game, but it isn't on this PC.",
+                    "Allow the free build tools on the game's page in RecompLauncher, then set up again.");
+            }
+
+            Directory.CreateDirectory(PortableRoot);
+            log("Portable build tools in " + PortableRoot);
+            if (t.PythonExe == null)
+            {
+                Require(PythonTool);
+                status("Downloading Python into the game's folder");
+                var nupkg = Path.Combine(PortableRoot, "python.nupkg");
+                MovieTools.Download(new MovieTools.Tool { Name = "Python", Url = PythonNupkgUrl, Sha256 = PythonNupkgSha256 },
+                                    nupkg, status, _ => { }, log, ct);
+                var dir = Path.Combine(PortableRoot, "python");
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, true);
+                using (var zip = System.IO.Compression.ZipFile.OpenRead(nupkg))
+                    foreach (var e in zip.Entries)
+                    {
+                        // tools\ is the Python; the rest is NuGet's packaging.
+                        if (!e.FullName.StartsWith("tools/") || e.FullName.EndsWith("/")) continue;
+                        var path = Path.GetFullPath(Path.Combine(dir, e.FullName.Replace('/', '\\')));
+                        if (!path.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase)) continue;
+                        Directory.CreateDirectory(Path.GetDirectoryName(path));
+                        System.IO.Compression.ZipFileExtensions.ExtractToFile(e, path, true);
+                    }
+                File.Delete(nupkg);
+                t = Detect(wantJava);
+                if (t.PythonExe == null)
+                    throw new UserFacingException("Python couldn't be set up in the game's folder.",
+                        "The install log says why. Check the internet connection, then set up again.");
+            }
+
+            var parts = new List<string>();
+            if (!t.BuildReady)
+            {
+                Require(VsTool);
+                parts.AddRange(new[] { "msvc", "cmake", "ninja" });
+            }
+            if (wantJava && t.JavaExe == null)
+            {
+                if (approved.Contains(JavaTool)) parts.Add("java");
+                else log("Java is missing and wasn't approved for installation; the RE-Amped2 menus are skipped.");
+            }
+            if (parts.Count > 0)
+            {
+                status("Downloading the build tools into the game's folder (about 500 MB)");
+                var script = Path.Combine(PortableRoot, "portable_tools.py");
+                Payload.ExtractFile("amped2/tools/portable_tools.py", script);
+                var env = new Dictionary<string, string> { ["PYTHONUNBUFFERED"] = "1", ["PYTHONUTF8"] = "1" };
+                int code = ProcessRunner.Run(t.PythonExe,
+                    $"-I {ProcessRunner.Quote(script)} {ProcessRunner.Quote(PortableRoot)} --only {string.Join(",", parts)}",
+                    PortableRoot, line =>
+                    {
+                        log(line);
+                        if (line.StartsWith("progress "))
+                            status("Downloading the build tools: " + line.Substring(9));
+                    }, ct, env);
+                log($"portable_tools.py exited with {code}");
+            }
+
+            var again = Detect(wantJava);
+            if (!again.BuildReady)
+                throw new UserFacingException("The build tools couldn't be downloaded into the game's folder.",
+                    "The install log says why. Check the internet connection and that the game's drive has about 2 GB " +
+                    "free for the tools, then set up again.");
+            if (wantJava && again.JavaExe == null && approved.Contains(JavaTool))
+                log("Java couldn't be set up; the RE-Amped2 menus are skipped.");
+            return again;
+        }
+
+        /// <summary>Stops programs still running from <see cref="PortableRoot"/> (mspdbsrv.exe, which cl.exe leaves behind).</summary>
+        public static void StopPortableProcesses(Action<string> log)
+        {
+            if (PortableRoot == null) return;
+            var root = Path.GetFullPath(PortableRoot).TrimEnd('\\') + "\\";
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("mspdbsrv"))
+            {
+                try
+                {
+                    if (!p.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                    log($"Stopped {p.ProcessName} ({p.Id}), left running by the compiler");
+                }
+                catch (Exception) { }   // another user's, or already gone
+                finally { p.Dispose(); }
+            }
         }
 
         static void Winget(Toolchain t, string id, string extra, Action<string> log, CancellationToken ct)
