@@ -9,6 +9,7 @@
 #       files at the top of the archive, plus recomplauncher.json (made from
 #       installer/recomplauncher.json for Linux) and RE-Amped2-Prepare
 #       (tools/linux/launcher-prepare.sh), the launcher's setup step.
+#       tools/linux/appimage.sh packs it as an AppImage too.
 #
 #   tools/linux/package.sh [--xdvdfs PATH] [--unluac PATH]
 #

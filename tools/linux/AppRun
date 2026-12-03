@@ -1,0 +1,66 @@
+#!/bin/sh
+# AppRun: the entry point of RE-Amped2's AppImage (tools/linux/appimage.sh).
+# The AppImage holds the same files as RE-Amped2-v<version>-Linux-x64.tar.gz:
+# the sources, install.sh and RE-Amped2-Prepare, but no game. The game is
+# built on this PC from the player's own disc image.
+#
+# RecompLauncher unpacks the AppImage into the game's folder and runs
+# RE-Amped2-Prepare and the built game from recomplauncher.json, with APPDIR
+# set to that folder; AppRun is only a way in by hand. Started without
+# arguments it runs the built game: the one in its own folder (unpacked
+# AppImage, RecompLauncher), else ~/Games/RE-Amped2. Otherwise:
+#
+#   RE-Amped2-*.AppImage --install DISC.iso [INSTALL_DIR] [options]
+#   RE-Amped2-*.AppImage --rebuild [INSTALL_DIR]
+#       build the game (install.sh, default ~/Games/RE-Amped2; the options
+#       are install.sh's: --install --help lists them). It needs the build
+#       tools of the system, and offers to install what is missing.
+#   RE-Amped2-*.AppImage --prepare --dir INSTALL_DIR [--game=DISC.iso]
+#                        [--accept-tools] [--menus] [--look]
+#       RecompLauncher's setup step: --accept-tools downloads portable
+#       build tools into INSTALL_DIR/recompdata, with nothing installed on
+#       the system.
+#
+# Paths come from APPDIR or this file's own location, never from APPIMAGE
+# (RecompLauncher doesn't set it).
+HERE=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+DEFAULT="$HOME/Games/RE-Amped2"
+
+usage() {
+    cat <<EOF
+RE-Amped2 holds no game: it is built on this PC from your own Amped 2 disc
+image (USA or Europe/Australia), into $DEFAULT unless you name a folder:
+
+  $(basename "${ARGV0:-$0}") --install "Amped 2.iso" [INSTALL_DIR]
+
+Then start this file again to play. --install --help lists the options;
+--help explains the rest. Or add RE-Amped2 in RecompLauncher, which builds
+and starts it for you.
+EOF
+}
+
+case "${1:-}" in
+    --prepare) exec "$HERE/RE-Amped2-Prepare" "$@" ;;
+    --install) shift; exec bash "$HERE/install.sh" "$@" ;;
+    --rebuild) exec bash "$HERE/install.sh" "$@" ;;
+    -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$HERE/AppRun"
+               echo; usage; exit 0 ;;
+esac
+
+# RE-Amped2.sh is there when the game was built in a Distrobox container.
+for game in "$HERE/RE-Amped2.sh" "$HERE/RE-Amped2" "$DEFAULT/RE-Amped2.sh" "$DEFAULT/RE-Amped2"; do
+    [ -f "$game" ] && [ -x "$game" ] && exec "$game" "$@"
+done
+
+# No game yet. Started from a file manager there is no terminal to read
+# this in, so say it in a window too when one of the usual tools is there.
+usage >&2
+if [ ! -t 2 ]; then
+    msg=$(usage)
+    if command -v zenity >/dev/null 2>&1; then
+        zenity --info --title=RE-Amped2 --no-wrap --text="$msg" 2>/dev/null
+    elif command -v kdialog >/dev/null 2>&1; then
+        kdialog --title RE-Amped2 --msgbox "$msg" 2>/dev/null
+    fi
+fi
+exit 1

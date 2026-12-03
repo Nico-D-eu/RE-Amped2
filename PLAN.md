@@ -2300,8 +2300,11 @@ Open:
 - [ ] Best-trick leaderboards (301-310): need the run's best trick from the
   end-of-run results, not the save.
 - [ ] RecompLauncher on a real Steam Deck; arm64 Linux portable tools.
-- [ ] An AppImage, if the launcher's developers still want one (the
-  tarball plus downloaded tools covers what it would give).
+- [x] AppImage (2026-12-03, for 0.6.3; the launcher's developers asked
+  for one next to the tarball): `RE-Amped2-v<v>-Linux-x64.AppImage` from
+  tools/linux/appimage.sh in the Linux CI job, the tarball's files plus
+  AppRun. Tested unpacked as the launcher runs it (setup and game start)
+  and as a plain AppImage.
 
 ## Risks
 
