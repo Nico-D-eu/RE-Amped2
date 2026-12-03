@@ -18,8 +18,8 @@
     <ApplicationIcon>..\branding\RE-Amped2.ico</ApplicationIcon>
     <Product>RE-Amped2</Product>
     <Description>Builds RE-Amped2, Amped 2 for Windows, from your own disc image</Description>
-    <Version>0.6.2</Version>
-    <InformationalVersion>0.6.2 Early Access</InformationalVersion>
+    <Version>0.6.3</Version>
+    <InformationalVersion>0.6.3 Early Access</InformationalVersion>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
