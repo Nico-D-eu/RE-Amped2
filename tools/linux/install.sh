@@ -282,6 +282,8 @@ stage "Recompiler"
 rm -rf "$WORK"
 mkdir -p "$WORK/src"
 cp -a "$PAYLOAD/amped2" "$PAYLOAD/xboxrecomp" "$WORK/src/"
+# Both repos' commits, for the build string (cmake/version.cmake).
+[ -f "$PAYLOAD/manifest.txt" ] && cp "$PAYLOAD/manifest.txt" "$WORK/src/"
 ln -s "$DEST/game" "$WORK/src/amped2/game"
 logged python3 -m venv "$WORK/venv" || fail "Python could not create a virtual environment."
 logged "$WORK/venv/bin/pip" install --disable-pip-version-check 'capstone>=5,<6' ||
