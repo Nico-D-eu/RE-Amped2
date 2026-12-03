@@ -2275,6 +2275,34 @@ Open:
 - [ ] Faster levels at high frame rates: the guest code plus the push-buffer
   executor take ~13 ms a frame in ML1.
 
+### Phase 30: 0.6.1 — RecompLauncher on Linux, no admin rights, achievements
+
+**Goal:** the RecompLauncher developers' remaining points after 0.6.0 (a
+Linux listing, no administrator rights, no self-update) and achievements
+through Recomp Achievements.
+
+Done (2026-12-03):
+- [x] Linux launcher tarball `RE-Amped2-v<v>-Linux-x64.tar.gz` with its own
+  `recomplauncher.json` and `RE-Amped2-Prepare` (tools/linux/
+  launcher-prepare.sh); the people/AUR tarball renamed `-linux-source`.
+- [x] Portable build tools under RecompLauncher, never installed: Windows
+  (MSVC + Windows SDK from the VS manifest, CMake, Ninja, Python, JRE;
+  Ninja build) and Linux (zig, CMake, Ninja, Python, JRE and the kit of
+  SDL2/libepoxy/libcrypto from tools/linux/build-kit.sh, release
+  `linux-kit-1`). Tested unelevated on Windows and in a clean Ubuntu
+  container as a plain user.
+- [x] Achievements and leaderboards (src/achievements.c,
+  docs/achievements.md): events from the career save; the SDK fetched at
+  a fixed commit (not MIT, not committed).
+- [x] Confirmed: nothing checks for or installs updates.
+
+Open:
+- [ ] Best-trick leaderboards (301-310): need the run's best trick from the
+  end-of-run results, not the save.
+- [ ] RecompLauncher on a real Steam Deck; arm64 Linux portable tools.
+- [ ] An AppImage, if the launcher's developers still want one (the
+  tarball plus downloaded tools covers what it would give).
+
 ## Risks
 
 | Risk | Impact | Mitigation |
