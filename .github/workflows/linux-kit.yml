@@ -1,0 +1,42 @@
+# Builds the Linux kit (tools/linux/build-kit.sh): SDL2, libepoxy and
+# OpenSSL's libcrypto as shared libraries, their headers and a static
+# pkg-config, on Ubuntu 20.04 (glibc 2.31). The RecompLauncher setup step
+# downloads it, with zig, CMake, Ninja, Python and Java, when a Linux PC has
+# no build tools (tools/portable_tools.py, installer/README.md).
+#
+# Run by hand when the kit changes. Publish the artifact's .tar.xz as the
+# only asset of a release of the toolkit fork, Nico-D-eu/xboxrecomp (tag
+# linux-kit-<n>; a release here could become RE-Amped2's "latest", which
+# RecompLauncher installs), then put its SHA-256 and URL in
+# tools/portable_tools.py (PINNED_LINUX["kit"]). The archive is not
+# byte-for-byte reproducible: pin the file you upload.
+
+name: Linux kit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    container: ubuntu:20.04
+    steps:
+      - name: Check out RE-Amped2
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the kit
+        run: |
+          bash tools/linux/build-kit.sh "$GITHUB_WORKSPACE/out"
+          echo "Kit SHA-256: \`$(cut -d' ' -f1 out/*.tar.xz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: re-amped2-linux-kit
+          path: out/
+          if-no-files-found: error

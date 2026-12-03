@@ -3,24 +3,42 @@
 # re-amped2.install in installer/dist/aur, ready to commit to
 # ssh://aur@aur.archlinux.org/re-amped2.git.
 #
-#   tools/linux/aur.sh installer/dist/RE-Amped2-<version>-linux.tar.gz
+#   tools/linux/aur.sh installer/dist/RE-Amped2-<version>-linux-source.tar.gz
+#   tools/linux/aur.sh --version <version> --sha256 <hash>
 #
 # The PKGBUILD downloads that tarball from the GitHub release v<version>,
 # so it carries the tarball's SHA-256: run this on the very file that is
-# uploaded to the release (the Linux workflow does, on its own artifact).
-# .SRCINFO comes from makepkg where it exists (Arch), else it is written
-# here in the same format.
+# uploaded to the release (the Linux workflow does, on its own artifact),
+# or give the hash of the published one (the release page lists it, as
+# does its .sha256 file). .SRCINFO comes from makepkg where it exists and
+# may run (Arch, not as root), else it is written here in the same format.
 set -euo pipefail
 
-TARBALL=${1:?usage: tools/linux/aur.sh RE-Amped2-<version>-linux.tar.gz}
-[ -f "$TARBALL" ] || { echo "No tarball at $TARBALL" >&2; exit 1; }
-PROJECT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-base=$(basename "$TARBALL")
-VERSION=${base#RE-Amped2-}
-VERSION=${VERSION%-linux.tar.gz}
+usage() {
+    echo "usage: tools/linux/aur.sh RE-Amped2-<version>-linux-source.tar.gz" >&2
+    echo "       tools/linux/aur.sh --version <version> --sha256 <hash>" >&2
+    exit 2
+}
+VERSION=''
+SHA=''
+if [ "${1:-}" = --version ]; then
+    [ $# -eq 4 ] && [ "$3" = --sha256 ] || usage
+    VERSION=$2
+    SHA=$(echo "$4" | tr 'A-F' 'a-f')
+    SHA=${SHA#sha256:}
+    [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || { echo "Not a SHA-256: $4" >&2; exit 1; }
+else
+    TARBALL=${1:-}
+    [ -n "$TARBALL" ] || usage
+    [ -f "$TARBALL" ] || { echo "No tarball at $TARBALL" >&2; exit 1; }
+    base=$(basename "$TARBALL")
+    VERSION=${base#RE-Amped2-}
+    VERSION=${VERSION%-linux-source.tar.gz}
+    SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
+fi
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] ||
-    { echo "Can't read a version from $base (expected RE-Amped2-<version>-linux.tar.gz)" >&2; exit 1; }
-SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
+    { echo "Not a release version: $VERSION (expected RE-Amped2-<version>-linux-source.tar.gz)" >&2; exit 1; }
+PROJECT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT="$PROJECT/installer/dist/aur"
 mkdir -p "$OUT"
 
@@ -28,7 +46,9 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHA256@/$SHA/g" -e 's/\r$//' \
     "$PROJECT/tools/linux/aur/PKGBUILD.in" > "$OUT/PKGBUILD"
 sed -e 's/\r$//' "$PROJECT/tools/linux/aur/re-amped2.install" > "$OUT/re-amped2.install"
 
-if command -v makepkg >/dev/null; then
+# makepkg refuses to run as root (the CI job's container is root here; it
+# checks this file against makepkg as a user later).
+if command -v makepkg >/dev/null && [ "$(id -u)" != 0 ]; then
     (cd "$OUT" && makepkg --printsrcinfo > .SRCINFO)
 else
     # The fields makepkg would print, from the PKGBUILD itself.

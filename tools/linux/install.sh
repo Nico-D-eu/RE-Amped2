@@ -21,6 +21,12 @@
 #                     makes them (about an hour and 6.5 GB; run it after
 #                     the install). The game decodes them with FFmpeg too.
 #   --keep-temp       keep INSTALL_DIR/_install_temp (sources and build)
+#   --tools=DIR       build with the portable tools in DIR, not the system's:
+#                     zig, CMake, Ninja, Python, Java and the kit of SDL2,
+#                     libepoxy and libcrypto (tools/portable_tools.py; the
+#                     RecompLauncher setup step fetches them). No development
+#                     packages needed; the kit's libraries go into
+#                     INSTALL_DIR/lib beside the game.
 #
 # Stages as on Windows: build tools, disc, recompiler, translate, compile,
 # menu mod, finish (with the look). Saves in INSTALL_DIR/game/UDATA survive a reinstall. The work
@@ -45,6 +51,7 @@ MENUS=1
 HD_MOVIES=0
 KEEP_TEMP=0
 REBUILD=0
+TOOLS=''
 ARGS=()
 OPTS=()
 for a in "$@"; do
@@ -55,6 +62,7 @@ for a in "$@"; do
         --hd-movies) HD_MOVIES=1; OPTS+=("$a") ;;
         --keep-temp) KEEP_TEMP=1; OPTS+=("$a") ;;
         --rebuild) REBUILD=1; OPTS+=("$a") ;;
+        --tools=*) TOOLS=${a#--tools=}; OPTS+=("$a") ;;
         -h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 0 ;;
         -*) echo "install.sh: unknown option $a" >&2; exit 2 ;;
         *) ARGS+=("$a") ;;
@@ -74,6 +82,19 @@ else
         echo "usage: ./install.sh DISC.iso [INSTALL_DIR]" >&2; exit 2; }
     DISC=$(realpath -e "${ARGS[0]}") || { echo "No disc image at ${ARGS[0]}" >&2; exit 1; }
     DEST=$(realpath -m "${ARGS[1]:-$HOME/Games/RE-Amped2}")
+fi
+# Portable tools (--tools): first on the PATH, and the kit is where CMake
+# and pkg-config look for SDL2, libepoxy and libcrypto.
+KIT=''
+if [ -n "$TOOLS" ]; then
+    TOOLS=$(realpath -e "$TOOLS") || { echo "No tools folder at $TOOLS" >&2; exit 1; }
+    KIT="$TOOLS/kit"
+    export PATH="$TOOLS/zig/bin:$TOOLS/cmake/bin:$TOOLS/python/bin:$TOOLS/java/bin:$KIT/bin:$TOOLS:$PATH"
+    export CC="$TOOLS/zig/bin/cc" CXX="$TOOLS/zig/bin/c++"
+    export PKG_CONFIG="$KIT/bin/pkg-config" PKG_CONFIG_LIBDIR="$KIT/lib/pkgconfig" PKG_CONFIG_PATH=''
+    export CMAKE_PREFIX_PATH="$KIT" OPENSSL_ROOT_DIR="$KIT"
+    # zig builds its libc stubs once and keeps them here.
+    export ZIG_GLOBAL_CACHE_DIR="$TOOLS/zig-cache" ZIG_LOCAL_CACHE_DIR="$TOOLS/zig-cache"
 fi
 # The payload: amped2/ and xboxrecomp/ side by side, xdvdfs in tools/.
 PAYLOAD=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -99,7 +120,9 @@ WORK="$DEST/_install_temp"
 
 say()  { echo "$*" | tee -a "$LOG"; }
 stage() { say; say "== $* =="; }
-fail() { say; say "FAILED: $*"; say "The full log is $LOG"; exit 1; }
+# fail MESSAGE [CODE]: exit 1 by default; 2 = not the right disc, 3 = build
+# tools missing (RE-Amped2-Prepare, the RecompLauncher step, tells them apart).
+fail() { say; say "FAILED: $1"; say "The full log is $LOG"; exit "${2:-1}"; }
 # Runs a command with its output in the log and a dot per 50 lines on screen.
 logged() {
     echo "\$ $*" >> "$LOG"
@@ -133,7 +156,7 @@ for c in cc cmake pkg-config python3; do
 done
 command -v ninja >/dev/null || command -v make >/dev/null || missing+=(ninja)
 python3 -c 'import venv, ensurepip' 2>/dev/null || missing+=(python3-venv)
-for m in sdl2 epoxy openssl; do
+for m in sdl2 epoxy libcrypto; do
     pkg-config --exists "$m" 2>/dev/null || missing+=("$m")
 done
 # HD movies: FFmpeg converts them and decodes them while the game runs.
@@ -149,17 +172,17 @@ if [ ${#missing[@]} -gt 0 ] && [ -e /run/ostree-booted ] && [ -z "$IN_BOX" ]; th
     say "but in a container. The installer can create a Distrobox container \"$BOX\" and build there;"
     say "the game then starts through it."
     command -v distrobox >/dev/null ||
-        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it."
+        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it." 3
     case "$DEST" in
         "$HOME"/*) ;;
-        *) fail "with a container, install into a folder in your home directory (it is shared with the container)." ;;
+        *) fail "with a container, install into a folder in your home directory (it is shared with the container)." 3 ;;
     esac
     tag=latest
     [[ "${VERSION_ID:-}" =~ ^[0-9]+$ ]] && tag="$VERSION_ID"
     image="registry.fedoraproject.org/fedora-toolbox:$tag"
-    [ -t 0 ] || fail "run this in a terminal to set up the container."
+    [ -t 0 ] || fail "run this in a terminal to set up the container." 3
     read -r -p "Create the container ($image, about 1 GB download) and continue there? [y/N] " yn
-    [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; set up a container with them and run this again inside it."
+    [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; set up a container with them and run this again inside it." 3
     if ! distrobox list 2>/dev/null | awk -F'|' -v n="$BOX" 'NR > 1 { gsub(/ /, "", $2); if ($2 == n) f = 1 } END { exit !f }'; then
         nvidia=(); command -v nvidia-smi >/dev/null && nvidia=(--nvidia)
         distrobox create --yes --name "$BOX" --image "$image" "${nvidia[@]}" 2>&1 | tee -a "$LOG" ||
@@ -193,16 +216,16 @@ if [ ${#missing[@]} -gt 0 ]; then
     fi
     say "Missing: ${missing[*]}"
     if [ -z "$cmd" ]; then
-        fail "install a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL headers, then run this again."
+        fail "install a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL headers, then run this again." 3
     fi
     say "These packages provide them:"
     say "  $cmd"
     if [ -t 0 ]; then
         read -r -p "Install them now (asks for your password)? [y/N] " yn
-        [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; install them and run this again."
+        [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; install them and run this again." 3
         $cmd 2>&1 | tee -a "$LOG" || fail "the package install did not finish."
     else
-        fail "the build tools are missing; install them and run this again."
+        fail "the build tools are missing; install them and run this again." 3
     fi
 fi
 say "Compiler: $(cc --version | head -1)"
@@ -238,7 +261,7 @@ else
 [ -x "$XDVDFS" ] || fail "xdvdfs is missing from the download ($PAYLOAD/tools/xdvdfs)."
 "$XDVDFS" --version >/dev/null 2>&1 \
     || fail "The bundled xdvdfs does not run on this CPU ($(uname -m)). Install one with 'cargo install xdvdfs-cli' and run this again."
-logged "$XDVDFS" ls "$DISC" || fail "$DISC is not an Xbox disc image xdvdfs can read."
+logged "$XDVDFS" ls "$DISC" || fail "$DISC is not an Xbox disc image xdvdfs can read." 2
 # xdvdfs will not unpack over existing files (EEXIST on Linux), so a
 # reinstall unpacks beside game/ and moves each file over its old copy.
 # game/UDATA (saves) and whatever else the game wrote are not on the disc
@@ -271,8 +294,8 @@ sys.exit(0 if entry == int(sys.argv[3], 16) else 2)
 EOF
 case $disc_rc in
     0) ;;
-    2) fail "this is a different build of Amped 2 (a pre-release or dev-kit disc). RE-Amped2 needs the retail USA or Europe/Australia disc." ;;
-    *) fail "this is not an Amped 2 disc (USA or Europe/Australia)." ;;
+    2) fail "this is a different build of Amped 2 (a pre-release or dev-kit disc). RE-Amped2 needs the retail USA or Europe/Australia disc." 2 ;;
+    *) fail "this is not an Amped 2 disc (USA or Europe/Australia)." 2 ;;
 esac
 
 # ── Recompiler ────────────────────────────────────────────────────────
@@ -280,6 +303,8 @@ stage "Recompiler"
 rm -rf "$WORK"
 mkdir -p "$WORK/src"
 cp -a "$PAYLOAD/amped2" "$PAYLOAD/xboxrecomp" "$WORK/src/"
+# Both repos' commits, for the build string (cmake/version.cmake).
+[ -f "$PAYLOAD/manifest.txt" ] && cp "$PAYLOAD/manifest.txt" "$WORK/src/"
 ln -s "$DEST/game" "$WORK/src/amped2/game"
 logged python3 -m venv "$WORK/venv" || fail "Python could not create a virtual environment."
 logged "$WORK/venv/bin/pip" install --disable-pip-version-check 'capstone>=5,<6' ||
@@ -298,6 +323,9 @@ jobs=$(( cores < mem_gb / 3 ? cores : mem_gb / 3 ))
 [ "$jobs" -lt 2 ] && jobs=2
 [ "$jobs" -gt 8 ] && jobs=8
 gen=(); command -v ninja >/dev/null && gen=(-G Ninja)
+# With the kit, the game finds its SDL2, libepoxy and libcrypto in lib/
+# beside it (copied there under Finish).
+[ -n "$KIT" ] && gen+=('-DCMAKE_BUILD_RPATH=$ORIGIN/lib')
 say "$cores cores, $mem_gb GB: $jobs jobs"
 logged cmake -S "$WORK/src/amped2" -B "$WORK/build" "${gen[@]}" -DCMAKE_BUILD_TYPE=Release ||
     fail "CMake could not configure the build."
@@ -344,8 +372,15 @@ fi
 # ── Finish ────────────────────────────────────────────────────────────
 stage "Finish"
 install -m 755 "$WORK/build/RE-Amped2" "$DEST/RE-Amped2"
+if [ -n "$KIT" ]; then
+    mkdir -p "$DEST/lib"
+    cp -a "$KIT"/lib/libSDL2-2.0.so* "$KIT"/lib/libepoxy.so* "$KIT"/lib/libcrypto.so* "$DEST/lib/"
+fi
 install -m 644 "$PAYLOAD/amped2/tools/linux/README.txt" "$DEST/README.txt"
-[ -f "$PAYLOAD/RE-Amped2.png" ] && install -m 644 "$PAYLOAD/RE-Amped2.png" "$DEST/RE-Amped2.png"
+# Already there when the download was unpacked into INSTALL_DIR itself
+# (RecompLauncher's tarball): install won't copy a file onto itself.
+[ -f "$PAYLOAD/RE-Amped2.png" ] && [ ! "$PAYLOAD/RE-Amped2.png" -ef "$DEST/RE-Amped2.png" ] &&
+    install -m 644 "$PAYLOAD/RE-Amped2.png" "$DEST/RE-Amped2.png"
 mkdir -p "$DEST/licenses"
 lic() { [ -f "$PAYLOAD/$1" ] && install -m 644 "$PAYLOAD/$1" "$DEST/licenses/$2"; true; }
 lic amped2/LICENSE RE-Amped2-LICENSE.txt
@@ -355,6 +390,12 @@ lic xboxrecomp/NOTICE xboxrecomp-NOTICE.txt
 lic xboxrecomp/LICENSES/LGPL-2.1.txt LGPL-2.1.txt
 lic amped2/licenses/xdvdfs-LICENSE.txt xdvdfs-LICENSE.txt
 lic amped2/licenses/unluac-LICENSE.txt unluac-LICENSE.txt
+lic amped2/third_party/rl-achievements/LICENSE RecompAchievements-LICENSE.txt
+lic amped2/third_party/rl-achievements/sdk/third_party/cjson/LICENSE cJSON-LICENSE.txt
+lic amped2/third_party/rl-achievements/sdk/third_party/rcheevos/LICENSE rcheevos-LICENSE.txt
+if [ -n "$KIT" ]; then
+    for f in "$KIT"/licenses/*; do install -m 644 "$f" "$DEST/licenses/"; done
+fi
 # The RE-Amped2 look, as the Windows installer adds it: branding/pack's
 # textures (RE-Amped2 art only, keyed by the originals' hashes) as the mod
 # pack mods/packs/re-amped2, first in mods/mods.json; other packs are kept.

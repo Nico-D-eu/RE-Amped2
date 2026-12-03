@@ -118,7 +118,7 @@ namespace Amped2Installer
             fraction(1);
         }
 
-        static void Download(Tool t, string file, Action<string> detail, Action<double> fraction, Action<string> log,
+        internal static void Download(Tool t, string file, Action<string> detail, Action<double> fraction, Action<string> log,
                              CancellationToken ct)
         {
             log($"{t.Name}: {t.Url}");

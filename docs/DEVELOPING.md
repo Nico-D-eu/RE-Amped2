@@ -759,7 +759,7 @@ builds on the player's PC from their own disc, with the same rule: no game
 code or data in it.
 
 - `tools/linux/package.sh` (run on Linux or WSL) writes
-  `installer/dist/RE-Amped2-<version>-linux.tar.gz` and its `.sha256`. It
+  `installer/dist/RE-Amped2-<version>-linux-source.tar.gz` and its `.sha256`. It
   holds the working trees of amped2 (minus `installer/`, `.claude/`,
   `screenshots/`) and `../xboxrecomp` as `build.ps1` packs them, xdvdfs
   0.8.3 for Linux (downloaded, SHA-256 checked), the icon as a PNG,

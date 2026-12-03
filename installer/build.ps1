@@ -80,6 +80,21 @@ try {
         Add-Entry (Join-Path $Project $rel) "amped2/$rel"
     }
     Add-Entry $Unluac 'amped2/tools/bin/unluac.jar'
+    # The Recomp Achievements SDK (not MIT, so git-ignored, not committed):
+    # fetched at its fixed commit and hash, built into the game on the
+    # player's PC, its licence copied into licenses\.
+    $rlach = Join-Path $Project 'third_party\rl-achievements'
+    if (-not (Test-Path (Join-Path $rlach 'sdk\CMakeLists.txt'))) {
+        $py = (Get-Command py, python -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+        if (-not $py) { throw 'Python is needed to fetch the Recomp Achievements SDK (tools\fetch_rl_achievements.py)' }
+        & $py (Join-Path $Project 'tools\fetch_rl_achievements.py')
+        if ($LASTEXITCODE -ne 0) { throw 'tools\fetch_rl_achievements.py failed' }
+    }
+    $rlach = (Resolve-Path -LiteralPath $rlach).Path.TrimEnd('\')
+    foreach ($f in Get-ChildItem -LiteralPath $rlach -Recurse -File) {
+        $rel = $f.FullName.Substring($rlach.Length + 1).Replace('\', '/')
+        Add-Entry $f.FullName "amped2/third_party/rl-achievements/$rel"
+    }
 
     foreach ($rel in Get-TreeFiles $Toolkit) {
         if ($rel -like '.claude/*') { continue }

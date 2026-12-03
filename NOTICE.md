@@ -48,6 +48,7 @@ subscription.
 | [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) | MIT, with some files under LGPL-2.1-or-later (from [xemu](https://github.com/xemu-project/xemu)) | `../xboxrecomp`, in the installer as source | The recompiler and runtime. See its `LICENSE`, `NOTICE` and `LICENSES/`. |
 | [xdvdfs](https://github.com/antangelo/xdvdfs) | MIT | In the installer as `xdvdfs.exe` | Extracts the player's disc image. Text: `licenses/xdvdfs-LICENSE.txt`. |
 | [unluac](https://sourceforge.net/projects/unluac/) | MIT | In the installer as `unluac.jar` | Decompiles the game's menu scripts for the menu mod, on the player's PC. Text: `licenses/unluac-LICENSE.txt`. |
+| [Recomp Achievements](https://github.com/elripalda/RecompAchievements) (`rl_achievements`), with [rcheevos](https://github.com/RetroAchievements/rcheevos) and [cJSON](https://github.com/DaveGamble/cJSON) | Recomp Achievements License 1.0 (free for games; **not** MIT: launchers need the authors' permission); rcheevos and cJSON MIT | Not in this repository. `tools/fetch_rl_achievements.py` fetches it at a fixed commit into `third_party/rl-achievements`; the installer and the Linux tarballs carry it as source | Built into the game on the player's PC; reports achievements and scores to RecompLauncher ([docs/achievements.md](docs/achievements.md)). Texts: `licenses/RecompAchievements-LICENSE.txt`, `cJSON-LICENSE.txt`, `rcheevos-LICENSE.txt`. |
 | [Capstone](https://www.capstone-engine.org/) | BSD-3-Clause | Downloaded from PyPI during an install, into a temporary folder that is removed afterwards | The recompiler's disassembler. Not redistributed. |
 | [NumPy](https://numpy.org/), [Pillow](https://python-pillow.org/) | BSD-3-Clause, MIT-CMU | Same as Capstone | Used by the menu mod. Not redistributed. |
 
@@ -63,6 +64,38 @@ package manager (winget), under the publishers' own terms:
 | Python 3.13 (Python Software Foundation) | https://docs.python.org/3/license.html |
 | CMake (Kitware) | https://cmake.org/licensing/ |
 | Microsoft Build of OpenJDK 21 (only for the menu mod) | https://openjdk.org/legal/gplv2+ce.html |
+
+Set up from RecompLauncher, nothing is installed: when the player ticks the
+launcher's build-tools option (which shows Microsoft's Build Tools licence),
+the missing tools are downloaded from their publishers into the game's own
+folder (`recompdata\tools`), unpacked, and used from there
+(`installer/src/Toolchain.cs`, `tools/portable_tools.py`). RE-Amped2 does
+not ship or redistribute them.
+
+| Tool | Where it comes from | Licence |
+|---|---|---|
+| MSVC compiler and Windows SDK (Microsoft) | Microsoft's Visual Studio 2022 channel manifest, each file checked against its SHA-256 | Visual Studio Build Tools licence, https://visualstudio.microsoft.com/license-terms/ |
+| Python 3.13.17 (Python Software Foundation) | python.org's NuGet package, fixed SHA-256 | https://docs.python.org/3/license.html |
+| CMake 3.31.10 (Kitware) | Kitware's GitHub release, fixed SHA-256 | BSD-3-Clause, https://cmake.org/licensing/ |
+| Ninja 1.12.1 | ninja-build's GitHub release, fixed SHA-256 | Apache-2.0 |
+| Eclipse Temurin JRE 21.0.9 (only for the menu mod) | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception, https://openjdk.org/legal/gplv2+ce.html |
+
+On Linux the same option (RecompLauncher's setup step,
+`tools/linux/launcher-prepare.sh`) downloads, into `recompdata/tools`:
+
+| Tool | Where it comes from | Licence |
+|---|---|---|
+| Python 3.13.16 | python-build-standalone's GitHub release, fixed SHA-256 | PSF licence (and its bundled libraries'), https://docs.python.org/3/license.html |
+| zig 0.14.1 (the compiler: Clang/LLVM, with glibc and Linux headers) | ziglang.org, fixed SHA-256 | MIT (LLVM: Apache-2.0 with LLVM exception; glibc headers: LGPL-2.1) |
+| CMake 3.31.10, Ninja 1.12.1 | their GitHub releases, fixed SHA-256 | BSD-3-Clause, Apache-2.0 |
+| Eclipse Temurin JRE 21.0.9 | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception |
+| RE-Amped2 Linux kit 1 | release `linux-kit-1` of the toolkit fork Nico-D-eu/xboxrecomp (`tools/linux/build-kit.sh`), fixed SHA-256 | see below |
+
+The kit is built by this project from unmodified sources and so is
+redistributed by it: SDL2 2.30.12 (zlib licence), libepoxy 1.5.10 (MIT),
+OpenSSL 3.0.15's libcrypto (Apache-2.0) and pkgconf 2.3.0 (ISC). A game
+built with it carries the three libraries in its `lib/` folder and their
+licence texts in `licenses/`.
 
 ### HD movie tools the installer can download
 

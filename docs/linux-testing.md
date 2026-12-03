@@ -1,6 +1,6 @@
 # Testing the Linux release on a distro
 
-A checklist for trying `RE-Amped2-<version>-linux.tar.gz` on a fresh
+A checklist for trying `RE-Amped2-<version>-linux-source.tar.gz` on a fresh
 Linux install, real or virtual. Each pass gives one line in the table at the
 end. The tarball is built with `tools/linux/package.sh` (DEVELOPING,
 "Linux release").
@@ -14,7 +14,7 @@ end. The tarball is built with `tools/linux/package.sh` (DEVELOPING,
   few frames a second at most. VirtualBox and VMware without 3D
   acceleration fall into that case.
 - **Copy over:** the tarball, its `.sha256` and your disc image. Check the
-  tarball with `sha256sum -c RE-Amped2-*-linux.tar.gz.sha256`.
+  tarball with `sha256sum -c RE-Amped2-*-linux-source.tar.gz.sha256`.
 - **Note:** the distro and version, desktop (GNOME, KDE, ...), X11 or
   Wayland (`echo $XDG_SESSION_TYPE`), GPU and driver (`glxinfo -B`, the
   "OpenGL renderer" and "core profile version" lines) and the sound server
@@ -23,7 +23,7 @@ end. The tarball is built with `tools/linux/package.sh` (DEVELOPING,
 ## Install
 
 ```bash
-tar xzf RE-Amped2-*-linux.tar.gz
+tar xzf RE-Amped2-*-linux-source.tar.gz
 cd RE-Amped2-*-linux
 ./install.sh "/path/to/Amped 2.iso"
 ```

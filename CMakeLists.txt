@@ -57,6 +57,7 @@ set(GAME_SOURCES
     src/lua_probe.c         # hand copies of generated functions, instrumented
     src/coverage.c          # which guessed or missing code a run reached
     src/movie_pack.c        # mods\movie_pack: higher-resolution movie pictures
+    src/achievements.c      # RecompLauncher achievements, from the career save
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
     # src/custom_renderer.c
@@ -114,6 +115,21 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE RECOMP_COVERAGE)
 
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp)
+
+# Recomp Achievements (RecompLauncher's achievements and leaderboards). Not
+# MIT, so not in this repository: tools/fetch_rl_achievements.py puts it in
+# third_party/rl-achievements, and the release packers ship it with its
+# licence. Without it src/achievements.c builds with no launcher channel.
+set(AMPED2_RL_ACHIEVEMENTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rl-achievements"
+    CACHE PATH "The Recomp Achievements SDK (tools/fetch_rl_achievements.py)")
+if(EXISTS "${AMPED2_RL_ACHIEVEMENTS_DIR}/sdk/CMakeLists.txt")
+    add_subdirectory("${AMPED2_RL_ACHIEVEMENTS_DIR}/sdk" "${CMAKE_BINARY_DIR}/rl-achievements")
+    target_link_libraries(${PROJECT_NAME} PRIVATE rl_achievements)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE AMPED2_HAVE_RL_ACHIEVEMENTS)
+    message(STATUS "Recomp Achievements: ${AMPED2_RL_ACHIEVEMENTS_DIR}")
+else()
+    message(STATUS "Recomp Achievements: not found (python tools/fetch_rl_achievements.py); left out")
+endif()
 
 # Include paths for generated recomp headers
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -182,8 +198,9 @@ if(MSVC)
     # a faulting host RIP into the guest function's name (sub_XXXXXXXX) through
     # dbghelp, and without the .pdb beside the .exe it can only print addresses.
     # /OPT:REF,ICF keeps /DEBUG from switching off the linker's Release
-    # optimisations.
-    target_compile_options(${PROJECT_NAME} PRIVATE /Zi)
+    # optimisations. /FS: with Ninja (the installer's portable compiler)
+    # several cl.exe processes write that one .pdb at once.
+    target_compile_options(${PROJECT_NAME} PRIVATE /Zi /FS)
     target_link_options(${PROJECT_NAME} PRIVATE /DEBUG /OPT:REF /OPT:ICF)
 
     # F5 in Visual Studio: the game as the startup project, run from the

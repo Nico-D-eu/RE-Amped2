@@ -116,9 +116,44 @@ runs the install with no window: the same `InstallJob` the wizard runs
 RecompLauncher's form, `progress 0.420 Compiling the game: ...`; messages go
 to stderr and the full log to `<folder>\install.log`. No desktop shortcut, no
 HD movies, no Android app, and the wizard's registry entry is left alone.
-Build tools are installed only with `--accept-tools` (the player's tick in
+Build tools are fetched only with `--accept-tools` (the player's tick in
 the launcher stands in for the consent dialog); without it a missing tool
-ends the run with exit code 3 and its name. In the launcher zip the
+ends the run with exit code 3 and its name.
+
+With `RECOMPLAUNCHER=1` nothing is installed and nothing asks for
+administrator rights: missing tools are downloaded, portable, into
+`{data}\tools` (`recompdata\tools` in the game's folder, or
+`RECOMPLAUNCHER_DATA`), on the game's drive, and the launcher's Uninstall
+removes them with the game. Tools the PC already has are used as before.
+
+- Python: python.org's NuGet package (a whole Python, venv and pip
+  included, as a zip; pinned version and SHA-256 in `src\Toolchain.cs`).
+- `tools\portable_tools.py` (run with that Python) fetches the rest:
+  Microsoft's C/C++ compiler and the Windows SDK straight from the Visual
+  Studio 2022 channel manifest (compiler packages are zips, the SDK's MSIs
+  are unpacked with `msiexec /a`, an extraction that needs no elevation;
+  every file checked against the manifest's SHA-256), then CMake, Ninja and
+  a Temurin JRE for the menus (pinned versions and hashes). About 500 MB
+  download, 1.2 GB on disk; the other processors' libraries, the SDK's
+  sources and C++/WinRT headers, and `vctip.exe` (the compiler's telemetry)
+  are left out. msiexec can't write paths over 260 characters, so the SDK
+  is unpacked in a short temporary folder (`<drive>:\ra2sdk-*`, else
+  `%LOCALAPPDATA%\Temp`) and moved.
+- The build then uses CMake's Ninja generator with the compiler's `PATH`,
+  `INCLUDE` and `LIB` (`msvc\env.txt`), not MSBuild: there is no Visual
+  Studio. The exe lands in `build\` instead of `build\Release\`.
+- Only the game target is built (`--target RE-Amped2`): Ninja names the
+  objects of the toolkit's test programs after their sources' full paths,
+  which pass Windows' 260 characters in a deep game folder. The game's own
+  deepest object sits about 90 characters below the game folder, so a
+  folder up to about 150 characters long builds.
+- A rebuild after an update finds the tools there and downloads nothing.
+- `AMPED2_PORTABLE_TOOLS_ONLY=1` (tests) ignores the PC's own tools.
+
+Outside the launcher (the wizard, or `--prepare` without
+`RECOMPLAUNCHER=1`) winget installs them as before.
+
+In the launcher zip the
 installer is named `RE-Amped2-Prepare.exe` (the same binary; RecompLauncher
 doesn't run installers, and the wizard still opens without arguments).
 
@@ -161,6 +196,64 @@ tools (Settings › Developers, "Add a build" on an unzipped release) check
 the file. In Big Picture mode RecompLauncher sets
 `RECOMPLAUNCHER_MODE=bigpicture`, and the game then starts borderless unless
 `WindowMode` is set.
+
+Neither the game nor this installer checks for or installs updates, with or
+without `RECOMPLAUNCHER=1`: they make no requests for releases at all.
+Updates come from wherever the game was installed from (RecompLauncher, the
+release page, the AUR).
+
+### On Linux
+
+`tools/linux/package.sh` also packs `RE-Amped2-v<version>-Linux-x64.tar.gz`
+for RecompLauncher: the Linux tarball's files at the top of the archive,
+with `RE-Amped2-Prepare` (`tools/linux/launcher-prepare.sh`) and a Linux
+`recomplauncher.json`, made from this one when packing: `prepare.done` must
+list files that all exist after a build, so the two systems can't share
+one. The step takes the same arguments as the Windows one and runs
+`install.sh` into the folder, without asking anything and without an
+applications-menu entry; the build marker and "Already built" work the
+same. It never installs anything on the system (that needs `sudo`): when
+build tools are missing it fetches portable ones if the player allowed it
+(below), else it stops with code 3 and prints the command that installs
+them. Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
+3 (build tools), 4 (the build failed), 10 (no game files to build again
+from). The other Linux tarball is named `...-linux-source.tar.gz`, so the
+launcher never takes it for the game.
+
+#### Build tools on Linux (no `sudo`)
+
+A PC without build tools (and every Steam Deck or image-based system,
+where packages can't be installed) gets portable ones, as on Windows. With
+`--accept-tools` (the Linux manifest's "Download the free build tools"
+tick) and install.sh reporting missing tools (code 3), the step downloads
+into `{data}/tools` (about 300 MB, 1 GB unpacked), then runs install.sh
+again with `--tools=<that folder>`; later setups (updates) reuse it:
+
+- a Python: python-build-standalone 3.13.16 (pinned in the step itself,
+  since portable_tools.py needs a Python to run);
+- `tools/portable_tools.py` with it: zig 0.14.1 as the compiler (`zig cc`
+  is Clang with its own glibc headers; wrappers `cc`, `ar` and `ranlib`
+  target glibc 2.31), CMake 3.31.10, Ninja 1.12.1, a Temurin 21 JRE for
+  the menus, and the **kit**;
+- the kit (`tools/linux/build-kit.sh`, CI workflow "Linux kit"): SDL2
+  2.30.12, libepoxy 1.5.10 and OpenSSL 3.0.15's libcrypto as shared
+  libraries built on Ubuntu 20.04 (glibc 2.31), with headers and a static
+  pkg-config. SDL2 loads X11, Wayland, PulseAudio, ALSA, D-Bus and udev at
+  run time and libepoxy loads libGL/libEGL, so the three need nothing but
+  glibc. The game is linked with an rpath of `$ORIGIN/lib`, and install.sh
+  puts the three libraries in `lib/` beside it with their licences.
+
+The kit is a release of the toolkit fork (Nico-D-eu/xboxrecomp, tag
+`linux-kit-1`): a release in RE-Amped2's own repository could become its
+"latest", which RecompLauncher installs. Its URL and SHA-256 are in
+`tools/portable_tools.py`. `AMPED2_LINUX_KIT_URL` (a URL or
+a local file) replaces it for tests. A PC that has the tools builds as
+before, with its own libraries. The game, not the tools, is what needs a
+desktop: its GL comes from the system's driver.
+
+x86-64 only for now: on arm64 the step still needs the system's tools.
+
+Achievements and leaderboards: [docs/achievements.md](../docs/achievements.md).
 
 ### Release builds on GitHub
 

@@ -39,8 +39,8 @@
     "options": [
       {
         "id": "tools",
-        "label": "Install the free build tools this PC is missing",
-        "note": "Microsoft C++ Build Tools and Python, and Java for the menus (up to 7 GB on drive C:).",
+        "label": "Download the free build tools this PC is missing",
+        "note": "Microsoft's C++ compiler and Windows SDK, CMake, Ninja, Python, and Java for the menus, into the game's folder (about 500 MB download, about 1.2 GB there). Nothing is installed and no administrator rights are needed; Uninstall removes them.",
         "args": [
           "--accept-tools"
         ],

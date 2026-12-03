@@ -1780,6 +1780,11 @@ static int amped2_load(void)
         extern void movie_pack_init(void);
         movie_pack_init();
     }
+    {   /* RecompLauncher's achievements and leaderboards, from the career
+         * save (src/achievements.c); nothing outside the launcher. */
+        extern void amped2_achievements_start(const char *version);
+        amped2_achievements_start(amped2_build_version);
+    }
     /* Reached guesses (src/coverage.c), kept in amped2-coverage.txt in the
      * game root, which is the working directory from here on. */
     amped2_coverage_init(amped2_build_version);
