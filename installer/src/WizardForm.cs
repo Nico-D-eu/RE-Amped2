@@ -1034,6 +1034,7 @@ namespace Amped2Installer
             _page = i;
             for (int p = 0; p < _pages.Length; p++)
                 _pages[p].Visible = p == i;
+            _pages[i].AutoScrollPosition = Point.Empty;   // a page opens at its top
             for (int s = 0; s < 4; s++)
             {
                 _stepLabels[s].ForeColor = s == i ? Color.White : s < i ? Color.FromArgb(0x7F, 0xD1, 0xA8) : Color.FromArgb(0x8A, 0xA4, 0xC0);
@@ -1112,19 +1113,46 @@ namespace Amped2Installer
         {
             var t = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill,
                 ColumnCount = 1,
                 Padding = new Padding(34, 24, 34, 12),
                 BackColor = Color.White,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Location = new Point(0, 0),
             };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             return t;
         }
 
+        /// <summary>
+        /// The page in a panel that scrolls when its text is taller than the
+        /// window (many tips on the last page, every tool to install, a large
+        /// text size). The page keeps the panel's width, so its text wraps
+        /// rather than scrolling sideways, and at least its height, so
+        /// AddFill still keeps the last rows at the bottom when all fits.
+        /// </summary>
         static Panel Wrap(TableLayoutPanel page)
         {
-            var p = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            var p = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, AutoScroll = true };
             p.Controls.Add(page);
+            bool fitting = false;
+            void Fit()
+            {
+                if (fitting) return;
+                fitting = true;
+                try
+                {
+                    var view = p.ClientSize;   // without a scroll bar that is showing
+                    if (page.MaximumSize.Width != view.Width || page.MinimumSize.Height != view.Height)
+                    {
+                        page.MaximumSize = new Size(view.Width, 0);
+                        page.MinimumSize = view;
+                    }
+                }
+                finally { fitting = false; }
+            }
+            p.Layout += (s, e) => Fit();
+            p.Resize += (s, e) => Fit();
             return p;
         }
 
