@@ -3,7 +3,7 @@
   "game": "re-amped2",
   "source": "events",
   "console": "xbox",
-  "versions": ">=0.7.0",
+  "versions": ">=0.6.1",
   "achievements": [
     {"id": 1, "title": "Local Legend", "description": "Own 2 mountains", "points": 10, "type": "progression", "event": "own_mountains_2"},
     {"id": 2, "title": "Halfway Up", "description": "Own 5 mountains", "points": 25, "type": "progression", "event": "own_mountains_5"},
