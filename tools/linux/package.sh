@@ -172,16 +172,33 @@ p = m['prepare']
 p['program'] = ['RE-Amped2-Prepare']
 p['done'] = ['{install}/RE-Amped2']
 p['label'] = 'Building RE-Amped2 from your disc (10 to 35 minutes)'
-p['options'] = [o for o in p['options'] if 'linux' in o.get('os', ['linux'])]
+opts = []
 for o in p['options']:
-    if o['id'] == 'menus':
-        o['note'] = o['note'].replace('Needs Java.', 'Needs Java (installed on this PC).')
+    if o['id'] == 'tools':
+        # Linux's: portable tools into the game's folder (launcher-prepare.sh),
+        # all open source; the licence link lists them.
+        o = {
+            'id': 'tools',
+            'label': 'Download the free build tools this PC is missing',
+            'note': 'A compiler (zig), CMake, Ninja, Python, Java for the menus, and SDL2, libepoxy '
+                    'and OpenSSL for the game, into the game\'s folder (about 300 MB download, '
+                    '1 GB there). Nothing is installed on the system and no administrator rights '
+                    'are needed: works on a Steam Deck too. Uninstall removes them.',
+            'args': ['--accept-tools'],
+            'os': ['linux'],
+            'license': {'name': 'Open-source licences of the build tools',
+                        'url': 'https://github.com/Nico-D-eu/RE-Amped2/blob/master/NOTICE.md'},
+        }
+    elif 'linux' not in o.get('os', ['linux']):
+        continue
+    opts.append(o)
+p['options'] = opts
 # RE-Amped2.sh is there when the game was built in a Distrobox container.
 m['start']['program'] = ['RE-Amped2.sh', 'RE-Amped2']
 m['exit_codes'] = {
     '1': 'The setup was started wrongly. Set up again from the game\'s page.',
     '2': 'That disc image isn\'t the retail Amped 2 (USA or Europe). Pick your own copy again on the game\'s page.',
-    '3': 'Build tools are missing: a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL development packages. The setup log names the command that installs them; run it in a terminal, then set up again.',
+    '3': 'Build tools are missing. Tick "Download the free build tools" on the game\'s page and set up again (they go into the game\'s folder; nothing is installed), or install them yourself with the command the setup log names.',
     '4': 'Building the game failed. install.log in the game\'s folder says why; please send it with a report.',
     '10': 'The game files weren\'t found. Set up again from the game\'s page.',
 }

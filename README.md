@@ -228,6 +228,11 @@ and please report how it goes.
 3. Start **RE-Amped2** from your applications menu, or `./RE-Amped2` in the
    install folder.
 
+From **RecompLauncher** (Linux and Steam Deck, x86-64), add RE-Amped2 there
+instead and tick "Download the free build tools": it then needs no packages
+and no `sudo`. The compiler and libraries go into the game's own folder
+(about 300 MB download) and Uninstall removes them.
+
 After an update, unpack the new tarball and run
 `./install.sh --rebuild [INSTALL_DIR]`: it builds the new version from the
 game files already installed, so the disc image isn't needed again. Saves

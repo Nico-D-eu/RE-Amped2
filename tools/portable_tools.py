@@ -19,6 +19,20 @@ DEST gets:
 Python itself comes first, from python.org's NuGet package (Toolchain.cs),
 since this script needs one to run.
 
+On Linux (tools/linux/launcher-prepare.sh, which first fetches a Python
+from python-build-standalone) DEST gets instead:
+  zig/       zig, whose `zig cc` is Clang with its own glibc headers and
+             libraries: the compiler, targeting glibc 2.31; bin/cc, bin/ar
+             and bin/ranlib are wrappers around it
+  cmake/     CMake (Kitware's Linux tarball), ninja (one file)
+  java/      a Java runtime for the menu mod (Eclipse Temurin JRE)
+  kit/       the libraries the game links against (SDL2, libepoxy,
+             libcrypto) with their headers and a pkg-config:
+             tools/linux/build-kit.sh makes it; AMPED2_LINUX_KIT_URL (a
+             URL or a local file) replaces the published one, for tests
+install.sh --tools DEST then builds with them, no development packages
+needed (installer/README.md, "Build tools on Linux").
+
 The pinned downloads (CMake, Ninja, Java) are checked against fixed
 SHA-256 hashes. A part that is already complete (its .done marker) is kept,
 so a rebuild after an update downloads nothing.
@@ -41,6 +55,28 @@ import zipfile
 
 CHANNEL = "https://aka.ms/vs/17/release/channel"   # Visual Studio 2022, release
 HOST = TARGET = "x64"
+
+LINUX = sys.platform.startswith("linux")
+GLIBC_TARGET = "x86_64-linux-gnu.2.31"     # the kit's glibc; any newer system runs it
+
+# Linux: tarballs (zip for Ninja), one folder at the top unless noted.
+PINNED_LINUX = {
+    "zig": ("https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz",
+            "24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c"),
+    "cmake": ("https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-linux-x86_64.tar.gz",
+              "3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7"),
+    "ninja": ("https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-linux.zip",
+              "6f98805688d19672bd699fbbfa2c2cf0fc054ac3df1f0e6a47664d963d530255"),
+    "java": ("https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/"
+             "OpenJDK21U-jre_x64_linux_hotspot_21.0.9_10.tar.gz",
+             "aeab55d064a1a27a3744b0880b9b414077b4ed2b1790817eea3df60aec946431"),
+    # tools/linux/build-kit.sh's output, a release asset of its own (not in a
+    # game release, so RecompLauncher never mistakes it for the game).
+    "kit": ("https://github.com/Nico-D-eu/RE-Amped2/releases/download/linux-kit-1/"
+            "re-amped2-kit-1-glibc2.31-x86_64.tar.xz",
+            "bce5c271796ec7625cab98e5f06b47302756ea50a2ac7dd16fb66bd263d189f0"),
+}
+KIT_PREFIX = "/opt/re-amped2-kit"           # where build-kit.sh built it
 
 PINNED = {
     "cmake": ("https://github.com/Kitware/CMake/releases/download/v3.31.10/cmake-3.31.10-windows-x86_64.zip",
@@ -319,12 +355,72 @@ def fetch_zip(dest, part):
     say(f"progress {part}: {len(data) >> 20} MB")
 
 
+# ── Linux ─────────────────────────────────────────────────────────────
+
+def fetch_linux(dest, part):
+    import tarfile
+    url, sha = PINNED_LINUX[part]
+    if part == "kit" and os.environ.get("AMPED2_LINUX_KIT_URL"):
+        url, sha = os.environ["AMPED2_LINUX_KIT_URL"], None    # tests: a local kit
+    if url.startswith("/") or url.startswith("file:"):
+        path = url[len("file://"):] if url.startswith("file:") else url
+        data = open(path, "rb").read()
+    else:
+        data = fetch(url, None if sha.startswith("PIN_") else sha)
+        if sha.startswith("PIN_"):
+            say(f"{part}: sha256 {hashlib.sha256(data).hexdigest()} (not pinned yet)")
+    if part == "ninja":
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            with open(os.path.join(dest, "ninja"), "wb") as f:
+                f.write(z.read("ninja"))
+        os.chmod(os.path.join(dest, "ninja"), 0o755)
+        say(f"progress {part}: {len(data) >> 20} MB")
+        return
+    out = os.path.join(dest, part)
+    if os.path.isdir(out):
+        shutil.rmtree(out)
+    with tarfile.open(fileobj=io.BytesIO(data)) as t:
+        # One folder at the top: its contents go into DEST/<part>.
+        members = []
+        for m in t.getmembers():
+            parts = m.name.split("/", 1)
+            if len(parts) < 2 or not parts[1]:
+                continue
+            m.name = parts[1]
+            if m.islnk():
+                m.linkname = m.linkname.split("/", 1)[-1]
+            members.append(m)
+        t.extractall(out, members=members, filter="tar")
+    if part == "zig":
+        # cc, ar and ranlib for CMake and install.sh, all zig; glibc 2.31,
+        # the kit's, so what is built here runs on any newer system.
+        bindir = os.path.join(out, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        for name, cmd in (("cc", f"cc -target {GLIBC_TARGET}"), ("c++", f"c++ -target {GLIBC_TARGET}"),
+                          ("ar", "ar"), ("ranlib", "ranlib")):
+            with open(os.path.join(bindir, name), "w", newline="\n") as f:
+                f.write(f'#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/../zig" {cmd} "$@"\n')
+            os.chmod(os.path.join(bindir, name), 0o755)
+    if part == "kit":
+        # build-kit.sh built it under KIT_PREFIX; its .pc and CMake files
+        # name that path.
+        for root, _, files in os.walk(os.path.join(out, "lib")):
+            for name in files:
+                if name.endswith((".pc", ".cmake")):
+                    p = os.path.join(root, name)
+                    s = open(p, encoding="utf-8", errors="surrogateescape").read()
+                    if KIT_PREFIX in s:
+                        with open(p, "w", encoding="utf-8", errors="surrogateescape") as f:
+                            f.write(s.replace(KIT_PREFIX, out))
+    say(f"progress {part}: {len(data) >> 20} MB")
+
+
 def main(argv):
     if not argv or argv[0].startswith("-"):
         print(__doc__)
         return 2
     dest = os.path.abspath(argv[0])
-    only = ["msvc", "cmake", "ninja", "java"]
+    only = ["zig", "cmake", "ninja", "java", "kit"] if LINUX else ["msvc", "cmake", "ninja", "java"]
     if "--only" in argv:
         only = argv[argv.index("--only") + 1].split(",")
     if "--list" in argv:
@@ -336,7 +432,9 @@ def main(argv):
         if os.path.exists(marker):
             say(f"{part}: already here")
             continue
-        if part == "msvc":
+        if LINUX:
+            fetch_linux(dest, part)
+        elif part == "msvc":
             fetch_msvc(dest)
         else:
             fetch_zip(dest, part)

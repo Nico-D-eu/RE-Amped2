@@ -80,6 +80,23 @@ not ship or redistribute them.
 | Ninja 1.12.1 | ninja-build's GitHub release, fixed SHA-256 | Apache-2.0 |
 | Eclipse Temurin JRE 21.0.9 (only for the menu mod) | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception, https://openjdk.org/legal/gplv2+ce.html |
 
+On Linux the same option (RecompLauncher's setup step,
+`tools/linux/launcher-prepare.sh`) downloads, into `recompdata/tools`:
+
+| Tool | Where it comes from | Licence |
+|---|---|---|
+| Python 3.13.16 | python-build-standalone's GitHub release, fixed SHA-256 | PSF licence (and its bundled libraries'), https://docs.python.org/3/license.html |
+| zig 0.14.1 (the compiler: Clang/LLVM, with glibc and Linux headers) | ziglang.org, fixed SHA-256 | MIT (LLVM: Apache-2.0 with LLVM exception; glibc headers: LGPL-2.1) |
+| CMake 3.31.10, Ninja 1.12.1 | their GitHub releases, fixed SHA-256 | BSD-3-Clause, Apache-2.0 |
+| Eclipse Temurin JRE 21.0.9 | Adoptium's GitHub release, fixed SHA-256 | GPL-2.0 with Classpath Exception |
+| RE-Amped2 Linux kit 1 | this project's release `linux-kit-1` (`tools/linux/build-kit.sh`), fixed SHA-256 | see below |
+
+The kit is built by this project from unmodified sources and so is
+redistributed by it: SDL2 2.30.12 (zlib licence), libepoxy 1.5.10 (MIT),
+OpenSSL 3.0.15's libcrypto (Apache-2.0) and pkgconf 2.3.0 (ISC). A game
+built with it carries the three libraries in its `lib/` folder and their
+licence texts in `licenses/`.
+
 ### HD movie tools the installer can download
 
 When the player ticks "Convert the movies to HD" and agrees in the

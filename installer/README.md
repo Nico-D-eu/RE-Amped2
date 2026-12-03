@@ -212,36 +212,45 @@ list files that all exist after a build, so the two systems can't share
 one. The step takes the same arguments as the Windows one and runs
 `install.sh` into the folder, without asking anything and without an
 applications-menu entry; the build marker and "Already built" work the
-same. It never installs build tools (that needs `sudo`): when some are
-missing it stops with code 3 and prints the command that installs them.
-Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
+same. It never installs anything on the system (that needs `sudo`): when
+build tools are missing it fetches portable ones if the player allowed it
+(below), else it stops with code 3 and prints the command that installs
+them. Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
 3 (build tools), 4 (the build failed), 10 (no game files to build again
 from). The other Linux tarball is named `...-linux-source.tar.gz`, so the
 launcher never takes it for the game.
 
-**Not yet: build tools without `sudo` on Linux.** The Linux step can't
-fetch build tools, so a PC without them (and every Steam Deck or image-based
-system, where packages can't be installed) stops at code 3. The plan,
-mirroring Windows (and what RecompLauncher's "ship an AppImage" request
-can usefully mean for a game that may only ship sources):
+#### Build tools on Linux (no `sudo`)
 
-- a `tools` option for Linux that fetches, into `{data}/tools`: zig (its
-  `zig cc` is Clang with its own glibc headers, one ~50 MB tarball;
-  RE-Amped2 already builds with Clang), CMake and Ninja (static Linux
-  builds), a relocatable Python (python-build-standalone, venv included), a
-  Temurin JRE, and an "SDK" tarball we build in CI on an old base
-  (Steam Runtime sniper or ubuntu:22.04): SDL2, libepoxy and OpenSSL
-  headers plus their shared libraries, which the game then loads from its
-  own folder (rpath `$ORIGIN/lib`, as an AppImage would);
-- `install.sh` taking that tool folder (`CC="zig cc"`, the SDK's
-  `CMAKE_PREFIX_PATH`) instead of the system's;
-- the same thing packed as an AppImage (AppRun = the setup step, then the
-  game; `/recomplauncher.json` at its root) if the launcher prefers one
-  file: about 250 MB instead of a 17 MB tarball plus an on-demand download.
+A PC without build tools (and every Steam Deck or image-based system,
+where packages can't be installed) gets portable ones, as on Windows. With
+`--accept-tools` (the Linux manifest's "Download the free build tools"
+tick) and install.sh reporting missing tools (code 3), the step downloads
+into `{data}/tools` (about 300 MB, 1 GB unpacked), then runs install.sh
+again with `--tools=<that folder>`; later setups (updates) reuse it:
 
-The first try (zig 0.14.1 targeting glibc 2.31 against the system's SDL2)
-stopped where expected: a cross-target compiler doesn't see the system's
-libraries, so the SDK tarball comes first.
+- a Python: python-build-standalone 3.13.16 (pinned in the step itself,
+  since portable_tools.py needs a Python to run);
+- `tools/portable_tools.py` with it: zig 0.14.1 as the compiler (`zig cc`
+  is Clang with its own glibc headers; wrappers `cc`, `ar` and `ranlib`
+  target glibc 2.31), CMake 3.31.10, Ninja 1.12.1, a Temurin 21 JRE for
+  the menus, and the **kit**;
+- the kit (`tools/linux/build-kit.sh`, CI workflow "Linux kit"): SDL2
+  2.30.12, libepoxy 1.5.10 and OpenSSL 3.0.15's libcrypto as shared
+  libraries built on Ubuntu 20.04 (glibc 2.31), with headers and a static
+  pkg-config. SDL2 loads X11, Wayland, PulseAudio, ALSA, D-Bus and udev at
+  run time and libepoxy loads libGL/libEGL, so the three need nothing but
+  glibc. The game is linked with an rpath of `$ORIGIN/lib`, and install.sh
+  puts the three libraries in `lib/` beside it with their licences.
+
+The kit is a release asset of its own (tag `linux-kit-1`, not in a game
+release, so RecompLauncher never takes it for the game); its URL and
+SHA-256 are in `tools/portable_tools.py`. `AMPED2_LINUX_KIT_URL` (a URL or
+a local file) replaces it for tests. A PC that has the tools builds as
+before, with its own libraries. The game, not the tools, is what needs a
+desktop: its GL comes from the system's driver.
+
+x86-64 only for now: on arm64 the step still needs the system's tools.
 
 Achievements and leaderboards: [docs/achievements.md](../docs/achievements.md).
 

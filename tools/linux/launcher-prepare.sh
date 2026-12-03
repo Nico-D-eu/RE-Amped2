@@ -16,10 +16,19 @@
 # "wrong-input game <reason>"), and on a failure the reason, last.
 # install.log in <folder> has everything.
 #
-# Build tools are never installed from here: that needs the administrator
-# (sudo), and a game set up from RecompLauncher must not. When some are
-# missing the step stops with code 3 and names the command that installs
-# them; --accept-tools is accepted and changes nothing.
+# Build tools are never installed on the system from here: that needs the
+# administrator (sudo), and a game set up from RecompLauncher must not.
+# When some are missing:
+# - with --accept-tools (the launcher's build-tools tick) portable ones are
+#   downloaded into the launcher's data folder ({data}/tools, about 300 MB,
+#   1 GB unpacked): a Python (python-build-standalone), then, with it,
+#   tools/portable_tools.py: zig as the compiler, CMake, Ninja, a Java
+#   runtime and the kit of SDL2, libepoxy and libcrypto. install.sh
+#   --tools then builds with them, and later setups (updates) reuse them.
+#   No development packages, nothing outside the game's folder: it works on
+#   a Steam Deck or an image-based system as on any other;
+# - without it, the step stops with code 3 and names the command that
+#   installs them.
 #
 # Exit codes (recomplauncher.json explains them): 0 built or already built,
 # 1 bad arguments, 2 not the retail Amped 2, 3 build tools missing,
@@ -27,10 +36,11 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-GAME='' DIR='' MENUS=0 LOOK=0
+GAME='' DIR='' MENUS=0 LOOK=0 ACCEPT_TOOLS=0
 while [ $# -gt 0 ]; do
     case "$1" in
-        --prepare|--accept-tools) ;;
+        --prepare) ;;
+        --accept-tools) ACCEPT_TOOLS=1 ;;
         --game=*) GAME=${1#--game=} ;;
         --game) GAME=${2:-}; shift ;;
         --dir=*) DIR=${1#--dir=} ;;
@@ -38,7 +48,7 @@ while [ $# -gt 0 ]; do
         --menus) MENUS=1 ;;
         --look) LOOK=1 ;;
         *) echo "Unknown argument: $1" >&2
-           echo "Usage: RE-Amped2-Prepare --prepare [--game=<disc image>] --dir <folder> [--menus] [--look]" >&2
+           echo "Usage: RE-Amped2-Prepare --prepare [--game=<disc image>] --dir <folder> [--menus] [--look] [--accept-tools]" >&2
            exit 1 ;;
     esac
     shift
@@ -100,6 +110,38 @@ echo "0.01 Looking for the build tools" > "$STATE"
 ( while sleep 300; do read -r f t < "$STATE" && progress "$f" "$t"; done ) &
 beat=$!
 
+# The portable tools (see the top). Python 3.13 from python-build-standalone,
+# pinned; the rest is pinned in portable_tools.py.
+TOOLS="$DATA/tools"
+PY_URL=https://github.com/astral-sh/python-build-standalone/releases/download/20261020/cpython-3.13.16%2B20261020-x86_64-unknown-linux-gnu-install_only.tar.gz
+PY_SHA=0ad293ecda8ea93a28e4a6b5e9cc20ae74be15aafed75be04418b8f82bd0d0da
+download() {   # download URL FILE
+    if command -v curl >/dev/null; then curl -fsSL -o "$2" "$1"
+    elif command -v wget >/dev/null; then wget -q -O "$2" "$1"
+    else return 1; fi
+}
+fetch_tools() {
+    mkdir -p "$TOOLS" || return 1
+    progress 0.01 "Downloading the build tools into the game's folder (about 300 MB)"
+    echo "0.01 Downloading the build tools into the game's folder" > "$STATE"
+    if [ ! -x "$TOOLS/python/bin/python3" ]; then
+        download "$PY_URL" "$TOOLS/python.tar.gz" || return 1
+        echo "$PY_SHA  $TOOLS/python.tar.gz" | sha256sum -c --quiet >/dev/null 2>&1 || return 1
+        rm -rf "$TOOLS/python"
+        tar -xzf "$TOOLS/python.tar.gz" -C "$TOOLS" || return 1    # -> python/
+        rm -f "$TOOLS/python.tar.gz"
+    fi
+    local l st=1
+    while IFS= read -r l; do
+        case "$l" in "== fetch exit "*) st=${l#== fetch exit }; continue ;; esac
+        echo "$l" >> "$TOOLS/fetch.log"
+        case "$l" in progress\ *) progress 0.02 "Downloading the build tools: ${l#progress }" ;; esac
+    done < <("$TOOLS/python/bin/python3" -I "$HERE/amped2/tools/portable_tools.py" "$TOOLS" 2>&1; echo "== fetch exit $?")
+    [ "$st" = 0 ] || return 1
+    touch "$TOOLS/.complete"
+}
+
+run_install() {
 last='' rc=4
 while IFS= read -r line; do
     line=${line%$'\r'}
@@ -116,7 +158,22 @@ while IFS= read -r line; do
         FAILED:*) last=${line#FAILED: } ;;
         "Missing: "*|"  sudo "*|"  "*apt-get*|"  "*pacman*|"  "*dnf*) echo "$line" >> "$STATE.hint" ;;
     esac
-done < <(bash "$HERE/install.sh" "${args[@]}" 2>&1 </dev/null; echo "== exit $? ==")
+done < <(bash "$HERE/install.sh" "$@" "${args[@]}" 2>&1 </dev/null; echo "== exit $? ==")
+}
+
+if [ -f "$TOOLS/.complete" ]; then
+    run_install --tools="$TOOLS"
+else
+    run_install
+    if [ "$rc" = 3 ] && [ "$ACCEPT_TOOLS" = 1 ]; then
+        rm -f "$STATE.hint"
+        if ! fetch_tools; then
+            echo "The build tools couldn't be downloaded into $TOOLS (see fetch.log there). Check the internet connection and that the game's drive has 1.5 GB free, then set up again."
+            exit 3
+        fi
+        run_install --tools="$TOOLS"
+    fi
+fi
 
 case "$rc" in
     0)
@@ -131,7 +188,7 @@ case "$rc" in
     3)
         [ -f "$STATE.hint" ] && cat "$STATE.hint"
         rm -f "$STATE.hint"
-        echo "Build tools are missing (${last:-see install.log}). Install them with the command above in a terminal, then set up again."
+        echo "Build tools are missing. Allow the free build tools on the game's page (they are downloaded into the game's folder), or install them with the command above in a terminal, then set up again."
         exit 3 ;;
     *)
         rm -f "$STATE.hint"
