@@ -162,6 +162,30 @@ the file. In Big Picture mode RecompLauncher sets
 `RECOMPLAUNCHER_MODE=bigpicture`, and the game then starts borderless unless
 `WindowMode` is set.
 
+Neither the game nor this installer checks for or installs updates, with or
+without `RECOMPLAUNCHER=1`: they make no requests for releases at all.
+Updates come from wherever the game was installed from (RecompLauncher, the
+release page, the AUR).
+
+### On Linux
+
+`tools/linux/package.sh` also packs `RE-Amped2-v<version>-Linux-x64.tar.gz`
+for RecompLauncher: the Linux tarball's files at the top of the archive,
+with `RE-Amped2-Prepare` (`tools/linux/launcher-prepare.sh`) and a Linux
+`recomplauncher.json`, made from this one when packing: `prepare.done` must
+list files that all exist after a build, so the two systems can't share
+one. The step takes the same arguments as the Windows one and runs
+`install.sh` into the folder, without asking anything and without an
+applications-menu entry; the build marker and "Already built" work the
+same. It never installs build tools (that needs `sudo`): when some are
+missing it stops with code 3 and prints the command that installs them.
+Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
+3 (build tools), 4 (the build failed), 10 (no game files to build again
+from). The other Linux tarball is named `...-linux-source.tar.gz`, so the
+launcher never takes it for the game.
+
+Achievements and leaderboards: [docs/achievements.md](../docs/achievements.md).
+
 ### Release builds on GitHub
 
 `.github/workflows/installer.yml` builds the same installer from the public

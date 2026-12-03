@@ -209,13 +209,13 @@ Linux support is new in 0.3.0 and has **only been tested under WSL2**
 (Ubuntu 24.04 on Windows), not on a real Linux PC yet. Expect rough edges,
 and please report how it goes.
 
-1. Download **`RE-Amped2-<version>-linux.tar.gz`** and its `.sha256` from
+1. Download **`RE-Amped2-<version>-linux-source.tar.gz`** and its `.sha256` from
    the [Releases page](../../releases), and check it with
-   `sha256sum -c RE-Amped2-*-linux.tar.gz.sha256`.
+   `sha256sum -c RE-Amped2-*-linux-source.tar.gz.sha256`.
 2. Unpack it and run the install script with your disc image:
 
    ```bash
-   tar xzf RE-Amped2-*-linux.tar.gz
+   tar xzf RE-Amped2-*-linux-source.tar.gz
    cd RE-Amped2-*-linux
    ./install.sh "/path/to/Amped 2.iso"
    ```
@@ -501,7 +501,7 @@ tool that rips original Xbox discs to `.iso` or `.xiso` works.
 ## Where the installer comes from
 
 - **What you download:** `RE-Amped2-Setup.exe` (Windows) and
-  `RE-Amped2-<version>-linux.tar.gz` (Linux), from the
+  `RE-Amped2-<version>-linux-source.tar.gz` (Linux), from the
   [Releases page](../../releases) only. Neither is code-signed. The AUR
   package `re-amped2` downloads that same tarball from the release and
   checks its SHA-256 (made by the

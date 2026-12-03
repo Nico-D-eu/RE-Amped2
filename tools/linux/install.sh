@@ -99,7 +99,9 @@ WORK="$DEST/_install_temp"
 
 say()  { echo "$*" | tee -a "$LOG"; }
 stage() { say; say "== $* =="; }
-fail() { say; say "FAILED: $*"; say "The full log is $LOG"; exit 1; }
+# fail MESSAGE [CODE]: exit 1 by default; 2 = not the right disc, 3 = build
+# tools missing (RE-Amped2-Prepare, the RecompLauncher step, tells them apart).
+fail() { say; say "FAILED: $1"; say "The full log is $LOG"; exit "${2:-1}"; }
 # Runs a command with its output in the log and a dot per 50 lines on screen.
 logged() {
     echo "\$ $*" >> "$LOG"
@@ -149,17 +151,17 @@ if [ ${#missing[@]} -gt 0 ] && [ -e /run/ostree-booted ] && [ -z "$IN_BOX" ]; th
     say "but in a container. The installer can create a Distrobox container \"$BOX\" and build there;"
     say "the game then starts through it."
     command -v distrobox >/dev/null ||
-        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it."
+        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it." 3
     case "$DEST" in
         "$HOME"/*) ;;
-        *) fail "with a container, install into a folder in your home directory (it is shared with the container)." ;;
+        *) fail "with a container, install into a folder in your home directory (it is shared with the container)." 3 ;;
     esac
     tag=latest
     [[ "${VERSION_ID:-}" =~ ^[0-9]+$ ]] && tag="$VERSION_ID"
     image="registry.fedoraproject.org/fedora-toolbox:$tag"
-    [ -t 0 ] || fail "run this in a terminal to set up the container."
+    [ -t 0 ] || fail "run this in a terminal to set up the container." 3
     read -r -p "Create the container ($image, about 1 GB download) and continue there? [y/N] " yn
-    [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; set up a container with them and run this again inside it."
+    [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; set up a container with them and run this again inside it." 3
     if ! distrobox list 2>/dev/null | awk -F'|' -v n="$BOX" 'NR > 1 { gsub(/ /, "", $2); if ($2 == n) f = 1 } END { exit !f }'; then
         nvidia=(); command -v nvidia-smi >/dev/null && nvidia=(--nvidia)
         distrobox create --yes --name "$BOX" --image "$image" "${nvidia[@]}" 2>&1 | tee -a "$LOG" ||
@@ -193,16 +195,16 @@ if [ ${#missing[@]} -gt 0 ]; then
     fi
     say "Missing: ${missing[*]}"
     if [ -z "$cmd" ]; then
-        fail "install a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL headers, then run this again."
+        fail "install a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL headers, then run this again." 3
     fi
     say "These packages provide them:"
     say "  $cmd"
     if [ -t 0 ]; then
         read -r -p "Install them now (asks for your password)? [y/N] " yn
-        [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; install them and run this again."
+        [[ "$yn" =~ ^[Yy] ]] || fail "the build tools are missing; install them and run this again." 3
         $cmd 2>&1 | tee -a "$LOG" || fail "the package install did not finish."
     else
-        fail "the build tools are missing; install them and run this again."
+        fail "the build tools are missing; install them and run this again." 3
     fi
 fi
 say "Compiler: $(cc --version | head -1)"
@@ -238,7 +240,7 @@ else
 [ -x "$XDVDFS" ] || fail "xdvdfs is missing from the download ($PAYLOAD/tools/xdvdfs)."
 "$XDVDFS" --version >/dev/null 2>&1 \
     || fail "The bundled xdvdfs does not run on this CPU ($(uname -m)). Install one with 'cargo install xdvdfs-cli' and run this again."
-logged "$XDVDFS" ls "$DISC" || fail "$DISC is not an Xbox disc image xdvdfs can read."
+logged "$XDVDFS" ls "$DISC" || fail "$DISC is not an Xbox disc image xdvdfs can read." 2
 # xdvdfs will not unpack over existing files (EEXIST on Linux), so a
 # reinstall unpacks beside game/ and moves each file over its old copy.
 # game/UDATA (saves) and whatever else the game wrote are not on the disc
@@ -271,8 +273,8 @@ sys.exit(0 if entry == int(sys.argv[3], 16) else 2)
 EOF
 case $disc_rc in
     0) ;;
-    2) fail "this is a different build of Amped 2 (a pre-release or dev-kit disc). RE-Amped2 needs the retail USA or Europe/Australia disc." ;;
-    *) fail "this is not an Amped 2 disc (USA or Europe/Australia)." ;;
+    2) fail "this is a different build of Amped 2 (a pre-release or dev-kit disc). RE-Amped2 needs the retail USA or Europe/Australia disc." 2 ;;
+    *) fail "this is not an Amped 2 disc (USA or Europe/Australia)." 2 ;;
 esac
 
 # ── Recompiler ────────────────────────────────────────────────────────
@@ -345,7 +347,10 @@ fi
 stage "Finish"
 install -m 755 "$WORK/build/RE-Amped2" "$DEST/RE-Amped2"
 install -m 644 "$PAYLOAD/amped2/tools/linux/README.txt" "$DEST/README.txt"
-[ -f "$PAYLOAD/RE-Amped2.png" ] && install -m 644 "$PAYLOAD/RE-Amped2.png" "$DEST/RE-Amped2.png"
+# Already there when the download was unpacked into INSTALL_DIR itself
+# (RecompLauncher's tarball): install won't copy a file onto itself.
+[ -f "$PAYLOAD/RE-Amped2.png" ] && [ ! "$PAYLOAD/RE-Amped2.png" -ef "$DEST/RE-Amped2.png" ] &&
+    install -m 644 "$PAYLOAD/RE-Amped2.png" "$DEST/RE-Amped2.png"
 mkdir -p "$DEST/licenses"
 lic() { [ -f "$PAYLOAD/$1" ] && install -m 644 "$PAYLOAD/$1" "$DEST/licenses/$2"; true; }
 lic amped2/LICENSE RE-Amped2-LICENSE.txt

@@ -3,7 +3,7 @@
 # re-amped2.install in installer/dist/aur, ready to commit to
 # ssh://aur@aur.archlinux.org/re-amped2.git.
 #
-#   tools/linux/aur.sh installer/dist/RE-Amped2-<version>-linux.tar.gz
+#   tools/linux/aur.sh installer/dist/RE-Amped2-<version>-linux-source.tar.gz
 #   tools/linux/aur.sh --version <version> --sha256 <hash>
 #
 # The PKGBUILD downloads that tarball from the GitHub release v<version>,
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: tools/linux/aur.sh RE-Amped2-<version>-linux.tar.gz" >&2
+    echo "usage: tools/linux/aur.sh RE-Amped2-<version>-linux-source.tar.gz" >&2
     echo "       tools/linux/aur.sh --version <version> --sha256 <hash>" >&2
     exit 2
 }
@@ -33,11 +33,11 @@ else
     [ -f "$TARBALL" ] || { echo "No tarball at $TARBALL" >&2; exit 1; }
     base=$(basename "$TARBALL")
     VERSION=${base#RE-Amped2-}
-    VERSION=${VERSION%-linux.tar.gz}
+    VERSION=${VERSION%-linux-source.tar.gz}
     SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
 fi
 [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]] ||
-    { echo "Not a release version: $VERSION (expected RE-Amped2-<version>-linux.tar.gz)" >&2; exit 1; }
+    { echo "Not a release version: $VERSION (expected RE-Amped2-<version>-linux-source.tar.gz)" >&2; exit 1; }
 PROJECT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT="$PROJECT/installer/dist/aur"
 mkdir -p "$OUT"

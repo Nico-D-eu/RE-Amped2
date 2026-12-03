@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
-# package.sh - Pack the Linux release: RE-Amped2-<version>-linux.tar.gz in
-# installer/dist, the counterpart of installer/build.ps1's payload.
+# package.sh - Pack the Linux release in installer/dist, the counterpart of
+# installer/build.ps1's payload, as two tarballs of the same files:
+#
+#   RE-Amped2-<version>-linux-source.tar.gz   for people and the AUR: one
+#       folder, RE-Amped2-<version>-linux/, with install.sh at its top.
+#       ("source" in the name: RecompLauncher never takes it for the game.)
+#   RE-Amped2-v<version>-Linux-x64.tar.gz     for RecompLauncher: the same
+#       files at the top of the archive, plus recomplauncher.json (made from
+#       installer/recomplauncher.json for Linux) and RE-Amped2-Prepare
+#       (tools/linux/launcher-prepare.sh), the launcher's setup step.
 #
 #   tools/linux/package.sh [--xdvdfs PATH] [--unluac PATH]
 #
-# The tarball holds the working trees of amped2 (minus installer/, .claude/,
+# They hold the working trees of amped2 (minus installer/, .claude/,
 # screenshots/) and ../xboxrecomp (git-tracked plus untracked, not ignored,
 # so never game/, mods/, generated code or build output), xdvdfs for Linux
-# and unluac (downloaded and checked against their SHA-256 unless given), the
-# icon as a PNG, manifest.txt with both repos' commits, and install.sh at the
-# top. Uncommitted changes are included and marked +modified in the
-# manifest; commit both repos first for a release. The version is the
-# installer's (installer/Amped2Installer.csproj).
+# and unluac (downloaded and checked against their SHA-256 unless given),
+# the Recomp Achievements SDK (tools/fetch_rl_achievements.py), the icon as
+# a PNG, manifest.txt with both repos' commits, and install.sh at the top.
+# Uncommitted changes are included and marked +modified in the manifest;
+# commit both repos first for a release. The version is the installer's
+# (installer/Amped2Installer.csproj).
 set -euo pipefail
 
 XDVDFS=''
@@ -25,7 +34,8 @@ while [ $# -gt 0 ]; do
 done
 
 PROJECT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-TOOLKIT=$(cd "$PROJECT/../xboxrecomp" && pwd)
+# XBOXRECOMP_DIR: another toolkit checkout (a worktree) than ../xboxrecomp.
+TOOLKIT=$(cd "${XBOXRECOMP_DIR:-$PROJECT/../xboxrecomp}" && pwd)
 VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$PROJECT/installer/Amped2Installer.csproj" | head -1)
 [ -n "$VERSION" ] || { echo "No <Version> in Amped2Installer.csproj" >&2; exit 1; }
 NAME="RE-Amped2-$VERSION-linux"
@@ -142,6 +152,42 @@ takes 10-30 minutes and about 4 GB of disk while it runs.
 Saves in INSTALL_DIR/game/UDATA are kept when you install again.
 EOF
 
-tar -C "$STAGE" -czf "$OUT/$NAME.tar.gz" "$NAME"
-(cd "$OUT" && sha256sum "$NAME.tar.gz" | tee "$NAME.tar.gz.sha256")
-echo "$OUT/$NAME.tar.gz: $(du -h "$OUT/$NAME.tar.gz" | cut -f1)"
+SRC_TAR="$NAME-source.tar.gz"
+tar -C "$STAGE" -czf "$OUT/$SRC_TAR" "$NAME"
+(cd "$OUT" && sha256sum "$SRC_TAR" | tee "$SRC_TAR.sha256")
+echo "$OUT/$SRC_TAR: $(du -h "$OUT/$SRC_TAR" | cut -f1)"
+
+# ── RecompLauncher's tarball ──────────────────────────────────────────
+# The launcher unpacks a release into the game's folder ({install}), reads
+# recomplauncher.json at its top, runs the prepare step (which builds the
+# game into that same folder) and starts the first start.program there is.
+# One manifest can't serve both systems: prepare.done must list files that
+# all exist when the build has finished, so Linux gets its own.
+install -m 755 "$PROJECT/tools/linux/launcher-prepare.sh" "$ROOT/RE-Amped2-Prepare"
+sed -i 's/\r$//' "$ROOT/RE-Amped2-Prepare"
+python3 - "$PROJECT/installer/recomplauncher.json" "$ROOT/recomplauncher.json" <<'EOF'
+import json, sys
+m = json.load(open(sys.argv[1], encoding='utf-8'))
+p = m['prepare']
+p['program'] = ['RE-Amped2-Prepare']
+p['done'] = ['{install}/RE-Amped2']
+p['label'] = 'Building RE-Amped2 from your disc (10 to 35 minutes)'
+p['options'] = [o for o in p['options'] if 'linux' in o.get('os', ['linux'])]
+for o in p['options']:
+    if o['id'] == 'menus':
+        o['note'] = o['note'].replace('Needs Java.', 'Needs Java (installed on this PC).')
+# RE-Amped2.sh is there when the game was built in a Distrobox container.
+m['start']['program'] = ['RE-Amped2.sh', 'RE-Amped2']
+m['exit_codes'] = {
+    '1': 'The setup was started wrongly. Set up again from the game\'s page.',
+    '2': 'That disc image isn\'t the retail Amped 2 (USA or Europe). Pick your own copy again on the game\'s page.',
+    '3': 'Build tools are missing: a C compiler, CMake, Ninja, pkg-config, Python 3 with venv, and the SDL2, libepoxy and OpenSSL development packages. The setup log names the command that installs them; run it in a terminal, then set up again.',
+    '4': 'Building the game failed. install.log in the game\'s folder says why; please send it with a report.',
+    '10': 'The game files weren\'t found. Set up again from the game\'s page.',
+}
+json.dump(m, open(sys.argv[2], 'w', encoding='utf-8', newline='\n'), indent=2, ensure_ascii=False)
+EOF
+LAUNCHER_TAR="RE-Amped2-v$VERSION-Linux-x64.tar.gz"
+(cd "$ROOT" && tar -czf "$OUT/$LAUNCHER_TAR" -- *)
+(cd "$OUT" && sha256sum "$LAUNCHER_TAR" | tee "$LAUNCHER_TAR.sha256")
+echo "$OUT/$LAUNCHER_TAR: $(du -h "$OUT/$LAUNCHER_TAR" | cut -f1)"

@@ -29,7 +29,7 @@ optdepends=('ffmpeg: HD copies of the movies (re-amped2-install --hd-movies)')
 # A bundled x86-64 xdvdfs and a Java archive: nothing to strip.
 options=('!strip' '!debug')
 install=re-amped2.install
-source=("$url/releases/download/v$pkgver/RE-Amped2-$pkgver-linux.tar.gz")
+source=("$url/releases/download/v$pkgver/RE-Amped2-$pkgver-linux-source.tar.gz")
 sha256sums=('@SHA256@')
 
 package() {

@@ -1,5 +1,9 @@
-# Packs the Linux release (RE-Amped2-<version>-linux.tar.gz) from the public
-# repositories, as installer.yml does for the Windows installer:
+# Packs the Linux release from the public repositories, as installer.yml does
+# for the Windows installer: RE-Amped2-<version>-linux-source.tar.gz (for
+# people and the AUR) and RE-Amped2-v<version>-Linux-x64.tar.gz (the same
+# files flat, with recomplauncher.json, for RecompLauncher). Attach both,
+# and their .sha256 files, to the release as they are (not the artifact's
+# zip). The tarballs are made from:
 #
 # - This repository at the tag (or the branch it was started on).
 # - The toolkit fork, Nico-D-eu/xboxrecomp, at the commit in
@@ -58,15 +62,18 @@ jobs:
         run: |
           bash amped2/tools/linux/package.sh
           cd amped2/installer/dist
-          echo "Linux tarball, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-*-linux.tar.gz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Linux tarball, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-*-linux-source.tar.gz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "RecompLauncher tarball, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-v*-Linux-x64.tar.gz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the tarball
+      - name: Upload the tarballs
         uses: actions/upload-artifact@v4
         with:
           name: RE-Amped2-linux
           path: |
-            amped2/installer/dist/RE-Amped2-*-linux.tar.gz
-            amped2/installer/dist/RE-Amped2-*-linux.tar.gz.sha256
+            amped2/installer/dist/RE-Amped2-*-linux-source.tar.gz
+            amped2/installer/dist/RE-Amped2-*-linux-source.tar.gz.sha256
+            amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz
+            amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz.sha256
           if-no-files-found: error
 
   aur:
@@ -89,7 +96,7 @@ jobs:
       - name: Make the AUR package files
         run: |
           pacman -Syu --noconfirm --needed git
-          bash amped2/tools/linux/aur.sh amped2/installer/dist/RE-Amped2-*-linux.tar.gz
+          bash amped2/tools/linux/aur.sh amped2/installer/dist/RE-Amped2-*-linux-source.tar.gz
 
       - name: Build and install the package
         run: |
@@ -99,7 +106,7 @@ jobs:
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           mkdir /home/builder/pkg
           cp amped2/installer/dist/aur/PKGBUILD amped2/installer/dist/aur/re-amped2.install \
-             amped2/installer/dist/RE-Amped2-*-linux.tar.gz /home/builder/pkg/
+             amped2/installer/dist/RE-Amped2-*-linux-source.tar.gz /home/builder/pkg/
           chown -R builder /home/builder/pkg
           cd /home/builder/pkg
           sudo -u builder makepkg --syncdeps --noconfirm
