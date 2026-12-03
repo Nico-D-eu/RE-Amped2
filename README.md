@@ -235,6 +235,12 @@ instead and tick "Download the free build tools": it then needs no packages
 and no `sudo`. The compiler and libraries go into the game's own folder
 (about 300 MB download) and Uninstall removes them.
 
+The **AppImage** (`RE-Amped2-v<version>-Linux-x64.AppImage`, from 0.6.3) holds
+the same files as the tarball, mainly for launchers. Without one, make it
+executable and run it with `--install "/path/to/Amped 2.iso"` to build the
+game into `~/Games/RE-Amped2`. After that, starting the AppImage starts the
+game. `--help` lists the rest.
+
 After an update, unpack the new tarball and run
 `./install.sh --rebuild [INSTALL_DIR]`: it builds the new version from the
 game files already installed, so the disc image isn't needed again. Saves
@@ -406,7 +412,7 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.6.2):
+In the current release (0.6.3):
 
 - **Linux is a preview.** It has only been tested under WSL2 (Ubuntu 24.04
   on Windows): install, menus and riding a level. It has not been run on a
@@ -512,7 +518,7 @@ tool that rips original Xbox discs to `.iso` or `.xiso` works.
 ## Where the installer comes from
 
 - **What you download:** `RE-Amped2-Setup.exe` (Windows) and
-  `RE-Amped2-<version>-linux-source.tar.gz` (Linux), from the
+  `RE-Amped2-<version>-linux-source.tar.gz` or the AppImage (Linux), from the
   [Releases page](../../releases) only. Neither is code-signed. The AUR
   package `re-amped2` downloads that same tarball from the release and
   checks its SHA-256 (made by the

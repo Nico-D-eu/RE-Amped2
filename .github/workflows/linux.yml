@@ -1,9 +1,11 @@
 # Packs the Linux release from the public repositories, as installer.yml does
 # for the Windows installer: RE-Amped2-<version>-linux-source.tar.gz (for
 # people and the AUR) and RE-Amped2-v<version>-Linux-x64.tar.gz (the same
-# files flat, with recomplauncher.json, for RecompLauncher). Attach both,
-# and their .sha256 files, to the release as they are (not the artifact's
-# zip). The tarballs are made from:
+# files flat, with recomplauncher.json, for RecompLauncher), and that second
+# tarball as RE-Amped2-v<version>-Linux-x64.AppImage (tools/linux/
+# appimage.sh), which RecompLauncher also takes. Attach all three, and their
+# .sha256 files, to the release as they are (not the artifact's zip). The
+# tarballs are made from:
 #
 # - This repository at the tag (or the branch it was started on).
 # - The toolkit fork, Nico-D-eu/xboxrecomp, at the commit in
@@ -65,7 +67,27 @@ jobs:
           echo "Linux tarball, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-*-linux-source.tar.gz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
           echo "RecompLauncher tarball, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-v*-Linux-x64.tar.gz.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Pack the AppImage
+        run: |
+          bash amped2/tools/linux/appimage.sh amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz
+          # As RecompLauncher uses it: unpacked, without APPIMAGE. The same
+          # files as the tarball plus AppRun, the .desktop file and the icon;
+          # AppRun answers --help and, with no game built, says how to build.
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE"/amped2/installer/dist/RE-Amped2-v*-Linux-x64.AppImage --appimage-extract > /dev/null
+          tar -tzf "$GITHUB_WORKSPACE"/amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz | sed 's:^\./::;s:/$::' | grep -v '^$' | sort > tar.txt
+          (cd squashfs-root && find . -mindepth 1 | sed 's:^\./::' | grep -vxE 'AppRun|\.DirIcon|RE-Amped2\.desktop' | sort) > image.txt
+          diff tar.txt image.txt
+          python3 -c 'import json; m = json.load(open("squashfs-root/recomplauncher.json")); assert m["prepare"]["program"] == ["RE-Amped2-Prepare"]'
+          env -u APPIMAGE APPDIR="$PWD/squashfs-root" squashfs-root/AppRun --help > help.txt
+          grep -- '--install' help.txt
+          if env -u APPIMAGE HOME="$RUNNER_TEMP/nohome" squashfs-root/AppRun < /dev/null 2> err.txt; then exit 1; fi
+          grep 'holds no game' err.txt
+          cd "$GITHUB_WORKSPACE/amped2/installer/dist"
+          echo "AppImage, SHA-256 \`$(cut -d' ' -f1 RE-Amped2-v*-Linux-x64.AppImage.sha256)\`" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the tarballs
+
         uses: actions/upload-artifact@v4
         with:
           name: RE-Amped2-linux
@@ -74,6 +96,8 @@ jobs:
             amped2/installer/dist/RE-Amped2-*-linux-source.tar.gz.sha256
             amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz
             amped2/installer/dist/RE-Amped2-v*-Linux-x64.tar.gz.sha256
+            amped2/installer/dist/RE-Amped2-v*-Linux-x64.AppImage
+            amped2/installer/dist/RE-Amped2-v*-Linux-x64.AppImage.sha256
           if-no-files-found: error
 
   aur:

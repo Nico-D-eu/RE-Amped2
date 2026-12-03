@@ -2269,7 +2269,8 @@ Done (2026-12-02):
 Open:
 - [ ] The hourly XACT hitch (dispatch lock held from guest `0x0030E3A3`
   while a DirectSound critical section is taken).
-- [ ] Frame rate and screen shape in the RE-Amped2 menus.
+- [ ] Frame rate and screen shape in the RE-Amped2 menus (planned in
+  Phase 31, 0.6.4).
 - [ ] The save indicator still draws at the far right on wide screens
   (outside the 16:9 middle).
 - [ ] Faster levels at high frame rates: the guest code plus the push-buffer
@@ -2300,8 +2301,51 @@ Open:
 - [ ] Best-trick leaderboards (301-310): need the run's best trick from the
   end-of-run results, not the save.
 - [ ] RecompLauncher on a real Steam Deck; arm64 Linux portable tools.
-- [ ] An AppImage, if the launcher's developers still want one (the
-  tarball plus downloaded tools covers what it would give).
+- [x] AppImage (2026-12-03, for 0.6.3; the launcher's developers asked
+  for one next to the tarball): `RE-Amped2-v<v>-Linux-x64.AppImage` from
+  tools/linux/appimage.sh in the Linux CI job, the tarball's files plus
+  AppRun. Tested unpacked as the launcher runs it (setup and game start)
+  and as a plain AppImage.
+
+### Phase 31: 0.6.4 — settings in the menus, a realistic test run
+
+**Goal:** the frame rate, screen shape and resolution choices in the
+RE-Amped2 menus (they are only in amped2.ini and RecompLauncher's settings
+today), and a suite case that plays ML1 the way a player does. Planned
+2026-12-03, to start after the weekly usage reset.
+
+- [ ] **FRAME RATE** (60 / display / 120 / 144 / unlimited) and **SCREEN
+  SHAPE** (16:9 / 21:9 / 32:9 / window) rows. Game Options has no free
+  on-screen slot (a seventh row scrolls the list and the value boxes stay
+  with their slots, tools/mods/menus.py), so they need room elsewhere:
+  MODS AND GRAPHICS (five rows now), a new screen, or a row that holds
+  both. Decide what applies at once (frame rate, through the pacers) and
+  what after a restart (screen shape).
+- [ ] **RESOLUTION** by name (720p / 1080p / 1440p / 4K, `RenderScale`
+  2/3/3/5) instead of 1x-4x, in all three languages.
+- [ ] **A recorded ML1 run as a suite case**, from the maintainer: beat the
+  high score and photo score objectives, crush a snowman, complete a gap,
+  land a trick from the challenge list. Record it with the game's own Save
+  Replay (motion and events, `.rpl`/`.evt`, PLAN Phase 25's format) and
+  play it in Replay Theater in an isolated run: the same path and camera
+  every time, which the game's measured-time stepping wouldn't give a
+  replay of pad input. Check first that a replay draws what the run did
+  (snowman crush, effects, sounds); if it doesn't, input recording keyed
+  to the game's frames is the fallback, accepting some drift. Keep the
+  current jump-and-spin `ml1` case for quick checks.
+- [ ] **The PDB beside the exe costs frame pacing.** Quick suite 2026-12-03,
+  the same build (code identical to 0.6.2): with `RE-Amped2.pdb` beside
+  `RE-Amped2.exe`, ML1 failed six runs in a row (7-41 resyncs, once a 495 ms
+  dispatch-lock hold and +24 MB, which looks like dbghelp loading the PDB
+  for a stall snapshot, `thread_snapshot` in src/main.c); with it set aside,
+  or an exe whose PDB isn't found, it passed (60.09-60.1). Installs keep the
+  PDB in the game folder, so players likely have this. Find what touches
+  symbols during play (SymInitialize invades the process at start; stall
+  snapshots call SymFromAddr) and load them only for a crash report, or
+  stop installing the PDB.
+- [ ] **The hitch when a snowman is crushed** (seen by the maintainer): find
+  it with the recorded run (first use of an effect, a sound, or a texture or
+  shader made at that moment are the usual suspects).
 
 ## Risks
 

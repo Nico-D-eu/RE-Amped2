@@ -220,6 +220,20 @@ them. Exit codes: 0, 1 (arguments), 2 (not the retail disc, with `wrong-input`),
 from). The other Linux tarball is named `...-linux-source.tar.gz`, so the
 launcher never takes it for the game.
 
+`tools/linux/appimage.sh` packs that same tarball as
+`RE-Amped2-v<version>-Linux-x64.AppImage` (the Linux CI job does both),
+which the launcher's developers asked for: the tarball's files at the
+AppDir root (so `recomplauncher.json` is the image's own manifest), plus
+`AppRun` (`tools/linux/AppRun`), `RE-Amped2.desktop` and the icon. The
+launcher never runs it as an AppImage: it unpacks it into the game's folder
+with `APPDIR` set to that folder, and the setup step and game start as from
+the tarball, so nothing in them reads `APPIMAGE`. Run by hand, `AppRun`
+starts a built game (its own folder, else `~/Games/RE-Amped2`) or says how
+to build one: `--install DISC.iso [DIR]` runs install.sh from inside the
+image, `--prepare` the launcher's step. Check one as the launcher uses it:
+`./RE-Amped2-*.AppImage --appimage-extract`, then
+`env -u APPIMAGE APPDIR=$PWD/squashfs-root squashfs-root/AppRun --help`.
+
 #### Build tools on Linux (no `sudo`)
 
 A PC without build tools (and every Steam Deck or image-based system,

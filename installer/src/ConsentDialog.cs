@@ -168,9 +168,34 @@ namespace Amped2Installer
             AutoScaleMode = AutoScaleMode.Dpi;
             ResumeLayout(false);
             PerformLayout();
-            // The page and the footer size themselves; the window wraps them.
-            footer.Location = new Point(0, page.Bottom);
-            ClientSize = new Size(page.Width, footer.Bottom);
+            // The page and the footer size themselves; the window wraps them,
+            // up to the height of the screen the installer is on. Taller than
+            // that (every tool, the HD movies and Android at once, or a small
+            // screen), the text scrolls and the buttons stay in view.
+            int frame = Height - ClientSize.Height;
+            int room = Screen.FromPoint(Cursor.Position).WorkingArea.Height - frame - footer.Height - 24;
+            if (page.Height > room)
+            {
+                var view = new Panel
+                {
+                    Location = new Point(0, 0),
+                    Size = new Size(page.Width + SystemInformation.VerticalScrollBarWidth, room),
+                    AutoScroll = true,
+                    BackColor = Color.White,
+                };
+                Controls.Remove(page);
+                page.Location = new Point(0, 0);
+                view.Controls.Add(page);
+                Controls.Add(view);
+                footer.MinimumSize = footer.MaximumSize = new Size(view.Width, 0);
+                footer.Location = new Point(0, view.Bottom);
+                ClientSize = new Size(view.Width, footer.Bottom);
+            }
+            else
+            {
+                footer.Location = new Point(0, page.Bottom);
+                ClientSize = new Size(page.Width, footer.Bottom);
+            }
         }
 
         static string Capital(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
