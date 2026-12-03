@@ -32,7 +32,7 @@
       "id": 4,
       "title": "Keeping Up With the Pros",
       "description": "Beat 10 pro challenges",
-      "points": 10,
+      "points": 5,
       "type": "progression",
       "trigger": "0xH0001>=10"
     },
@@ -40,21 +40,21 @@
       "id": 5,
       "title": "Pro Material",
       "description": "Beat 20 pro challenges",
-      "points": 25,
+      "points": 10,
       "trigger": "0xH0001>=20"
     },
     {
       "id": 6,
       "title": "Better Than the Pros",
       "description": "Beat all 30 pro challenges",
-      "points": 50,
+      "points": 25,
       "trigger": "0xH0001>=30"
     },
     {
       "id": 7,
       "title": "Camera Ready",
       "description": "Beat 10 photo score challenges",
-      "points": 10,
+      "points": 5,
       "type": "progression",
       "trigger": "0xH0002>=10"
     },
@@ -62,28 +62,28 @@
       "id": 8,
       "title": "Magazine Spread",
       "description": "Beat 20 photo score challenges",
-      "points": 25,
+      "points": 10,
       "trigger": "0xH0002>=20"
     },
     {
       "id": 9,
       "title": "Cover Shot",
       "description": "Beat all 30 photo score challenges",
-      "points": 50,
+      "points": 25,
       "trigger": "0xH0002>=30"
     },
     {
       "id": 10,
       "title": "Stuff of Legend",
       "description": "Beat 3 legendary challenges",
-      "points": 25,
+      "points": 10,
       "trigger": "0xH0003>=3"
     },
     {
       "id": 11,
       "title": "Living Legend",
       "description": "Beat 5 legendary challenges",
-      "points": 50,
+      "points": 25,
       "trigger": "0xH0003>=5"
     },
     {
@@ -97,7 +97,7 @@
       "id": 13,
       "title": "Event 1 Champion",
       "description": "Take 1st place in Event 1",
-      "points": 10,
+      "points": 5,
       "type": "progression",
       "trigger": "0xH0004=1"
     },
@@ -105,7 +105,7 @@
       "id": 14,
       "title": "Event 2 Champion",
       "description": "Take 1st place in Event 2",
-      "points": 10,
+      "points": 5,
       "type": "progression",
       "trigger": "0xH0005=1"
     },
@@ -113,7 +113,7 @@
       "id": 15,
       "title": "Event 3 Champion",
       "description": "Take 1st place in Event 3",
-      "points": 25,
+      "points": 10,
       "type": "progression",
       "trigger": "0xH0006=1"
     },
