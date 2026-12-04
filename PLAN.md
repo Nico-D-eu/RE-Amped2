@@ -12,6 +12,15 @@ already-written asset toolkit (`tools/assets/`) and the texture-pack
 format consistent. Mod features on a runtime that can't draw a frame
 can't be tested, and they grow the surface area we have to debug.
 
+**Update (2026-12-04): the roadmap for the next major version** is
+Phase 32. The maintainer's decisions: the PS5 (Phase 14) and a Vulkan back
+end (Phase 22) are wanted; RecompLauncher's leaderboards replace our own
+online scores (Phase 26); there will be no practice save state (Phase 24),
+because it would help cheat achievements and leaderboards; Xbox Dev Mode
+(Phase 13) and a mods loader in RecompLauncher are on hold. Toolkit
+upstream syncs happen by hand when a newer xboxrecomp brings a clear
+benefit, not on a schedule.
+
 **Update (2026-11-04): HD movies in the installer.** The movie pack (HD
 copies of the movies, made on the player's PC) is now an opt-in installer
 option. The installer downloads pinned FFmpeg and Real-ESRGAN releases with
@@ -703,6 +712,9 @@ soak with no crash.
 
 ### Phase 13: Xbox Series X|S (Dev Mode)
 
+**Status: on hold (user, 2026-12-04).** PS5 (Phase 14) and the Vulkan back
+end (Phase 22) come first.
+
 **Route.** Dev Mode is Microsoft's own route for running your own apps on a
 retail console: a Partner Center developer account (one-time fee), the Dev
 Mode Activation app, then sideloading through Device Portal. Nothing goes
@@ -758,8 +770,13 @@ the installer installs by following the written instructions.
 
 ### Phase 14: PlayStation 5 (homebrew)
 
-**Status:** exploratory. Start only after Phase 12 is done and Phase 13
-has shipped.
+**Status (user, 2026-12-04): the preferred console port.** The PS5
+homebrew scene is large and short on quality titles, and the maintainer
+has a jailbroken PS5 for tests. It no longer waits for Phase 13 (on hold).
+It starts with the research spike below; the parts of Phase 12 it needs
+(the POSIX platform layer, device registers without page faults, the
+renderer split) come with it, and the Linux build already provides most of
+the POSIX side. The plan for the next major version is Phase 32.
 
 **Ground rules, written down before any code:**
 - Use only the open community homebrew toolchain. Never use Sony's SDK,
@@ -1297,6 +1314,12 @@ and WSL's Vulkan ("dozen", Vulkan over D3D12) is no test bed. Both still
 hold; this phase is written so the decision is made on its merits once
 Phase 21 is done.
 
+**Update (user, 2026-12-04): wanted, for portability.** Most platforms
+reach Vulkan somehow (Linux, Android, Steam Deck, macOS through MoltenVK,
+Switch homebrew through Mesa), while D3D11 is Windows-only and GL is
+deprecated on macOS and thin on some Android drivers. Phase 21 is done.
+Scheduled in Phase 32.
+
 **What it is not: a Windows speed fix.** D3D11 holds a locked 60 fps in
 ML1 at 1x. The limits there are the recompiled guest code, the pushbuffer
 decode and vblank pacing, not the D3D11 driver; at high `RenderScale` the
@@ -1374,6 +1397,13 @@ back ends.
 for practice, recorded "developer challenges", and shared online high
 scores. All three are possible within reason, because the game already
 has most of the machinery. Phase 23 is the groundwork that all three need.
+
+**Update (user, 2026-12-04):** developer challenges (Phase 25) shipped in
+0.4.0. **Phase 24 (practice save state) is dropped:** a checkpoint would
+help cheat RecompLauncher's achievements and leaderboards. **Phase 26
+(online high scores) is replaced** by RecompLauncher's leaderboards; the
+work moves to Phase 34 (more boards, the launcher's setup). Phase 24 and
+26 stay below for reference only.
 
 **What the game already has** (strings in `default.xbe` and the level
 scripts; checked 2026-11-07):
@@ -2346,6 +2376,202 @@ today), and a suite case that plays ML1 the way a player does. Planned
 - [ ] **The hitch when a snowman is crushed** (seen by the maintainer): find
   it with the recorded run (first use of an effect, a sound, or a texture or
   shader made at that moment are the usual suspects).
+- [ ] **Remove the Android build files after the APK is built.** The
+  Android option leaves 3.8 GB in the install folder's `android` folder
+  (SDK 2.7 GB, JDK, downloads, build folders). Keep only
+  `re-amped2.keystore`, so later APKs install over the old one without
+  wiping the save. A later APK build fetches the tools again. See Phase 33.
+
+### Phase 32: 0.7.0, the next major version (roadmap, 2026-12-04)
+
+**Goal:** RE-Amped2 on more platforms through one portable renderer, the
+game on the PS5, and smoother play on modest hardware. Decided with the
+maintainer on 2026-12-04 (the update at the top of this file).
+
+**Order.** Cheap items that inform the rest come first. The PS5 track
+runs beside the renderer work, because its first milestone needs no GPU.
+
+1. **Profile ML1** (Phase 35, step 1). One session. It ranks the speed
+   work, and the PS5 and phones are where CPU cost matters most.
+2. **Renderer split** (Phase 12, step 3): a front end that turns NV2A
+   state into abstract draws, and back ends under it. D3D11 and GL move
+   onto it first, with no change in behaviour (the suite stays green).
+   Both Vulkan and the PS5's GPU back end build on it.
+3. **Vulkan back end** (Phase 22): Linux and Android first (real
+   hardware, not WSL), then macOS through MoltenVK (Phase 36).
+4. **PS5 track** (Phase 14), beside steps 2 and 3:
+   - the research spike, written up in `docs/ps5.md` (go/no-go);
+   - the FreeBSD platform layer, starting from the Linux build's POSIX
+     code;
+   - milestone P1: the title screen with the software rasteriser, on the
+     maintainer's PS5.
+   The GPU back end (P2, P3) likely lands after 0.7.0, as its own release.
+5. **RecompLauncher and Android** (Phase 34): more leaderboards, the
+   Android launcher, touch controls. Small items, taken whenever a release
+   goes out.
+6. **Install footprint** (Phase 33) and the **low-effort speed items**
+   (Phase 35): small, ship as they are done (some in 0.6.4).
+7. **macOS** (Phase 36) once a tester or a Mac is available; the CI build
+   can come earlier.
+
+**Not in 0.7.0:** practice save state (dropped), our own online scores
+(replaced by RecompLauncher), Xbox Dev Mode (on hold), the RecompLauncher
+mods loader (waits for the launcher team), split-screen (Phase 19; after
+the renderer split, which per-viewport state needs anyway), new content
+(Phase 8).
+
+**Release criteria:** Vulkan at parity with GL on Linux and Android
+(ML1 at 60 fps on the S25, no shader failures, suite green), the Android
+launcher items done, and no regression on Windows (suite, 60-minute soak).
+
+### Phase 33: install footprint
+
+**Why:** players asked on GitHub why an install is so large for an old
+game, and space matters more on phones, the Steam Deck and the PS5.
+Measured on 2026-12-04 (the maintainer's install, without HD movies):
+
+| Part | Size | Notes |
+|---|---|---|
+| `game\` (the extracted disc) | 4.05 GB | XMV movies 1.5 GB, WMA soundtrack 1.1 GB, XACT wave banks 665 MB |
+| of which `game\cdxmedia\` | 888 MB | the disc's demo menu (other games' demos and videos), likely never opened |
+| of which `game\dashupdate.xbe` | 52 MB | the Xbox dashboard update; never run |
+| `RE-Amped2.exe` + `.pdb` | 30 + 26 MB | the PDB also costs frame pacing (Phase 31) |
+| `mods\`, `tools\`, shader cache | about 330 MB | |
+| `android\` (Android option) | 3.8 GB | build tools left behind (Phase 31) |
+| `mods\movie_pack` (HD movies) | 4.4 GB | optional |
+
+The build leaves nothing: it works in `_install_temp` and deletes it.
+Outside the install folder: `%LOCALAPPDATA%\xboxrecomp` (Linux:
+`$XDG_DATA_HOME/xboxrecomp`) holds the game's own hard-drive cache
+(`Cache\`, 193 MB: the game copies level archives to the cache partition,
+as on the console) and `Partition1-5.img`, which show as 5 GB in Explorer
+but are sparse (about 0 bytes on disk). Nothing removes that folder on
+uninstall. The wizard also installs missing build tools system-wide (VS
+Build Tools up to 7 GB, Python, CMake), as the README says; under
+RecompLauncher the tools are portable and go with the game.
+
+1. **Skip `cdxmedia` and `dashupdate.xbe`** (about 0.9 GB, 22% of
+   `game\`), after proving the game never opens them: `RECOMP_READ_TRACE`
+   over a full career, the Extras menus and the Replay Theater. The disc
+   check and Redump verification run on the image, so they're unaffected.
+   Leave the files out of the copy (wizard, `install.sh`, the phone copy).
+2. **The save dir in the install folder:** pass a save dir to
+   `xbox_path_init` (`{data}` under RecompLauncher, the install folder
+   otherwise) instead of the shared `%LOCALAPPDATA%\xboxrecomp`. The install
+   becomes self-contained, uninstall takes the cache with it, and two
+   xboxrecomp games no longer share a cache folder. Move an existing cache
+   once; the saves are already in `game\UDATA`.
+3. **Android build files** (Phase 31).
+4. **README:** what a full install takes, per option, and that the
+   partition images are sparse.
+5. **Not worth it:** compressing `game\`. The audio and movies are
+   already compressed formats, and the `.gfx`/`.res` archives are ZIPs.
+
+### Phase 34: RecompLauncher and Android
+
+**Why:** RecompLauncher's leaderboards are the online scores now (Phase 26
+is replaced), and RecompLauncher has announced an Android launcher (a beta
+waitlist, 2026-12).
+
+1. **Best-trick leaderboards** (301-310, Phase 30): read the run's best
+   trick from the end-of-run results, not the save. Find the hook with
+   Phase 23's session lifecycle (run end, results screen).
+2. **More boards** from the same hook, if the hub takes them: per-level
+   high score and photo score.
+3. **The Android launcher.** RecompLauncher's docs (checked 2026-12-04)
+   cover Android only for cloud saves: `android_saves`,
+   `android_saves_shared` (shared storage only), and the "Save Door", a
+   `ContentProvider` class (`com.recomplauncher.savedoor.RecompSaveDoor`)
+   copied into the APK with a `<provider>` entry and a
+   `recomplauncher.saves` setting. Our saves live in the app's private
+   folder (`Android/data/org.reamped2.app/files/game/UDATA`), so the Save
+   Door is the route (setting `{external}/game/UDATA`). The Gradle-free
+   APK build already compiles SDL's Java, so it adds one class. About 1-2
+   days.
+   **Ask the launcher's developers first:** how an APK gets into the
+   Android launcher (no prebuilt APK can ship: it holds code generated
+   from the game, and building on a phone isn't realistic). The likely
+   shape: the PC launcher's setup builds it (the `android` option on
+   branch `launcher-hub-features`) and the Android launcher installs and
+   starts it.
+4. **Touch controls** (Phase 27 open item). A phone launcher's players
+   will expect them. An on-screen pad drawn by the host over the game,
+   feeding the emulated Duke pad; layout and opacity in amped2.ini.
+5. **Rumble on Android 14+:** SDL's HIDAPI fails over the receiver-export
+   flag. targetSdk 33 or SDL3 (step 6).
+6. **SDL2 to SDL3** (RecompLauncher recommends SDL3 for input): better
+   Android and macOS support. Toolkit work; keep SDL2 builds working until
+   SDL3 is in every installer path.
+7. **A signing key that survives a new install folder.** Today an APK
+   built from another PC (or a new install folder) has a new key, and
+   installing it wipes the phone's save. Keep the keystore with the
+   player's saves, or let the installer import an existing one.
+
+### Phase 35: speed and smoothness
+
+**Why:** the original game ran on a 733 MHz Pentium III, so its own work
+is small for a modern PC. What costs time is the translation: guest
+registers and flags kept in globals by the generated C, every NV2A command
+decoded on the CPU and turned into D3D11 or GL calls, and some device
+registers emulated by trapping page faults. ML1 is CPU-bound at about
+75-84 fps on a mid-range laptop at any resolution (guest code plus the
+push-buffer executor take about 13 ms a frame, Phase 29); a 2017 phone
+manages about 19 fps for the same reason.
+
+1. **Profile ML1 first** (one session): the frame split into guest code,
+   the push-buffer executor, the driver and fault traps, with
+   `tools/sample_threads.py` or WPR on Windows and simpleperf on Android.
+   Rank the items below by it.
+
+**Low effort:**
+
+2. **No symbols during play** (Phase 31): load them only for a crash
+   report, or stop installing the PDB.
+3. **First-use hitches:** the snowman crush (Phase 31) and the hourly XACT
+   hitch (Phase 29). Create or compile what they need during level load.
+4. **Link-time code generation for the toolkit runtime** (`/GL` and
+   `/LTCG` on the xboxrecomp library only; the generated code is too big
+   for it). The build uses CMake's default `/O2` today. Measure ML1.
+
+**Medium effort:**
+
+5. **clang-cl on Windows.** The Linux Clang build works already; compare
+   ML1's CPU time against MSVC.
+6. **Native versions of hot guest functions**, as `sub_00259000`
+   (memmove) already is: memcpy/memset, matrix and vector maths, string
+   helpers, where the profile shows them.
+7. **Executor:** skip redundant state changes, and cache textures and
+   vertex data that didn't change since the last frame.
+8. **Device registers as calls** (Phase 12, step 2) instead of page
+   faults. Each trapped access costs microseconds; the PS5 and Android need
+   this anyway, where signal handling is restricted or costly.
+
+**High effort (upstream-scale):**
+
+9. **Lifter:** drop flag calculations nobody reads, and keep registers in
+   locals within a function. Likely the largest gain for guest code; do it
+   in xboxrecomp, written to go upstream.
+
+**Exit criteria:** ML1 above 120 fps uncapped on the RTX 2070 Max-Q
+laptop, frame pacing clean in the suite, and a measurable gain on the
+Mate 10 Pro.
+
+### Phase 36: macOS (Apple Silicon)
+
+**Status:** the code is mostly in (Phase 27): arm64 macOS memory and
+signal handling in the toolkit, a forward-compatible GL core context, the
+crash handler's Apple register names. It has never run on a Mac.
+
+1. **CI build** on a GitHub `macos-14` (arm64) runner: compile and link
+   only, with Homebrew SDL2, libepoxy, OpenSSL and ffmpeg. No Mac needed.
+2. **An `.app` bundle**, built on the player's Mac from their own disc
+   (`install.sh` style). The player needs the Xcode Command Line Tools,
+   which can't be shipped as portable tools.
+3. **RecompLauncher:** a `macos-arm64` zip and its manifest. The launcher
+   says its Mac setup step hasn't been tried on a Mac yet.
+4. **On a Mac** (a tester or a borrowed machine): boot, ML1 at 60 fps,
+   sound, pad, saves. GL tops out at 4.1 there, which the back end
+   handles; MoltenVK through Phase 22 is the long-term path.
 
 ## Risks
 
