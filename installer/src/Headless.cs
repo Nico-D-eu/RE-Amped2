@@ -69,6 +69,7 @@ namespace Amped2Installer
 
             string game = null, dir = null;
             bool menus = false, look = false, acceptTools = false;
+            bool movies = false, android = false, acceptAndroid = false;
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
@@ -82,6 +83,9 @@ namespace Amped2Installer
                 else if (a == "--menus") menus = true;
                 else if (a == "--look") look = true;
                 else if (a == "--accept-tools") acceptTools = true;
+                else if (a == "--hd-movies") movies = true;
+                else if (a == "--android") android = true;
+                else if (a == "--accept-android-licenses") acceptAndroid = true;
                 else
                 {
                     Say("Unknown argument: " + args[i]);
@@ -112,7 +116,7 @@ namespace Amped2Installer
                 }
                 try
                 {
-                    return Install(game, dir, menus, look, acceptTools);
+                    return Install(game, dir, menus, look, acceptTools, movies, android, acceptAndroid);
                 }
                 finally
                 {
@@ -123,7 +127,8 @@ namespace Amped2Installer
 
         static int Usage()
         {
-            Say("Usage: RE-Amped2-Prepare.exe --prepare [--game=<disc image>] --dir <folder> [--menus] [--look] [--accept-tools]");
+            Say("Usage: RE-Amped2-Prepare.exe --prepare [--game=<disc image>] --dir <folder> [--menus] [--look] [--accept-tools]" +
+                " [--hd-movies] [--android --accept-android-licenses]");
             Say("Without --game, the game files already in <folder>\\game are used (a rebuild after an update).");
             return ExitUsage;
         }
@@ -154,13 +159,14 @@ namespace Amped2Installer
             return Path.Combine(data, "re-amped2-build.txt");
         }
 
-        static string BuildStamp(bool menus, bool look)
+        static string BuildStamp(bool menus, bool look, bool movies, bool android)
         {
             var m = Payload.Manifest;
             m.TryGetValue("amped2", out string a);
             m.TryGetValue("xboxrecomp", out string x);
             m.TryGetValue("packed", out string when);
-            return $"amped2={a}\nxboxrecomp={x}\npacked={when}\nmenus={(menus ? 1 : 0)}\nlook={(look ? 1 : 0)}\n";
+            return $"amped2={a}\nxboxrecomp={x}\npacked={when}\nmenus={(menus ? 1 : 0)}\nlook={(look ? 1 : 0)}\n" +
+                   (movies ? "movies=1\n" : "") + (android ? "android=1\n" : "");
         }
 
         /// <summary>The wizard's folder rules: a full path, not a drive's top, not Program Files or Windows.</summary>
@@ -187,9 +193,18 @@ namespace Amped2Installer
             return null;
         }
 
-        static int Install(string game, string dir, bool menus, bool look, bool acceptTools)
+        static int Install(string game, string dir, bool menus, bool look, bool acceptTools,
+                           bool movies, bool android, bool acceptAndroid)
         {
-            string marker = MarkerPath(dir), stamp = BuildStamp(menus, look);
+            // The Android SDK's licence is the player's to accept: the
+            // launcher's licence tick passes --accept-android-licenses with
+            // --android, never one without the other.
+            if (android && !acceptAndroid)
+            {
+                Say("Building the Android app needs the Android SDK licence accepted (--accept-android-licenses).");
+                return ExitUsage;
+            }
+            string marker = MarkerPath(dir), stamp = BuildStamp(menus, look, movies, android);
             try
             {
                 if (File.Exists(Path.Combine(dir, "RE-Amped2.exe")) && File.Exists(marker) &&
@@ -255,6 +270,14 @@ namespace Amped2Installer
                 return ExitTools;
             }
 
+            var approved = new HashSet<string>(installable.Select(t => t.Name));
+            // The ticks are the consent the wizard's dialog asks for: the HD
+            // movies' FFmpeg and Real-ESRGAN, and the Android build's Java,
+            // SDK and NDK, all downloaded into the game's folder.
+            if (movies)
+                approved.UnionWith(MovieTools.Tools.Select(t => t.Name));
+            if (android)
+                approved.Add(AndroidTools.Name);
             var o = new InstallOptions
             {
                 Disc = disc,
@@ -262,9 +285,12 @@ namespace Amped2Installer
                 DesktopShortcut = false,       // the launcher is where it's started from
                 MenuMod = menus,
                 Look = look,
-                HdMovies = false,              // a few hours: not a setup step
-                Android = false,
-                ApprovedTools = new HashSet<string>(installable.Select(t => t.Name)),
+                // The movies convert after the build, in their own minimised
+                // window (a few hours), so the setup doesn't wait for them.
+                HdMovies = movies,
+                Android = android,
+                AndroidToPhone = false,        // no phone on USB from a launcher
+                ApprovedTools = approved,
                 GameFromFolder = fromFolder,
             };
             var job = new InstallJob(o);
@@ -303,8 +329,14 @@ namespace Amped2Installer
                     (string.IsNullOrEmpty(r.Advice) ? "" : " " + r.Advice));
                 return r.FailedStage == InstallJob.StageTitles[0] ? ExitTools : ExitBuild;
             }
-            foreach (var note in new[] { r.MenuModNote }.Concat(r.Warnings).Where(n => !string.IsNullOrEmpty(n)))
+            foreach (var note in new[] { r.MenuModNote, r.HdMoviesNote, r.AndroidNote }.Concat(r.Warnings)
+                                     .Where(n => !string.IsNullOrEmpty(n)))
                 Say(note);
+            if (r.HdMoviesStarted)
+                Say("The HD movies are being made in a minimised window (a few hours). Play meanwhile; they show once it's done. " +
+                    "\"Convert HD movies.cmd\" in the game's folder starts it again if it's closed.");
+            if (r.AndroidApk != null)
+                Say("The Android app: " + r.AndroidApk + ". Copy it to your phone and open it there to install it.");
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(marker));
