@@ -112,7 +112,7 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
 | | Linux (x86-64; arm64 through the install script) | ✅ an install script that builds the game from your disc, the AppImage, RecompLauncher, and a community-maintained AUR package `re-amped2` for Arch, CachyOS and the like. Tested under WSL2 and in clean Ubuntu and Arch containers; reports from more distros welcome |
 | | Android phones and tablets (with a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
-| | Steam Deck | 🟡 through RecompLauncher (new in 0.6.1), which downloads its own build tools, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck). Not yet tried on a Deck |
+| | Steam Deck | 🟡 through RecompLauncher (new in 0.6.1), which downloads its own build tools, or the install script in a Distrobox container, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck). Not yet tried on a Deck |
 | | macOS | ⬜ planned (builds, untested) |
 | **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows); Linux and Steam Deck new in 0.6.1, with the build tools downloaded into the game's folder (no administrator rights, no `sudo`) |
 | | RecompLauncher achievements and leaderboards: own the mountains, pro, photo and legendary challenges, event wins, rank #1; high and photo scores per mountain | ✅ new in 0.6.1 |
@@ -226,8 +226,9 @@ Reports from your distro, working or not, help a lot.
    It installs to `~/Games/RE-Amped2` unless you give a folder after the
    disc image. Like the Windows installer, it compiles the game on your PC.
    If build tools are missing, it shows the `apt`, `dnf` or `pacman` command
-   for them and runs it only if you agree. On Bazzite, Silverblue and other
-   image-based distros it offers a Distrobox container instead.
+   for them and runs it only if you agree. On Bazzite, Silverblue, SteamOS
+   and other systems that keep themselves read-only, it offers a Distrobox
+   container instead.
 3. Start **RE-Amped2** from your applications menu, or `./RE-Amped2` in the
    install folder.
 
@@ -276,8 +277,8 @@ problems with the package itself (dependencies, updates) to its AUR page.
 #### On the Steam Deck
 
 The Steam Deck runs the Linux version. SteamOS keeps its system read-only,
-so the install script's package step and the AUR don't work there; use
-**RecompLauncher**, which needs neither:
+so the AUR package doesn't apply there. The easiest way is
+**RecompLauncher**, which needs no system packages:
 
 1. In Desktop Mode, install RecompLauncher for Linux, add RE-Amped2 and
    tick "Download the free build tools". The compiler and libraries go into
@@ -288,6 +289,11 @@ so the install script's package step and the AUR don't work there; use
 3. To play in Gaming Mode, add RecompLauncher to Steam as a non-Steam game
    and start RE-Amped2 from its Big Picture mode. The Deck's controls reach
    the game as an Xbox-style pad.
+
+The install script works too, in Desktop Mode's terminal: it sees that the
+system is read-only and offers to build in a Distrobox container (recent
+SteamOS versions include Distrobox; about 1 GB download), and the game then
+starts through that container.
 
 The Deck's screen is 16:10, so the default 16:9 picture has thin bars at
 the top and bottom; keep `AspectRatio` at `16:9` (the screen shapes are
