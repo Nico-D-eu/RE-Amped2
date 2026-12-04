@@ -151,6 +151,25 @@ namespace Amped2Installer
             }
         }
 
+        /// <summary>
+        /// The movies in game\Movies that have no finished HD copy in
+        /// mods\movie_pack yet, by movie_pack.py's own rule: &lt;Name&gt;.xmv is
+        /// done once &lt;Name&gt;.mp4 is there (written as .part, renamed when
+        /// complete). <paramref name="total"/> is how many movies the game has.
+        /// </summary>
+        public static List<string> Pending(string installDir, out int total)
+        {
+            var movies = Path.Combine(installDir, @"game\Movies");
+            var copies = Path.Combine(installDir, @"mods\movie_pack");
+            var names = Directory.Exists(movies)
+                ? Directory.GetFiles(movies, "*.xmv")
+                           .Where(f => f.EndsWith(".xmv", StringComparison.OrdinalIgnoreCase))   // not .xmvbak
+                           .Select(Path.GetFileNameWithoutExtension).ToList()
+                : new List<string>();
+            total = names.Count;
+            return names.Where(n => !File.Exists(Path.Combine(copies, n + ".mp4"))).ToList();
+        }
+
         public static string Script(string installDir) => Path.Combine(installDir, @"tools\mods\movie_pack.py");
         public static string Launcher(string installDir) => Path.Combine(installDir, "Convert HD movies.cmd");
 
