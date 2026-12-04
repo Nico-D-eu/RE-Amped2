@@ -62,8 +62,9 @@ New versions
   https://github.com/Nico-D-eu/RE-Amped2/releases
   Unpack the new version and run ./install.sh --rebuild in it (with this
   folder after it if it isn't ~/Games/RE-Amped2): it builds the new
-  version from the game files here, without the disc image. From the AUR
-  (package re-amped2): re-amped2-install --rebuild after an upgrade.
+  version from the game files here, without the disc image. From the
+  community AUR package re-amped2: re-amped2-setup --rebuild after an
+  upgrade.
 
 About
   RE-Amped2 is an unofficial, free fan project. It is not affiliated with or
