@@ -622,13 +622,68 @@ static void stall_unwind_frames(CONTEXT *c, DWORD64 *pcs, int *n)
     }
 }
 
+/* The names are looked up on a thread of their own, after every thread is
+ * resumed (2026-12-05). The caller is the thread that gave up waiting for the
+ * dispatch lock, often the game's own, and the first SymFromAddr of a run
+ * loads the 27 MB PDB: with RE-Amped2.pdb beside the exe, as installs have
+ * it, a stall grew by hundreds of ms and 24 MB, and the quick suite's ML1
+ * failed pacing six runs in a row (2026-12-03). Without the PDB it passed. */
+#define STALL_THREADS 128
+
+typedef struct {
+    char why[160];
+    int count;
+    struct {
+        DWORD tid;
+        const char *mark;
+        int n;
+        DWORD64 pcs[STALL_FRAMES];
+    } t[STALL_THREADS];
+} stall_report;
+
+static void stall_print(stall_report *r, int names)
+{
+    static SRWLOCK lock = SRWLOCK_INIT;     /* dbghelp is single-threaded */
+    int k, i;
+
+    AcquireSRWLockExclusive(&lock);
+    fprintf(stderr, "  [STALL] %s. Every thread, innermost first:\n", r->why);
+    for (k = 0; k < r->count; k++) {
+        fprintf(stderr, "    tid %lu%s:", (unsigned long)r->t[k].tid, r->t[k].mark);
+        for (i = 0; i < r->t[k].n; i++) {
+            char buf[sizeof(SYMBOL_INFO) + 128];
+            SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
+            DWORD64 disp = 0;
+            memset(buf, 0, sizeof buf);
+            sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+            sym->MaxNameLen = 127;
+            if (names && SymFromAddr(GetCurrentProcess(), r->t[k].pcs[i], &disp, sym))
+                fprintf(stderr, " %s+0x%llX", sym->Name, (unsigned long long)disp);
+            else
+                fprintf(stderr, " 0x%llX", (unsigned long long)r->t[k].pcs[i]);
+        }
+        fprintf(stderr, "\n");
+    }
+    fflush(stderr);
+    ReleaseSRWLockExclusive(&lock);
+}
+
+static DWORD WINAPI stall_name_thread(LPVOID p)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    stall_print((stall_report *)p, 1);
+    free(p);
+    return 0;
+}
+
 /* `why` heads the list; `owner` (0: none) is marked as the holder. */
 static void thread_snapshot(const char *why, unsigned long owner)
 {
     static int off = -1;
     DWORD me = GetCurrentThreadId(), pid = GetCurrentProcessId();
-    HANDLE snap;
+    HANDLE snap, th;
     THREADENTRY32 te;
+    stall_report *r;
 
     if (off < 0) {
         const char *e = getenv("AMPED2_STALL_SNAPSHOT");
@@ -636,16 +691,21 @@ static void thread_snapshot(const char *why, unsigned long owner)
     }
     if (off)
         return;
-    snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snap == INVALID_HANDLE_VALUE)
+    r = (stall_report *)calloc(1, sizeof *r);
+    if (!r)
         return;
-    fprintf(stderr, "  [STALL] %s. Every thread, innermost first:\n", why);
+    snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) {
+        free(r);
+        return;
+    }
+    snprintf(r->why, sizeof r->why, "%s", why);
     te.dwSize = sizeof te;
-    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
-        DWORD64 pcs[STALL_FRAMES];
+    for (BOOL ok = Thread32First(snap, &te); ok && r->count < STALL_THREADS;
+         ok = Thread32Next(snap, &te)) {
         CONTEXT c;
         HANDLE h;
-        int n = 0, i;
+        int n = 0;
 
         if (te.th32OwnerProcessID != pid)
             continue;
@@ -653,7 +713,7 @@ static void thread_snapshot(const char *why, unsigned long owner)
         c.ContextFlags = CONTEXT_FULL;
         if (te.th32ThreadID == me) {
             RtlCaptureContext(&c);
-            stall_unwind(&c, pcs, &n);
+            stall_unwind(&c, r->t[r->count].pcs, &n);
         } else {
             h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT
                            | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
@@ -661,30 +721,25 @@ static void thread_snapshot(const char *why, unsigned long owner)
                 continue;
             if (SuspendThread(h) != (DWORD)-1) {
                 if (GetThreadContext(h, &c))
-                    stall_unwind(&c, pcs, &n);
+                    stall_unwind(&c, r->t[r->count].pcs, &n);
                 ResumeThread(h);
             }
             CloseHandle(h);
         }
-        fprintf(stderr, "    tid %lu%s:", (unsigned long)te.th32ThreadID,
-                owner && te.th32ThreadID == owner ? " (holder)"
-                : te.th32ThreadID == me ? " (gave up)" : "");
-        for (i = 0; i < n; i++) {
-            char buf[sizeof(SYMBOL_INFO) + 128];
-            SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
-            DWORD64 disp = 0;
-            memset(buf, 0, sizeof buf);
-            sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-            sym->MaxNameLen = 127;
-            if (SymFromAddr(GetCurrentProcess(), pcs[i], &disp, sym))
-                fprintf(stderr, " %s+0x%llX", sym->Name, (unsigned long long)disp);
-            else
-                fprintf(stderr, " 0x%llX", (unsigned long long)pcs[i]);
-        }
-        fprintf(stderr, "\n");
+        r->t[r->count].tid = te.th32ThreadID;
+        r->t[r->count].mark = owner && te.th32ThreadID == owner ? " (holder)"
+                              : te.th32ThreadID == me ? " (gave up)" : "";
+        r->t[r->count].n = n;
+        r->count++;
     }
-    fflush(stderr);
     CloseHandle(snap);
+    th = CreateThread(NULL, 0, stall_name_thread, r, 0, NULL);
+    if (th) {
+        CloseHandle(th);
+    } else {
+        stall_print(r, 0);                  /* addresses only, no PDB load */
+        free(r);
+    }
 }
 
 static void stall_snapshot(unsigned long owner, unsigned long waiter,

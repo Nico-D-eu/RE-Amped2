@@ -2363,7 +2363,7 @@ today), and a suite case that plays ML1 the way a player does. Planned
   (snowman crush, effects, sounds); if it doesn't, input recording keyed
   to the game's frames is the fallback, accepting some drift. Keep the
   current jump-and-spin `ml1` case for quick checks.
-- [ ] **The PDB beside the exe costs frame pacing.** Quick suite 2026-12-03,
+- [x] **The PDB beside the exe costs frame pacing.** Quick suite 2026-12-03,
   the same build (code identical to 0.6.2): with `RE-Amped2.pdb` beside
   `RE-Amped2.exe`, ML1 failed six runs in a row (7-41 resyncs, once a 495 ms
   dispatch-lock hold and +24 MB, which looks like dbghelp loading the PDB
@@ -2373,6 +2373,16 @@ today), and a suite case that plays ML1 the way a player does. Planned
   symbols during play (SymInitialize invades the process at start; stall
   snapshots call SymFromAddr) and load them only for a crash report, or
   stop installing the PDB.
+  **Done 2026-12-05, partly a false lead.** The only symbol lookup during
+  play is the stall snapshot (`thread_snapshot`), which ran SymFromAddr on
+  the thread that gave up waiting for the dispatch lock: its first call loads
+  the PDB (+20 MB, measured). The names are now looked up on a low-priority
+  thread after every thread is resumed. A fresh A/B of the same build (3 ML1
+  runs each) did not reproduce a steady PDB cost: with it 1 of 3 passed
+  (42 and 10 resyncs), without it 2 of 3 (9), memory the same, so the PDB
+  was never loaded and no snapshot fired. The resync clusters (frames
+  35-50 ms late with the render thread idle, at varying times) are a
+  separate, noisy suite issue.
 - [x] **The hitch when a snowman is crushed** (seen by the maintainer): found
   with an isolated playtest (2026-12-05) rather than a recorded run. Two
   causes, neither a save: DirectSound's 500 ms voice stop wait running inside
