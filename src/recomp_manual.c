@@ -642,6 +642,62 @@ void sub_00295E64(void)
     sub_00295E64_gen();
 }
 
+/*
+ * 0x00295E10: one pass of DirectSound's wait for a voice to finish stopping,
+ * thiscall (ecx = voice client), plain ret. sub_00296A78 spins on it while
+ * bit 0x8000 of the flags at +0x12 is set. With bits 0x8001 both set, a pass
+ * reads KeQuerySystemTime and, once 500 ms (0x4C4B40 in 100 ns units) have
+ * passed since the stamp at +0x78/+0x7C, forces the stop through
+ * (sub_00295D27, which clears the bit). Otherwise the bit is cleared when the
+ * APU's interrupt is serviced.
+ *
+ * Here the APU's ISR and the DPCs both run on the toolkit's timer thread. So
+ * when the wait itself runs inside a DPC (XACT's, 0x00318663), the interrupt
+ * that would end it cannot come until the DPC returns, and every such wait
+ * runs out the full 500 ms, holding the dispatch lock: the "XACT DPC hitch"
+ * (406-500 ms, about 1000 Mcycles, roughly 1 ML1 run in 20, and the spike the
+ * playtest of 2026-12-05 saw mid-run). Inside a DPC this takes the timeout's
+ * path at once, which is where the wait ended anyway. Outside a DPC the
+ * interrupt can come, so the wait runs as written.
+ * AMPED2_DSOUND_DPC_WAIT=1 keeps the 500 ms wait in DPCs too.
+ */
+#ifndef XBOX_THREAD_LOCAL
+#ifdef _MSC_VER
+#define XBOX_THREAD_LOCAL __declspec(thread)
+#else
+#define XBOX_THREAD_LOCAL __thread
+#endif
+#endif
+extern void sub_00295E10_gen(void);
+extern void sub_00295D27(void);
+
+void sub_00295E10(void)
+{
+    extern XBOX_THREAD_LOCAL uint32_t g_xbox_current_dpc;
+    static int keep_wait = -1;
+    static volatile long told;
+    uint32_t voice = g_ecx;
+
+    if (keep_wait < 0)
+        keep_wait = getenv("AMPED2_DSOUND_DPC_WAIT") != NULL;
+    if (keep_wait || !g_xbox_current_dpc || !voice
+            || (MEM16(voice + 0x12) & 0x8001u) != 0x8001u) {
+        sub_00295E10_gen();
+        return;
+    }
+    if (told < 8) {
+        told++;
+        fprintf(stderr, "  [DSOUND] voice %08X stop wait inside DPC 0x%08X:"
+                " completing it now instead of after 500 ms\n",
+                voice, g_xbox_current_dpc);
+        fflush(stderr);
+    }
+    g_esp -= 4; MEM32(g_esp) = 0;       /* sub_00295D27's return address */
+    g_ecx = voice;
+    sub_00295D27();
+    g_esp += 4;                         /* our own ret */
+}
+
 extern void sub_0032F339_gen(void);
 
 /* An XInput handle whose device pointer (handle + 0xA3) is an address. */

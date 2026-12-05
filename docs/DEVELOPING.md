@@ -902,6 +902,22 @@ Two intermittent audio faults, both older than the v0.16 toolkit sync:
   and then (157–719 ms on 2026-10-02 already), holding the dispatch lock,
   so raises time out.
 
+**Cause of the DPC hitch (2026-12-05).** Inside XACT's DPC, DirectSound
+waits for a voice to finish stopping: `sub_00296A78` spins on
+`sub_00295E10` while bit 0x8000 of the voice's flags (`+0x12`) is set. The
+bit is cleared when the APU interrupt is serviced, or, with bits 0x8001 both
+set, by `sub_00295D27` once 500 ms (`0x4C4B40` in 100 ns units) have passed
+since the stamp at `+0x78`. The toolkit runs the APU ISR and the DPCs on the
+same timer thread, so inside a DPC the interrupt cannot come and every such
+wait ran out the full 500 ms. That is why the holds cluster at 406-500 ms,
+about 1000 Mcycles, busy rather than blocked. A symbolized stack (dr/lp runs)
+had the holder in `sub_00295E10` ← `sub_00296A78` ← `sub_00296F6D` ←
+`sub_0029799D` ← … ← `sub_00294954`. `recomp_manual.c` now wraps
+`sub_00295E10`: inside a DPC (`g_xbox_current_dpc` set) it takes the timeout's
+path at once and logs `[DSOUND] voice … stop wait inside DPC`.
+`AMPED2_DSOUND_DPC_WAIT=1` restores the wait. Rate before: about 1 ML1 walk
+in 20.
+
 What is known so far:
 
 - `0x00318663` is a thunk: DeferredContext → `[obj]` → vtable `+4`.
