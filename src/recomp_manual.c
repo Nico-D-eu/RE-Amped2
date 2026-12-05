@@ -2385,13 +2385,36 @@ void sub_001EE7E0(void)
  *   4  SNOWMEN AND GAPS  NORMAL / FAR / VERY FAR  [Game] MarkerDistance 1 / 2 / 4
  * How far away snowmen and gap sparkles are drawn (see "Marker distance"
  * below); applies at once and is saved.
+ *
+ * Row 5 (item slot 6, the last on screen):
+ *   5  FRAME RATE  60 / DISPLAY / 120 / 144 / UNLIMITED
+ *                  [Display] FrameRate  60 / display / 120 / 144 / unlimited
+ * The toolkit reads RECOMP_FRAME_RATE once (xbox_FrameRateHz) and each
+ * pacer keeps its own copy, so it applies after a restart. Another value
+ * from amped2.ini (FrameRate=90) shows as the nearest of the five.
  */
 #define AMPED2_MODS_ROWS    2
 #define AMPED2_OPT_UPSCALE  2
 #define AMPED2_OPT_SHARPEN  3
 #define AMPED2_OPT_MARKERS  4
+#define AMPED2_OPT_FPS      5
 
 static const char *const k_marker_names[4] = { "1", "2", "4", "always" };
+static const char *const k_fps_names[5] = { "60", "display", "120", "144", "unlimited" };
+
+static uint32_t amped2_fps_index(void)
+{
+    const char *e = getenv("RECOMP_FRAME_RATE");
+    int hz;
+    if (!e || !*e)
+        return 0;
+    if (!strcmp(e, "display"))
+        return 1;
+    if (!strcmp(e, "unlimited") || !strcmp(e, "off") || !strcmp(e, "0"))
+        return 4;
+    hz = atoi(e);
+    return hz >= 132 ? 3 : hz >= 90 ? 2 : 0;
+}
 
 static uint32_t amped2_marker_index(void);   /* below, with the markers */
 
@@ -2457,11 +2480,13 @@ void sub_001ED950(void)
     int row;
 
     sub_001ED950_gen();                     /* the Live rows; pops our return */
-    for (row = 0; row <= AMPED2_OPT_MARKERS; row++) {
+    for (row = 0; row <= AMPED2_OPT_FPS; row++) {
         g_esp -= 4; MEM32(g_esp) = MEM32(menu + 0x3C);
         g_esp -= 4; MEM32(g_esp) = 0;       /* return address */
         g_ecx = (uint32_t)row;
-        if (row == AMPED2_OPT_UPSCALE) {
+        if (row == AMPED2_OPT_FPS) {
+            g_eax = amped2_fps_index();
+        } else if (row == AMPED2_OPT_UPSCALE) {
             g_eax = (uint32_t)amped2_upscale_on();
         } else if (row == AMPED2_OPT_SHARPEN) {
             g_eax = amped2_sharpen_level();
@@ -2496,6 +2521,11 @@ void sub_001EDF30(void)
         } else if (row == AMPED2_OPT_MARKERS && combo < 4) {
             amped2_setenv("AMPED2_MARKER_DISTANCE", k_marker_names[combo]);
             amped2_ini_set("Game", "MarkerDistance", k_marker_names[combo]);
+        } else if (row == AMPED2_OPT_FPS && combo < 5) {
+            /* The environment too, so the screen shows it when opened again;
+             * the pacers have already read theirs. */
+            amped2_setenv("RECOMP_FRAME_RATE", k_fps_names[combo]);
+            amped2_ini_set("Display", "FrameRate", k_fps_names[combo]);
         }
     }
     SET_LO8(g_eax, 0);

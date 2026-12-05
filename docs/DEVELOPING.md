@@ -368,16 +368,21 @@ They are built from your own data by recipe scripts in `tools/mods/`, since
 no game data is committed. The menu mod (`python tools/mods/menus.py`)
 removes "Multiplayer" from the main menu, adds QUIT GAME at the end, and
 puts WINDOW and RESOLUTION into Options -> Game Options (they read and
-write `amped2.ini`; Window applies at once, Resolution after a restart).
-OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX LIVE OPTIONS and
-CREDITS and gains MODS AND GRAPHICS, the Xbox Live options screen
-rewritten with four rows: MOD PACKS and TEXTURE PACK (OFF / ON, written to
-`[Game] ModPacks` and `TexturePack`, used from the next start), UPSCALING
-(STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM / HIGH = 0 / 0.4 / 0.8 /
-1), written to `[Display] Upscale` and `Sharpen` and applied at once
-through the toolkit's `xbox_GpuSetPost` (wrappers of `0x001ED950` and
-`0x001EDF30`). The last two rows' value lists are new controls 4 and 5,
-bound in `.sceneData` to the free item slots 3 and 4. It also blanks the level loading screen's controller labels,
+write `amped2.ini`; Window applies at once, Resolution after a restart;
+Resolution shows 720p / 1440p / 4K / 5K, RenderScale 1-4 over the game's
+1280x720 mode). OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX
+LIVE OPTIONS and CREDITS and gains MODS AND GRAPHICS, the Xbox Live
+options screen rewritten with six rows: MOD PACKS and TEXTURE PACK (OFF /
+ON, written to `[Game] ModPacks` and `TexturePack`, used from the next
+start), UPSCALING (STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM /
+HIGH = 0 / 0.4 / 0.8 / 1), written to `[Display] Upscale` and `Sharpen` and
+applied at once through the toolkit's `xbox_GpuSetPost`, SNOWMEN AND GAPS
+(`[Game] MarkerDistance`, at once) and FRAME RATE (60 / DISPLAY / 120 / 144
+/ UNLIMITED, `[Display] FrameRate`, after a restart: the toolkit's pacers
+read it once). Wrappers of `0x001ED950` and `0x001EDF30`. Rows 2-5's value
+lists are new controls 4 to 7, bound in `.sceneData` to the free item slots
+3 to 6. Both screens now fill their six rows on screen; a seventh would
+scroll, and the value boxes stay with their slots. It also blanks the level loading screen's controller labels,
 whose pictures the texture pack replaces with the RE-Amped2 art. The pause
 menu's Options loses XBOX LIVE OPTIONS, and the button legends ("A=Select
 B=Back", "X=Xbox Live"; the button icons are glyphs in those strings) lose

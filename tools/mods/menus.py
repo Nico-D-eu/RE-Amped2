@@ -24,7 +24,7 @@ Edits:
      languages (tools/assets/string_table.py), in the fonts of the
      "Choose Boarder" item above it.
   4. Options -> Game Options gains WINDOW (windowed / full screen) and
-     RESOLUTION (1x-4x) rows, read from and written to amped2.ini by
+     RESOLUTION (720p / 1440p / 4K / 5K, RenderScale 1-4) rows, read from and written to amped2.ini by
      src/recomp_manual.c (wrappers of 0x001EE6A0, which shows the values,
      and 0x001EE7E0, GameOptions_ComboChanged). Base.rui
      Scenes/Options_Game.scene gets the rows and their value lists, and
@@ -37,13 +37,14 @@ Edits:
      (Base.rui Scenes/Options_Online.scene, which already has Game
      Options' combo-row layout): rows MOD PACKS and TEXTURE PACK, each
      OFF / ON, then UPSCALING (STANDARD / FSR), SHARPENING (OFF to
-     HIGH) and SNOWMEN AND GAPS (NORMAL / FAR / VERY FAR, their draw
-     distance), whose value lists are new controls bound to the free item
-     slots 3 to 5 in .sceneData. The item keeps the old action,
+     HIGH), SNOWMEN AND GAPS (NORMAL / FAR / VERY FAR, their draw
+     distance) and FRAME RATE (60 / DISPLAY / 120 / 144 / UNLIMITED, after
+     a restart), whose value lists are new controls bound to the free item
+     slots 3 to 6 in .sceneData. The item keeps the old action,
      $Options_Online, so Options.actions stays as it is.
      src/recomp_manual.c shows and saves the values ([Game] ModPacks,
-     TexturePack and MarkerDistance, [Display] Upscale and Sharpen in
-     amped2.ini; wrappers of 0x001ED950 and 0x001EDF30).
+     TexturePack and MarkerDistance, [Display] Upscale, Sharpen and
+     FrameRate in amped2.ini; wrappers of 0x001ED950 and 0x001EDF30).
   7. The loading screen before a level shows the RE-Amped2 splash art from
      the texture pack, so its controller labels (the Loading_Controller_*,
      LoadingMenu_* and Loading_Control*_TextNormal strings) are blanked.
@@ -135,8 +136,12 @@ STRINGS = {
         "eng": "Higher is sharper. Takes effect after a restart.",
         "fre": "Plus haut, plus net. Effectif au prochain lancement.",
         "ger": "Höher ist schärfer. Wirkt nach einem Neustart."}),
+    # By the height the picture is drawn at: RenderScale 1-4 times the game's
+    # 1280x720 mode (the default VideoModes; with VideoModes=none the game is
+    # 640x480 and these read high).
     **{f"GameOptions_Resolution_{n}x": ("GameOptions_Vibration_On", {
-        "eng": f"{n}x", "fre": f"{n}x", "ger": f"{n}x"}) for n in (1, 2, 3, 4)},
+        "eng": name, "fre": name, "ger": name})
+       for n, name in ((1, "720p"), (2, "1440p"), (3, "4K"), (4, "5K"))},
     # Options and Mods (edits 5 and 6).
     "MainMenu_Options": ("MainMenu_Options", {
         "eng": "OPTIONS AND MODS", "fre": "OPTIONS ET MODS",
@@ -191,6 +196,22 @@ STRINGS = {
         "eng": "Very far", "fre": "Très loin", "ger": "Sehr weit"}),
     "ModsOptions_Markers_Always": ("LiveOptions_LiveVoice_None", {
         "eng": "Always", "fre": "Toujours", "ger": "Immer"}),
+    "ModsOptions_FrameRate": ("LiveOptions_LiveVoice", {
+        "eng": "FRAME RATE", "fre": "IMAGES/SECONDE", "ger": "BILDRATE"}),
+    "ModsOptions_FrameRate_Help": ("LiveOptions_LiveVoice_Help", {
+        "eng": "Frames per second. Takes effect after a restart.",
+        "fre": "Images par seconde. Effectif au prochain lancement.",
+        "ger": "Bilder pro Sekunde. Wirkt nach einem Neustart."}),
+    "ModsOptions_FrameRate_60": ("LiveOptions_LiveVoice_None", {
+        "eng": "60", "fre": "60", "ger": "60"}),
+    "ModsOptions_FrameRate_Display": ("LiveOptions_LiveVoice_None", {
+        "eng": "Display", "fre": "Écran", "ger": "Bildschirm"}),
+    "ModsOptions_FrameRate_120": ("LiveOptions_LiveVoice_None", {
+        "eng": "120", "fre": "120", "ger": "120"}),
+    "ModsOptions_FrameRate_144": ("LiveOptions_LiveVoice_None", {
+        "eng": "144", "fre": "144", "ger": "144"}),
+    "ModsOptions_FrameRate_Unlimited": ("LiveOptions_LiveVoice_None", {
+        "eng": "Unlimited", "fre": "Illimitée", "ger": "Unbegrenzt"}),
     "ModsOptions_Packs": ("LiveOptions_LiveVoice", {
         "eng": "MOD PACKS", "fre": "PACKS DE MODS", "ger": "MOD-PAKETE"}),
     "ModsOptions_Packs_Help": ("LiveOptions_LiveVoice_Help", {
@@ -253,16 +274,20 @@ OPTIONS_ADD = {
 MODS_SCENE = "GuiPackages/Base.rui/Scenes/Options_Online.scene"
 OFF_ON = ["GameOptions_Vibration_Off", "GameOptions_Vibration_On"]
 MODS_ROWS = [("ModsOptions_Packs", OFF_ON), ("ModsOptions_Textures", OFF_ON)]
-# Rows 2 to 4 of the Mods and Graphics screen: new value lists (controls 4
-# to 6, after the list box, control 3) bound to the free item slots 3 to 5.
+# Rows 2 to 5 of the Mods and Graphics screen: new value lists (controls 4
+# to 7, after the list box, control 3) bound to the free item slots 3 to 6.
+# That fills the six rows on screen (a seventh would scroll, see below).
 MODS_ROWS_ADDED = [
     ("ModsOptions_Upscale", ["ModsOptions_Upscale_Standard", "ModsOptions_Upscale_FSR"]),
     ("ModsOptions_Sharpen", ["ModsOptions_Sharpen_Off", "ModsOptions_Sharpen_Low",
                              "ModsOptions_Sharpen_Medium", "ModsOptions_Sharpen_High"]),
     ("ModsOptions_Markers", ["ModsOptions_Markers_Normal", "ModsOptions_Markers_Far",
                              "ModsOptions_Markers_VeryFar", "ModsOptions_Markers_Always"]),
+    ("ModsOptions_FrameRate", ["ModsOptions_FrameRate_60", "ModsOptions_FrameRate_Display",
+                               "ModsOptions_FrameRate_120", "ModsOptions_FrameRate_144",
+                               "ModsOptions_FrameRate_Unlimited"]),
 ]
-MODS_SLOTS = ["Item3", "Item4", "Item5"]
+MODS_SLOTS = ["Item3", "Item4", "Item5", "Item6"]
 
 # The rows added to Game Options, in order (rows 4 and 5 -- recomp_manual.c
 # handles them), each with its value list. They take the two free item slots
@@ -458,10 +483,10 @@ def game_options_scene_data():
 
 def mods_scene_data():
     """Options_Online.sceneData: Item1 and Item2 show controls 1 and 2, the
-    old Live rows; Item3-6 none. Bind Item3 to Item5 to the added rows'
-    value lists, controls 4 to 6."""
+    old Live rows; Item3-6 none. Bind Item3 to Item6 to the added rows'
+    value lists, controls 4 to 7."""
     bind_slots(MODS_SCENE + "Data", MODS_SLOTS, 4,
-               "Mods and Graphics: item slots 3 to 5 bound to the new rows")
+               "Mods and Graphics: item slots 3 to 6 bound to the new rows")
 
 
 def bind_slots(entry, slots, first_control, what):

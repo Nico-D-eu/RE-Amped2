@@ -2351,8 +2351,17 @@ today), and a suite case that plays ML1 the way a player does. Planned
   MODS AND GRAPHICS (five rows now), a new screen, or a row that holds
   both. Decide what applies at once (frame rate, through the pacers) and
   what after a restart (screen shape).
-- [ ] **RESOLUTION** by name (720p / 1080p / 1440p / 4K, `RenderScale`
-  2/3/3/5) instead of 1x-4x, in all three languages.
+  **FRAME RATE done 2026-12-05:** row 5 of MODS AND GRAPHICS (item slot 6,
+  60 / DISPLAY / 120 / 144 / UNLIMITED, `[Display] FrameRate`), applied
+  after a restart because the toolkit's three pacers each read the rate
+  once; checked in an isolated run (row shown, ini written, 120 Hz after
+  the restart). Both screens now fill their six rows, so **SCREEN SHAPE
+  is still open**: it needs a new screen, a merged row (MOD PACKS and
+  TEXTURE PACK as one), or the toolkit list to scroll value boxes.
+- [x] **RESOLUTION** by name instead of 1x-4x, done 2026-12-05: 720p /
+  1440p / 4K / 5K, the heights RenderScale 1-4 gives over the game's
+  1280x720 mode (whole multiples only, so no 1080p step). The labels are
+  the same in all three languages.
 - [ ] **A recorded ML1 run as a suite case**, from the maintainer: beat the
   high score and photo score objectives, crush a snowman, complete a gap,
   land a trick from the challenge list. Record it with the game's own Save
