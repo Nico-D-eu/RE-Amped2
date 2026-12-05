@@ -234,6 +234,8 @@ def main():
     ap.add_argument("--wait", type=float, default=15.0, help="seconds before sampling")
     ap.add_argument("--samples", type=int, default=40)
     ap.add_argument("--interval", type=float, default=0.05)
+    ap.add_argument("--top", type=int, default=4,
+                    help="functions listed per thread; above 4, counted per function rather than per source line")
     ap.add_argument("--log", default=os.path.join(ROOT, "diag", "sample_threads.txt"),
                     help="stderr of a started exe goes here")
     ap.add_argument("--stacks", action="store_true",
@@ -297,10 +299,20 @@ def main():
         detail = {}
         for rip, n in ctr.items():
             name, where, label = symbolize(hproc, rip)
-            key = (name.split("+")[0], label, where)
+            key = (name.split("+")[0], "" if args.top > 4 else label,
+                   where.split(":")[0] if args.top > 4 else where)
             byfunc[key] += n
-        top = byfunc.most_common(4)
+        top = byfunc.most_common(args.top)
         print("\nthread %d  (%d samples)" % (tid, total))
+        # Where the thread was, by kind of code: the recompiled game
+        # (recomp/gen), the toolkit and the port (other source lines), or
+        # Windows and the drivers (no source line). Waits count as Windows.
+        kinds = collections.Counter()
+        for (fn, label, where), n in byfunc.items():
+            kinds["game" if where.startswith("recomp_") else
+                  "runtime" if where else "system"] += n
+        print("  split: " + ", ".join("%s %d%%" % (k, 100 * kinds[k] // total)
+                                      for k in ("game", "runtime", "system")))
         for (fn, label, where), n in top:
             print("  %3d%%  %-32s guest %-11s %s" % (100 * n // total, fn, label or "-", where))
 
