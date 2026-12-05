@@ -1859,6 +1859,36 @@ uint32_t amped2_devchal_key(uint32_t key, uint32_t sp)
  * Available, on complete Improve). After the load, a Locked developer
  * challenge of the run gets those defaults in memory; the career's file is
  * not touched. */
+/* The shader wait in gameplay (2026-12-05). A program not in the disk
+ * shader cache compiles on a worker, and a draw that needs it waits for it up
+ * to RECOMP_GPU_SHADER_WAIT_MS a frame (default 250) before it is skipped. In
+ * the menus that keeps the rider whole on a cold cache. In a run, a new
+ * effect (the first trick, the score popups) then froze the frame for the
+ * compile: 174 ms at the first trick in the playtest of 2026-12-05. So a run
+ * waits AMPED2_SHADER_WAIT_GAME_MS (default 0: the new effect is missing for
+ * the few frames the compile takes, the first time only), and leaving the
+ * mountain puts the menu's wait back. */
+extern void nv2a_d3d11_set_shader_wait_ms(int ms);
+static void amped2_shader_wait(int in_run)
+{
+    static int game_ms = -1, menu_ms = -1, told;
+    if (game_ms < 0) {
+        const char *g = getenv("AMPED2_SHADER_WAIT_GAME_MS");
+        const char *m = getenv("RECOMP_GPU_SHADER_WAIT_MS");
+        game_ms = g && *g ? atoi(g) : 0;
+        menu_ms = m && *m ? atoi(m) : 250;
+        if (game_ms < 0) game_ms = 0;
+        if (menu_ms < 0) menu_ms = 0;
+    }
+    nv2a_d3d11_set_shader_wait_ms(in_run ? game_ms : menu_ms);
+    if (told < 4) {
+        told++;
+        fprintf(stderr, "  [SHADER] wait for new shaders: %d ms a frame (%s)\n",
+                in_run ? game_ms : menu_ms, in_run ? "run" : "menus");
+        fflush(stderr);
+    }
+}
+
 extern void sub_0004A700(void);
 static void amped2_challenges_load(void)
 {
@@ -1869,6 +1899,7 @@ static void amped2_challenges_load(void)
     if (g_devchal_playing[0])
         g_devchal_runs++;           /* the next banter line */
     sub_0004A700();
+    amped2_shader_wait(1);
     g_devchal_loading = 0;
     g_progress_ud = 0;
     if (g_devchal_playing[0]) {
@@ -1987,6 +2018,7 @@ static void amped2_droppoint_push(void)
                 g_devchal_playing);
         fflush(stderr);
         g_devchal_return = 1;
+        amped2_shader_wait(0);
         g_esp -= 4; MEM32(g_esp) = 0;
         AMPED2_GCALL(sub_00102360);         /* LaunchShellToCareerLevelSelect() */
     }
@@ -2001,6 +2033,7 @@ static void amped2_droppoint_push(void)
  * then turns into the DEVELOPER CHALLENGES list. */
 static void amped2_devchal_leave(void (*orig)(void))
 {
+    amped2_shader_wait(0);
     if (g_devchal_playing[0]) {
         amped2_devchal_poll();
         fprintf(stderr, "  [DEVCHAL] leaving %s: back to the list\n", g_devchal_playing);
