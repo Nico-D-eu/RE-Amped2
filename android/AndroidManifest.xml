@@ -5,8 +5,8 @@
      platforms, and copies game/ into the app's files folder. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.reamped2.app"
-    android:versionCode="5"
-    android:versionName="0.6.3">
+    android:versionCode="6"
+    android:versionName="0.6.4">
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />

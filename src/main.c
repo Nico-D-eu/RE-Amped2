@@ -622,13 +622,68 @@ static void stall_unwind_frames(CONTEXT *c, DWORD64 *pcs, int *n)
     }
 }
 
+/* The names are looked up on a thread of their own, after every thread is
+ * resumed (2026-12-05). The caller is the thread that gave up waiting for the
+ * dispatch lock, often the game's own, and the first SymFromAddr of a run
+ * loads the 27 MB PDB: with RE-Amped2.pdb beside the exe, as installs have
+ * it, a stall grew by hundreds of ms and 24 MB, and the quick suite's ML1
+ * failed pacing six runs in a row (2026-12-03). Without the PDB it passed. */
+#define STALL_THREADS 128
+
+typedef struct {
+    char why[160];
+    int count;
+    struct {
+        DWORD tid;
+        const char *mark;
+        int n;
+        DWORD64 pcs[STALL_FRAMES];
+    } t[STALL_THREADS];
+} stall_report;
+
+static void stall_print(stall_report *r, int names)
+{
+    static SRWLOCK lock = SRWLOCK_INIT;     /* dbghelp is single-threaded */
+    int k, i;
+
+    AcquireSRWLockExclusive(&lock);
+    fprintf(stderr, "  [STALL] %s. Every thread, innermost first:\n", r->why);
+    for (k = 0; k < r->count; k++) {
+        fprintf(stderr, "    tid %lu%s:", (unsigned long)r->t[k].tid, r->t[k].mark);
+        for (i = 0; i < r->t[k].n; i++) {
+            char buf[sizeof(SYMBOL_INFO) + 128];
+            SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
+            DWORD64 disp = 0;
+            memset(buf, 0, sizeof buf);
+            sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+            sym->MaxNameLen = 127;
+            if (names && SymFromAddr(GetCurrentProcess(), r->t[k].pcs[i], &disp, sym))
+                fprintf(stderr, " %s+0x%llX", sym->Name, (unsigned long long)disp);
+            else
+                fprintf(stderr, " 0x%llX", (unsigned long long)r->t[k].pcs[i]);
+        }
+        fprintf(stderr, "\n");
+    }
+    fflush(stderr);
+    ReleaseSRWLockExclusive(&lock);
+}
+
+static DWORD WINAPI stall_name_thread(LPVOID p)
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    stall_print((stall_report *)p, 1);
+    free(p);
+    return 0;
+}
+
 /* `why` heads the list; `owner` (0: none) is marked as the holder. */
 static void thread_snapshot(const char *why, unsigned long owner)
 {
     static int off = -1;
     DWORD me = GetCurrentThreadId(), pid = GetCurrentProcessId();
-    HANDLE snap;
+    HANDLE snap, th;
     THREADENTRY32 te;
+    stall_report *r;
 
     if (off < 0) {
         const char *e = getenv("AMPED2_STALL_SNAPSHOT");
@@ -636,16 +691,21 @@ static void thread_snapshot(const char *why, unsigned long owner)
     }
     if (off)
         return;
-    snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snap == INVALID_HANDLE_VALUE)
+    r = (stall_report *)calloc(1, sizeof *r);
+    if (!r)
         return;
-    fprintf(stderr, "  [STALL] %s. Every thread, innermost first:\n", why);
+    snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) {
+        free(r);
+        return;
+    }
+    snprintf(r->why, sizeof r->why, "%s", why);
     te.dwSize = sizeof te;
-    for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) {
-        DWORD64 pcs[STALL_FRAMES];
+    for (BOOL ok = Thread32First(snap, &te); ok && r->count < STALL_THREADS;
+         ok = Thread32Next(snap, &te)) {
         CONTEXT c;
         HANDLE h;
-        int n = 0, i;
+        int n = 0;
 
         if (te.th32OwnerProcessID != pid)
             continue;
@@ -653,7 +713,7 @@ static void thread_snapshot(const char *why, unsigned long owner)
         c.ContextFlags = CONTEXT_FULL;
         if (te.th32ThreadID == me) {
             RtlCaptureContext(&c);
-            stall_unwind(&c, pcs, &n);
+            stall_unwind(&c, r->t[r->count].pcs, &n);
         } else {
             h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT
                            | THREAD_QUERY_INFORMATION, FALSE, te.th32ThreadID);
@@ -661,30 +721,25 @@ static void thread_snapshot(const char *why, unsigned long owner)
                 continue;
             if (SuspendThread(h) != (DWORD)-1) {
                 if (GetThreadContext(h, &c))
-                    stall_unwind(&c, pcs, &n);
+                    stall_unwind(&c, r->t[r->count].pcs, &n);
                 ResumeThread(h);
             }
             CloseHandle(h);
         }
-        fprintf(stderr, "    tid %lu%s:", (unsigned long)te.th32ThreadID,
-                owner && te.th32ThreadID == owner ? " (holder)"
-                : te.th32ThreadID == me ? " (gave up)" : "");
-        for (i = 0; i < n; i++) {
-            char buf[sizeof(SYMBOL_INFO) + 128];
-            SYMBOL_INFO *sym = (SYMBOL_INFO *)buf;
-            DWORD64 disp = 0;
-            memset(buf, 0, sizeof buf);
-            sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-            sym->MaxNameLen = 127;
-            if (SymFromAddr(GetCurrentProcess(), pcs[i], &disp, sym))
-                fprintf(stderr, " %s+0x%llX", sym->Name, (unsigned long long)disp);
-            else
-                fprintf(stderr, " 0x%llX", (unsigned long long)pcs[i]);
-        }
-        fprintf(stderr, "\n");
+        r->t[r->count].tid = te.th32ThreadID;
+        r->t[r->count].mark = owner && te.th32ThreadID == owner ? " (holder)"
+                              : te.th32ThreadID == me ? " (gave up)" : "";
+        r->t[r->count].n = n;
+        r->count++;
     }
-    fflush(stderr);
     CloseHandle(snap);
+    th = CreateThread(NULL, 0, stall_name_thread, r, 0, NULL);
+    if (th) {
+        CloseHandle(th);
+    } else {
+        stall_print(r, 0);                  /* addresses only, no PDB load */
+        free(r);
+    }
 }
 
 static void stall_snapshot(unsigned long owner, unsigned long waiter,
@@ -1087,10 +1142,10 @@ static const char k_ini_default[] =
     "; windowed or borderless (fullscreen on the window's monitor).\r\n"
     "; F11 or Alt+Enter switches while playing.\r\n"
     ";WindowMode=windowed\r\n"
-    "; Internal rendering resolution: a multiple of the game's own size (1 to 8;\r\n"
-    "; 1280x720, or 640x480 with VideoModes=none), or a target: 720p, 1080p,\r\n"
-    "; 1440p, 4k (at 1280x720: 1, 2, 2, 3). Higher is sharper; the picture is\r\n"
-    "; scaled to the window.\r\n"
+    "; Internal rendering resolution: a multiple of the game's own size (1 to 8,\r\n"
+    "; fractions such as 1.5 too; 1280x720, or 640x480 with VideoModes=none), or\r\n"
+    "; a target: 720p, 1080p, 1440p, 4k (at 1280x720: 1, 1.5, 2, 3). Higher is\r\n"
+    "; sharper; the picture is scaled to the window.\r\n"
     ";RenderScale=2\r\n"
     "; Video modes the console reports as enabled, as on the Xbox dashboard:\r\n"
     "; a comma list of 480p, 720p, 1080i, widescreen, or none. With 720p (the\r\n"
@@ -1467,15 +1522,18 @@ void amped2_ini_set(const char *section, const char *key, const char *value)
 static char s_render_scale_name[16];
 
 /*
- * RenderScale=720p/1080p/1440p/4k: the smallest whole multiple of the game's
- * own height that covers the target. That height is 720 when the game runs
- * its 1280x720 mode (VideoModes with 720p, the default) and 480 otherwise.
+ * RenderScale=720p/1080p/1440p/4k: the target height over the game's own.
+ * That height is 720 when the game runs its 1280x720 mode (VideoModes with
+ * 720p, the default) and 480 otherwise. The toolkit takes fractional scales
+ * since 2026-12-05, so 1080p is exactly 1.5 at 720 lines, no longer 2 (a
+ * 1440p picture scaled down). Never below 1.
  */
 static void resolve_render_scale(void)
 {
     const char *modes = getenv("RECOMP_VIDEO_MODES");
     unsigned base = modes && strstr(modes, "720p") ? 720u : 480u;
-    unsigned target = 0, scale;
+    unsigned target = 0;
+    double scale;
     char buf[32];
 
     if (!s_render_scale_name[0] || getenv("RECOMP_GPU_SCALE"))
@@ -1490,8 +1548,10 @@ static void resolve_render_scale(void)
                 s_render_scale_name);
         return;
     }
-    scale = (target + base - 1) / base;
-    snprintf(buf, sizeof buf, "RECOMP_GPU_SCALE=%u", scale);
+    scale = (double)target / base;
+    if (scale < 1.0)
+        scale = 1.0;
+    snprintf(buf, sizeof buf, "RECOMP_GPU_SCALE=%g", scale);
     host_putenv(buf);
 }
 
@@ -1579,9 +1639,13 @@ static void load_settings(void)
             if (!_stricmp(section, map[i].section) && !_stricmp(p, map[i].key)) {
                 /* RenderScale by name: resolved after the video modes are
                  * known (resolve_render_scale), since the game's own height
-                 * is 480 or 720 lines depending on them. */
+                 * is 480 or 720 lines depending on them. A name is anything
+                 * but digits and a point: every name starts with a digit
+                 * (720p, 4k), and until 2026-12-05 this tested only the
+                 * first character, so each name went to the toolkit as a
+                 * number (atoi 1080) and drew at the 8x cap. */
                 if (!strcmp(map[i].var, "RECOMP_GPU_SCALE")
-                        && !(*eq >= '0' && *eq <= '9')) {
+                        && eq[strspn(eq, "0123456789.")] != '\0') {
                     snprintf(s_render_scale_name, sizeof s_render_scale_name,
                              "%s", eq);
                     n++;

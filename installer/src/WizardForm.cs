@@ -382,7 +382,7 @@ namespace Amped2Installer
             Add(page, _phoneBox);
             Add(page, _phoneHdBox);
             var androidNote = Para("Runs after the PC install: about an hour more. Downloads Java and Google's Android " +
-                                   "tools (about 3 GB, kept in the install folder's android folder). Needs Android 10 or " +
+                                   "tools (about 3 GB while it builds, removed afterwards). Needs Android 10 or " +
                                    "later with OpenGL ES 3.2 (most phones since 2017).", Muted, _small);
             androidNote.Margin = new Padding(18, 0, 0, 12);
             Add(page, androidNote);

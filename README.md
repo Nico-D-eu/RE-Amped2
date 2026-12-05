@@ -366,7 +366,7 @@ writes it the first time it starts, with each line commented out. Remove the
 |---|---|---|
 | `[Display]` | `WindowSize` | `1280x960`, `1920x1080`, … |
 | | `WindowMode` | `windowed` or `borderless` |
-| | `RenderScale` | `1` to `8`, or `720p`, `1080p`, `1440p`, `4k` |
+| | `RenderScale` | `1` to `8` (fractions such as `1.5` too), or `720p`, `1080p`, `1440p`, `4k` |
 | | `VideoModes` | which of `480p`, `720p`, `1080i`, `widescreen` the game may use, or `none` |
 | | `Anisotropic` | `1` (off) to `16` (default) |
 | | `FXAA` | `1` on, `0` off (default) |
@@ -412,7 +412,7 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.6.3):
+In the current release (0.6.4):
 
 - **Linux is a preview.** It has only been tested under WSL2 (Ubuntu 24.04
   on Windows): install, menus and riding a level. It has not been run on a

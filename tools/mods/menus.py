@@ -24,7 +24,7 @@ Edits:
      languages (tools/assets/string_table.py), in the fonts of the
      "Choose Boarder" item above it.
   4. Options -> Game Options gains WINDOW (windowed / full screen) and
-     RESOLUTION (1x-4x) rows, read from and written to amped2.ini by
+     RESOLUTION (720p / 1080p / 1440p / 4K) rows, read from and written to amped2.ini by
      src/recomp_manual.c (wrappers of 0x001EE6A0, which shows the values,
      and 0x001EE7E0, GameOptions_ComboChanged). Base.rui
      Scenes/Options_Game.scene gets the rows and their value lists, and
@@ -35,15 +35,17 @@ Edits:
      MODS AND GRAPHICS at the end.
   6. MODS AND GRAPHICS opens the Xbox Live options screen, rewritten
      (Base.rui Scenes/Options_Online.scene, which already has Game
-     Options' combo-row layout): rows MOD PACKS and TEXTURE PACK, each
-     OFF / ON, then UPSCALING (STANDARD / FSR), SHARPENING (OFF to
-     HIGH) and SNOWMEN AND GAPS (NORMAL / FAR / VERY FAR, their draw
-     distance), whose value lists are new controls bound to the free item
-     slots 3 to 5 in .sceneData. The item keeps the old action,
+     Options' combo-row layout): rows MODS (OFF / MOD PACKS / HD TEXTURES /
+     ALL) and SCREEN SHAPE (16:9 / 21:9 / 32:9 / WINDOW, after a restart)
+     in its own two rows, then UPSCALING (STANDARD / FSR), SHARPENING (OFF to
+     HIGH), SNOWMEN AND GAPS (NORMAL / FAR / VERY FAR, their draw
+     distance) and FRAME RATE (60 / DISPLAY / 120 / 144 / UNLIMITED, after
+     a restart), whose value lists are new controls bound to the free item
+     slots 3 to 6 in .sceneData. The item keeps the old action,
      $Options_Online, so Options.actions stays as it is.
      src/recomp_manual.c shows and saves the values ([Game] ModPacks,
-     TexturePack and MarkerDistance, [Display] Upscale and Sharpen in
-     amped2.ini; wrappers of 0x001ED950 and 0x001EDF30).
+     TexturePack and MarkerDistance, [Display] AspectRatio, Upscale,
+     Sharpen and FrameRate in amped2.ini; wrappers of 0x001ED950 and 0x001EDF30).
   7. The loading screen before a level shows the RE-Amped2 splash art from
      the texture pack, so its controller labels (the Loading_Controller_*,
      LoadingMenu_* and Loading_Control*_TextNormal strings) are blanked.
@@ -135,8 +137,12 @@ STRINGS = {
         "eng": "Higher is sharper. Takes effect after a restart.",
         "fre": "Plus haut, plus net. Effectif au prochain lancement.",
         "ger": "Höher ist schärfer. Wirkt nach einem Neustart."}),
+    # By the height the picture is drawn at, written as RenderScale=720p /
+    # 1080p / 1440p / 4k (src/recomp_manual.c): 1, 1.5, 2 and 3 times the
+    # game's 1280x720 mode. The keys keep their old 1x-4x names.
     **{f"GameOptions_Resolution_{n}x": ("GameOptions_Vibration_On", {
-        "eng": f"{n}x", "fre": f"{n}x", "ger": f"{n}x"}) for n in (1, 2, 3, 4)},
+        "eng": name, "fre": name, "ger": name})
+       for n, name in ((1, "720p"), (2, "1080p"), (3, "1440p"), (4, "4K"))},
     # Options and Mods (edits 5 and 6).
     "MainMenu_Options": ("MainMenu_Options", {
         "eng": "OPTIONS AND MODS", "fre": "OPTIONS ET MODS",
@@ -191,18 +197,49 @@ STRINGS = {
         "eng": "Very far", "fre": "Très loin", "ger": "Sehr weit"}),
     "ModsOptions_Markers_Always": ("LiveOptions_LiveVoice_None", {
         "eng": "Always", "fre": "Toujours", "ger": "Immer"}),
-    "ModsOptions_Packs": ("LiveOptions_LiveVoice", {
-        "eng": "MOD PACKS", "fre": "PACKS DE MODS", "ger": "MOD-PAKETE"}),
-    "ModsOptions_Packs_Help": ("LiveOptions_LiveVoice_Help", {
-        "eng": "Mod packs and loose files. Takes effect after a restart.",
-        "fre": "Packs et fichiers de mods. Effectif au prochain lancement.",
-        "ger": "Mod-Pakete und lose Dateien. Wirkt nach einem Neustart."}),
-    "ModsOptions_Textures": ("LiveOptions_LiveVoice", {
-        "eng": "TEXTURE PACK", "fre": "TEXTURES HD", "ger": "TEXTURPAKET"}),
-    "ModsOptions_Textures_Help": ("LiveOptions_LiveVoice_Help", {
-        "eng": "The HD texture pack. Takes effect after a restart.",
-        "fre": "Le pack de textures HD. Effectif au prochain lancement.",
-        "ger": "Das HD-Texturpaket. Wirkt nach einem Neustart."}),
+    "ModsOptions_FrameRate": ("LiveOptions_LiveVoice", {
+        "eng": "FRAME RATE", "fre": "IMAGES/SECONDE", "ger": "BILDRATE"}),
+    "ModsOptions_FrameRate_Help": ("LiveOptions_LiveVoice_Help", {
+        "eng": "Frames per second. Takes effect after a restart.",
+        "fre": "Images par seconde. Effectif au prochain lancement.",
+        "ger": "Bilder pro Sekunde. Wirkt nach einem Neustart."}),
+    "ModsOptions_FrameRate_60": ("LiveOptions_LiveVoice_None", {
+        "eng": "60", "fre": "60", "ger": "60"}),
+    "ModsOptions_FrameRate_Display": ("LiveOptions_LiveVoice_None", {
+        "eng": "Display", "fre": "Écran", "ger": "Bildschirm"}),
+    "ModsOptions_FrameRate_120": ("LiveOptions_LiveVoice_None", {
+        "eng": "120", "fre": "120", "ger": "120"}),
+    "ModsOptions_FrameRate_144": ("LiveOptions_LiveVoice_None", {
+        "eng": "144", "fre": "144", "ger": "144"}),
+    "ModsOptions_FrameRate_Unlimited": ("LiveOptions_LiveVoice_None", {
+        "eng": "Unlimited", "fre": "Illimitée", "ger": "Unbegrenzt"}),
+    # Row 0: mod packs (and loose files) and the HD texture pack in one row,
+    # which left row 1 free for the screen shape.
+    "ModsOptions_Mods": ("LiveOptions_LiveVoice", {
+        "eng": "MODS", "fre": "MODS", "ger": "MODS"}),
+    "ModsOptions_Mods_Help": ("LiveOptions_LiveVoice_Help", {
+        "eng": "Mod packs and the HD texture pack. Takes effect after a restart.",
+        "fre": "Packs de mods et textures HD. Effectif au prochain lancement.",
+        "ger": "Mod-Pakete und HD-Texturen. Wirkt nach einem Neustart."}),
+    "ModsOptions_Mods_Off": ("LiveOptions_LiveVoice_None", {
+        "eng": "Off", "fre": "Non", "ger": "Aus"}),
+    "ModsOptions_Mods_Packs": ("LiveOptions_LiveVoice_None", {
+        "eng": "Mod packs", "fre": "Packs de mods", "ger": "Mod-Pakete"}),
+    "ModsOptions_Mods_Textures": ("LiveOptions_LiveVoice_None", {
+        "eng": "HD textures", "fre": "Textures HD", "ger": "HD-Texturen"}),
+    "ModsOptions_Mods_All": ("LiveOptions_LiveVoice_None", {
+        "eng": "All", "fre": "Tous", "ger": "Alle"}),
+    "ModsOptions_Shape": ("LiveOptions_LiveVoice", {
+        "eng": "SCREEN SHAPE", "fre": "FORMAT D'ÉCRAN", "ger": "BILDFORMAT"}),
+    "ModsOptions_Shape_Help": ("LiveOptions_LiveVoice_Help", {
+        "eng": "Wider shows more of the mountain. Takes effect after a restart.",
+        "fre": "Plus large, plus de montagne. Effectif au prochain lancement.",
+        "ger": "Breiter zeigt mehr vom Berg. Wirkt nach einem Neustart."}),
+    **{f"ModsOptions_Shape_{k}": ("LiveOptions_LiveVoice_None", {
+        "eng": v, "fre": v, "ger": v}) for k, v in (("16x9", "16:9"), ("21x9", "21:9"),
+                                                   ("32x9", "32:9"))},
+    "ModsOptions_Shape_Window": ("LiveOptions_LiveVoice_None", {
+        "eng": "Window", "fre": "Fenêtre", "ger": "Fenster"}),
 }
 
 # The loading screen before a level (edit 7): the controller labels are
@@ -251,18 +288,26 @@ OPTIONS_ADD = {
 # 1 and 2, bound to item slots 1 and 2 by the original .sceneData). The row
 # order is the one src/recomp_manual.c handles.
 MODS_SCENE = "GuiPackages/Base.rui/Scenes/Options_Online.scene"
-OFF_ON = ["GameOptions_Vibration_Off", "GameOptions_Vibration_On"]
-MODS_ROWS = [("ModsOptions_Packs", OFF_ON), ("ModsOptions_Textures", OFF_ON)]
-# Rows 2 to 4 of the Mods and Graphics screen: new value lists (controls 4
-# to 6, after the list box, control 3) bound to the free item slots 3 to 5.
+MODS_ROWS = [
+    ("ModsOptions_Mods", ["ModsOptions_Mods_Off", "ModsOptions_Mods_Packs",
+                          "ModsOptions_Mods_Textures", "ModsOptions_Mods_All"]),
+    ("ModsOptions_Shape", ["ModsOptions_Shape_16x9", "ModsOptions_Shape_21x9",
+                           "ModsOptions_Shape_32x9", "ModsOptions_Shape_Window"]),
+]
+# Rows 2 to 5 of the Mods and Graphics screen: new value lists (controls 4
+# to 7, after the list box, control 3) bound to the free item slots 3 to 6.
+# That fills the six rows on screen (a seventh would scroll, see below).
 MODS_ROWS_ADDED = [
     ("ModsOptions_Upscale", ["ModsOptions_Upscale_Standard", "ModsOptions_Upscale_FSR"]),
     ("ModsOptions_Sharpen", ["ModsOptions_Sharpen_Off", "ModsOptions_Sharpen_Low",
                              "ModsOptions_Sharpen_Medium", "ModsOptions_Sharpen_High"]),
     ("ModsOptions_Markers", ["ModsOptions_Markers_Normal", "ModsOptions_Markers_Far",
                              "ModsOptions_Markers_VeryFar", "ModsOptions_Markers_Always"]),
+    ("ModsOptions_FrameRate", ["ModsOptions_FrameRate_60", "ModsOptions_FrameRate_Display",
+                               "ModsOptions_FrameRate_120", "ModsOptions_FrameRate_144",
+                               "ModsOptions_FrameRate_Unlimited"]),
 ]
-MODS_SLOTS = ["Item3", "Item4", "Item5"]
+MODS_SLOTS = ["Item3", "Item4", "Item5", "Item6"]
 
 # The rows added to Game Options, in order (rows 4 and 5 -- recomp_manual.c
 # handles them), each with its value list. They take the two free item slots
@@ -458,10 +503,10 @@ def game_options_scene_data():
 
 def mods_scene_data():
     """Options_Online.sceneData: Item1 and Item2 show controls 1 and 2, the
-    old Live rows; Item3-6 none. Bind Item3 to Item5 to the added rows'
-    value lists, controls 4 to 6."""
+    old Live rows; Item3-6 none. Bind Item3 to Item6 to the added rows'
+    value lists, controls 4 to 7."""
     bind_slots(MODS_SCENE + "Data", MODS_SLOTS, 4,
-               "Mods and Graphics: item slots 3 to 5 bound to the new rows")
+               "Mods and Graphics: item slots 3 to 6 bound to the new rows")
 
 
 def bind_slots(entry, slots, first_control, what):

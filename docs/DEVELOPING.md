@@ -343,7 +343,7 @@ environment variable that is already set wins over the file.
 |---|---|---|---|
 | `[Display]` | `WindowSize` | `1280x960`, `1920x1080`, … (client area) | `RECOMP_WINDOW_SIZE` |
 | | `WindowMode` | `windowed`, `borderless` (F11 / Alt+Enter toggles) | `RECOMP_WINDOW_MODE` |
-| | `RenderScale` | `1`–`8`, or `720p` (2), `1080p`/`1440p` (3), `4k` (5) | `RECOMP_GPU_SCALE` |
+| | `RenderScale` | `1`–`8` (fractions such as `1.5` too), or `720p` (1), `1080p` (1.5), `1440p` (2), `4k` (3) at 1280x720 | `RECOMP_GPU_SCALE` |
 | | `VideoModes` | comma list of `480p`, `720p`, `1080i`, `widescreen`, or `none` | `RECOMP_VIDEO_MODES` |
 | | `Anisotropic` | `1` (off) to `16` (default) | `RECOMP_GPU_ANISO` |
 | | `FXAA` | `1` on, `0` off (default); most useful at `RenderScale=1` | `RECOMP_GPU_FXAA` |
@@ -368,16 +368,22 @@ They are built from your own data by recipe scripts in `tools/mods/`, since
 no game data is committed. The menu mod (`python tools/mods/menus.py`)
 removes "Multiplayer" from the main menu, adds QUIT GAME at the end, and
 puts WINDOW and RESOLUTION into Options -> Game Options (they read and
-write `amped2.ini`; Window applies at once, Resolution after a restart).
-OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX LIVE OPTIONS and
-CREDITS and gains MODS AND GRAPHICS, the Xbox Live options screen
-rewritten with four rows: MOD PACKS and TEXTURE PACK (OFF / ON, written to
-`[Game] ModPacks` and `TexturePack`, used from the next start), UPSCALING
-(STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM / HIGH = 0 / 0.4 / 0.8 /
-1), written to `[Display] Upscale` and `Sharpen` and applied at once
-through the toolkit's `xbox_GpuSetPost` (wrappers of `0x001ED950` and
-`0x001EDF30`). The last two rows' value lists are new controls 4 and 5,
-bound in `.sceneData` to the free item slots 3 and 4. It also blanks the level loading screen's controller labels,
+write `amped2.ini`; Window applies at once, Resolution after a restart;
+Resolution shows 720p / 1080p / 1440p / 4K, written as RenderScale by
+name: 1, 1.5, 2 and 3 times the game's 1280x720 mode). OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX
+LIVE OPTIONS and CREDITS and gains MODS AND GRAPHICS, the Xbox Live
+options screen rewritten with six rows: MODS (OFF / MOD PACKS / HD
+TEXTURES / ALL, written to `[Game] ModPacks` and `TexturePack`, used from
+the next start; two OFF / ON rows until 2026-12-05), SCREEN SHAPE (16:9 /
+21:9 / 32:9 / WINDOW, `[Display] AspectRatio`, next start), UPSCALING (STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM /
+HIGH = 0 / 0.4 / 0.8 / 1), written to `[Display] Upscale` and `Sharpen` and
+applied at once through the toolkit's `xbox_GpuSetPost`, SNOWMEN AND GAPS
+(`[Game] MarkerDistance`, at once) and FRAME RATE (60 / DISPLAY / 120 / 144
+/ UNLIMITED, `[Display] FrameRate`, after a restart: the toolkit's pacers
+read it once). Wrappers of `0x001ED950` and `0x001EDF30`. Rows 2-5's value
+lists are new controls 4 to 7, bound in `.sceneData` to the free item slots
+3 to 6. Both screens now fill their six rows on screen; a seventh would
+scroll, and the value boxes stay with their slots. It also blanks the level loading screen's controller labels,
 whose pictures the texture pack replaces with the RE-Amped2 art. The pause
 menu's Options loses XBOX LIVE OPTIONS, and the button legends ("A=Select
 B=Back", "X=Xbox Live"; the button icons are glyphs in those strings) lose
@@ -435,7 +441,11 @@ error is logged as `[LUA] ...` with the file and line.
 
 `RenderScale` renders the game's surfaces at that multiple: 1280×720 with
 the default `VideoModes`, so 3 renders at 3840×2160 (640×480 with
-`VideoModes=none`, so 3 is 1920×1440). The result is scaled into the window,
+`VideoModes=none`, so 3 is 1920×1440). Fractional scales work since
+2026-12-05 (the toolkit rounds every size and rectangle through `gpu_px`):
+1.5 is 1920×1080, and `RenderScale=1080p` resolves to it. Before that the
+names never worked: they start with a digit, so the ini reader passed them
+on as numbers (`atoi("1080p")`), and the toolkit drew at its 8x cap. The result is scaled into the window,
 keeping its 16:9 (or 4:3). On an RTX 2070, ML1 holds ~58 fps at 3× in 720p.
 
 **F3** shows a debug overlay: fps, the game's size and render scale, the
@@ -901,6 +911,22 @@ Two intermittent audio faults, both older than the v0.16 toolkit sync:
 - **The XACT DPC hitch.** XACT's DPC `0x00318663` runs for 0.5–1.5 s now
   and then (157–719 ms on 2026-10-02 already), holding the dispatch lock,
   so raises time out.
+
+**Cause of the DPC hitch (2026-12-05).** Inside XACT's DPC, DirectSound
+waits for a voice to finish stopping: `sub_00296A78` spins on
+`sub_00295E10` while bit 0x8000 of the voice's flags (`+0x12`) is set. The
+bit is cleared when the APU interrupt is serviced, or, with bits 0x8001 both
+set, by `sub_00295D27` once 500 ms (`0x4C4B40` in 100 ns units) have passed
+since the stamp at `+0x78`. The toolkit runs the APU ISR and the DPCs on the
+same timer thread, so inside a DPC the interrupt cannot come and every such
+wait ran out the full 500 ms. That is why the holds cluster at 406-500 ms,
+about 1000 Mcycles, busy rather than blocked. A symbolized stack (dr/lp runs)
+had the holder in `sub_00295E10` ← `sub_00296A78` ← `sub_00296F6D` ←
+`sub_0029799D` ← … ← `sub_00294954`. `recomp_manual.c` now wraps
+`sub_00295E10`: inside a DPC (`g_xbox_current_dpc` set) it takes the timeout's
+path at once and logs `[DSOUND] voice … stop wait inside DPC`.
+`AMPED2_DSOUND_DPC_WAIT=1` restores the wait. Rate before: about 1 ML1 walk
+in 20.
 
 What is known so far:
 

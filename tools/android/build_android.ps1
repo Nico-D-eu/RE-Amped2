@@ -37,7 +37,8 @@ param(
     [switch]$HdMovies,                  # with -Mods: copy mods\movie_pack (the HD movies, about 4 GB) too
     [switch]$AcceptAndroidLicenses,
     [switch]$InstallOnPhone,
-    [switch]$PackOnly                   # reuse an existing libmain.so in -Work (testing)
+    [switch]$PackOnly,                  # reuse an existing libmain.so in -Work (testing)
+    [switch]$KeepTools                  # keep the SDK, JDK and build folders afterwards (about 3.8 GB)
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -275,4 +276,26 @@ if ($InstallOnPhone) {
         }
     }
     Write-Host 'Installed. Start RE-Amped2 from the phone''s app list; a Bluetooth or USB gamepad plays it.'
+}
+
+# The build tools are about 3.8 GB (SDK 2.7 GB, JDK, downloads, build
+# folders), needed again only for the next APK, which fetches them anew.
+# Only the folders this script makes are removed; the signing key stays, so
+# a later APK installs over this one without wiping the phone's saves, and
+# so does the APK when -Out is -Work. -KeepTools keeps everything (testing,
+# -PackOnly).
+if (-not $KeepTools) {
+    Step 'Clean up'
+    $made = @('downloads', 'jdk', 'jdk-unpack', 'sdk', 'clt-unpack', 'sdl-prefix', 'build-sdl',
+              'build-android', 'apk-staging', (Split-Path -Leaf $SdlSrc))
+    $freed = 0
+    foreach ($n in $made) {
+        $p = Join-Path $Work $n
+        if (Test-Path -LiteralPath $p) {
+            $freed += (Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue |
+                       Measure-Object Length -Sum).Sum
+            Remove-Item -LiteralPath $p -Recurse -Force
+        }
+    }
+    Write-Host ("  removed the build tools ({0:N1} GB); kept {1}" -f ($freed / 1GB), $Ks)
 }

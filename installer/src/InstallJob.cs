@@ -526,13 +526,26 @@ namespace Amped2Installer
         /// The HD movies' tools (MovieTools) and the launcher that converts
         /// the movies after the install. A failure only skips the HD movies.
         /// Existing copies in mods\movie_pack are the player's and stay, ticked
-        /// or not.
+        /// or not. When every movie already has one (a reinstall or an update
+        /// after a finished conversion), there is nothing to do: no download,
+        /// no conversion window. A movie without a copy, such as one added to
+        /// game\Movies later, starts the conversion, which then does only the
+        /// movies still missing (movie_pack.py skips finished ones).
         /// </summary>
         void StageMovieTools(InstallResult r)
         {
             if (!_o.HdMovies)
                 return;
             Begin(6, "Checking for the HD movie tools");
+            var pending = MovieTools.Pending(Dest, out int total);
+            if (total > 0 && pending.Count == 0)
+            {
+                Log($"HD movies: all {total} movies already have HD copies in mods\\movie_pack; nothing to convert.");
+                r.HdMoviesNote = "The HD movies were already made, so there was nothing to convert.";
+                return;
+            }
+            if (total > 0)
+                Log($"HD movies: {pending.Count} of {total} movies have no HD copy yet: {string.Join(", ", pending)}");
             if (!MovieTools.Tools.All(t => _o.ApprovedTools.Contains(t.Name)))
             {
                 r.HdMoviesNote = "The HD movie tools weren't approved, so the game keeps its original movies.";

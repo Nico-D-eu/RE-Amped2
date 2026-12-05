@@ -642,6 +642,62 @@ void sub_00295E64(void)
     sub_00295E64_gen();
 }
 
+/*
+ * 0x00295E10: one pass of DirectSound's wait for a voice to finish stopping,
+ * thiscall (ecx = voice client), plain ret. sub_00296A78 spins on it while
+ * bit 0x8000 of the flags at +0x12 is set. With bits 0x8001 both set, a pass
+ * reads KeQuerySystemTime and, once 500 ms (0x4C4B40 in 100 ns units) have
+ * passed since the stamp at +0x78/+0x7C, forces the stop through
+ * (sub_00295D27, which clears the bit). Otherwise the bit is cleared when the
+ * APU's interrupt is serviced.
+ *
+ * Here the APU's ISR and the DPCs both run on the toolkit's timer thread. So
+ * when the wait itself runs inside a DPC (XACT's, 0x00318663), the interrupt
+ * that would end it cannot come until the DPC returns, and every such wait
+ * runs out the full 500 ms, holding the dispatch lock: the "XACT DPC hitch"
+ * (406-500 ms, about 1000 Mcycles, roughly 1 ML1 run in 20, and the spike the
+ * playtest of 2026-12-05 saw mid-run). Inside a DPC this takes the timeout's
+ * path at once, which is where the wait ended anyway. Outside a DPC the
+ * interrupt can come, so the wait runs as written.
+ * AMPED2_DSOUND_DPC_WAIT=1 keeps the 500 ms wait in DPCs too.
+ */
+#ifndef XBOX_THREAD_LOCAL
+#ifdef _MSC_VER
+#define XBOX_THREAD_LOCAL __declspec(thread)
+#else
+#define XBOX_THREAD_LOCAL __thread
+#endif
+#endif
+extern void sub_00295E10_gen(void);
+extern void sub_00295D27(void);
+
+void sub_00295E10(void)
+{
+    extern XBOX_THREAD_LOCAL uint32_t g_xbox_current_dpc;
+    static int keep_wait = -1;
+    static volatile long told;
+    uint32_t voice = g_ecx;
+
+    if (keep_wait < 0)
+        keep_wait = getenv("AMPED2_DSOUND_DPC_WAIT") != NULL;
+    if (keep_wait || !g_xbox_current_dpc || !voice
+            || (MEM16(voice + 0x12) & 0x8001u) != 0x8001u) {
+        sub_00295E10_gen();
+        return;
+    }
+    if (told < 8) {
+        told++;
+        fprintf(stderr, "  [DSOUND] voice %08X stop wait inside DPC 0x%08X:"
+                " completing it now instead of after 500 ms\n",
+                voice, g_xbox_current_dpc);
+        fflush(stderr);
+    }
+    g_esp -= 4; MEM32(g_esp) = 0;       /* sub_00295D27's return address */
+    g_ecx = voice;
+    sub_00295D27();
+    g_esp += 4;                         /* our own ret */
+}
+
 extern void sub_0032F339_gen(void);
 
 /* An XInput handle whose device pointer (handle + 0xA3) is an address. */
@@ -1803,6 +1859,36 @@ uint32_t amped2_devchal_key(uint32_t key, uint32_t sp)
  * Available, on complete Improve). After the load, a Locked developer
  * challenge of the run gets those defaults in memory; the career's file is
  * not touched. */
+/* The shader wait in gameplay (2026-12-05). A program not in the disk
+ * shader cache compiles on a worker, and a draw that needs it waits for it up
+ * to RECOMP_GPU_SHADER_WAIT_MS a frame (default 250) before it is skipped. In
+ * the menus that keeps the rider whole on a cold cache. In a run, a new
+ * effect (the first trick, the score popups) then froze the frame for the
+ * compile: 174 ms at the first trick in the playtest of 2026-12-05. So a run
+ * waits AMPED2_SHADER_WAIT_GAME_MS (default 0: the new effect is missing for
+ * the few frames the compile takes, the first time only), and leaving the
+ * mountain puts the menu's wait back. */
+extern void nv2a_d3d11_set_shader_wait_ms(int ms);
+static void amped2_shader_wait(int in_run)
+{
+    static int game_ms = -1, menu_ms = -1, told;
+    if (game_ms < 0) {
+        const char *g = getenv("AMPED2_SHADER_WAIT_GAME_MS");
+        const char *m = getenv("RECOMP_GPU_SHADER_WAIT_MS");
+        game_ms = g && *g ? atoi(g) : 0;
+        menu_ms = m && *m ? atoi(m) : 250;
+        if (game_ms < 0) game_ms = 0;
+        if (menu_ms < 0) menu_ms = 0;
+    }
+    nv2a_d3d11_set_shader_wait_ms(in_run ? game_ms : menu_ms);
+    if (told < 4) {
+        told++;
+        fprintf(stderr, "  [SHADER] wait for new shaders: %d ms a frame (%s)\n",
+                in_run ? game_ms : menu_ms, in_run ? "run" : "menus");
+        fflush(stderr);
+    }
+}
+
 extern void sub_0004A700(void);
 static void amped2_challenges_load(void)
 {
@@ -1813,6 +1899,7 @@ static void amped2_challenges_load(void)
     if (g_devchal_playing[0])
         g_devchal_runs++;           /* the next banter line */
     sub_0004A700();
+    amped2_shader_wait(1);
     g_devchal_loading = 0;
     g_progress_ud = 0;
     if (g_devchal_playing[0]) {
@@ -1931,6 +2018,7 @@ static void amped2_droppoint_push(void)
                 g_devchal_playing);
         fflush(stderr);
         g_devchal_return = 1;
+        amped2_shader_wait(0);
         g_esp -= 4; MEM32(g_esp) = 0;
         AMPED2_GCALL(sub_00102360);         /* LaunchShellToCareerLevelSelect() */
     }
@@ -1945,6 +2033,7 @@ static void amped2_droppoint_push(void)
  * then turns into the DEVELOPER CHALLENGES list. */
 static void amped2_devchal_leave(void (*orig)(void))
 {
+    amped2_shader_wait(0);
     if (g_devchal_playing[0]) {
         amped2_devchal_poll();
         fprintf(stderr, "  [DEVCHAL] leaving %s: back to the list\n", g_devchal_playing);
@@ -2181,13 +2270,34 @@ extern void sub_0025B8FC(void);             /* longjmp */
  *
  * The menu mod (tools/mods/menus.py) adds two rows to the scene, bound to
  * the two free item slots on screen: 4 Window (windowed / full screen) and
- * 5 Resolution (1x-4x). Their values come from the settings in effect and
- * are written back to amped2.ini. Window applies at once; Resolution at the
- * next start, which its help text says. A third row would make the list
- * scroll, and the value boxes do not scroll with it.
+ * 5 Resolution (720p / 1080p / 1440p / 4K, written as RenderScale by name,
+ * which main.c turns into the scale over the game's own height: 1, 1.5, 2
+ * and 3 at 1280x720; before 2026-12-05 it was RenderScale 1-4, and the
+ * toolkit only took whole scales). Their values come from the settings in
+ * effect and are written back to amped2.ini. Window applies at once;
+ * Resolution at the next start, which its help text says. A third row
+ * would make the list scroll, and the value boxes do not scroll with it.
  */
 #define AMPED2_OPT_WINDOW     4
 #define AMPED2_OPT_RESOLUTION 5
+
+static const char *const k_res_names[4] = { "720p", "1080p", "1440p", "4k" };
+static const unsigned k_res_lines[4] = { 720, 1080, 1440, 2160 };
+
+/* The Resolution row's value: the name nearest the height drawn now. */
+static uint32_t amped2_res_index(void)
+{
+    const char *e = getenv("RECOMP_GPU_SCALE"), *modes = getenv("RECOMP_VIDEO_MODES");
+    double base = modes && strstr(modes, "720p") ? 720.0 : 480.0;
+    double lines = base * (e && *e ? atof(e) : 1.0);
+    uint32_t i, best = 0;
+    for (i = 1; i < 4; i++) {
+        double d = lines - k_res_lines[i], db = lines - k_res_lines[best];
+        if (d * d < db * db)
+            best = i;
+    }
+    return best;
+}
 
 extern void sub_001EE6A0_gen(void);
 extern void sub_001EE7E0_gen(void);
@@ -2199,15 +2309,11 @@ extern int xbox_IsFullscreen(void);
 
 static uint32_t amped2_opt_current(int row)
 {
-    const char *e;
-    int v;
     switch (row) {
     case AMPED2_OPT_WINDOW:
         return xbox_IsFullscreen() ? 1 : 0;
     case AMPED2_OPT_RESOLUTION:
-        e = getenv("RECOMP_GPU_SCALE");
-        v = e ? atoi(e) : 1;
-        return (uint32_t)(v < 1 ? 0 : v > 4 ? 3 : v - 1);
+        return amped2_res_index();
     }
     return 0;
 }
@@ -2233,7 +2339,6 @@ void sub_001EE7E0(void)
     uint32_t arg = MEM32(g_esp + 4);
     uint32_t count = MEM32(arg + 0x88), values = MEM32(arg + 0x84);
     uint32_t row, combo;
-    char buf[16];
 
     if (count < 2) {
         sub_001EE7E0_gen();
@@ -2252,8 +2357,8 @@ void sub_001EE7E0(void)
                        combo == 1 ? "borderless" : "windowed");
         break;
     case AMPED2_OPT_RESOLUTION:
-        snprintf(buf, sizeof buf, "%u", combo + 1);
-        amped2_ini_set("Display", "RenderScale", buf);
+        if (combo < 4)
+            amped2_ini_set("Display", "RenderScale", k_res_names[combo]);
         break;
     }
     SET_LO8(g_eax, 0);
@@ -2278,12 +2383,19 @@ void sub_001EE7E0(void)
  * replaced here: it wrote the Live settings, which no one uses now, and the
  * exit (sub_001ED9B0) saves those to the profile unchanged.
  *
- * Rows 0 and 1, each OFF / ON (combo 0 / 1):
- *   0  MOD PACKS     [Game] ModPacks     (mods.json packs, mods\loose)
- *   1  TEXTURE PACK  [Game] TexturePack  (mods\texture_pack)
- * Both are read once at start-up (main.c mod_packs), so they apply after a
- * restart. The environment variable is updated too, so the screen shows
- * the new value when it is opened again.
+ * Row 0, MODS: OFF / MOD PACKS / HD TEXTURES / ALL (combo = packs + 2 *
+ * textures), written to [Game] ModPacks (mods.json packs, mods\loose) and
+ * TexturePack (mods\texture_pack). They were two OFF / ON rows until
+ * 2026-12-05; one row left row 1 for the screen shape. Both are read once
+ * at start-up (main.c mod_packs), so they apply after a restart.
+ *
+ * Row 1, SCREEN SHAPE: 16:9 / 21:9 / 32:9 / WINDOW, [Display] AspectRatio
+ * (see "Wide and ultrawide screens" below). The toolkit reads
+ * RECOMP_ASPECT once (xbox_AspectRatio), so it applies after a restart.
+ * Another shape from amped2.ini (16:10, 3.2) shows as 16:9.
+ *
+ * Rows 0, 1 and 5 update the environment too, so the screen shows the new
+ * value when it is opened again.
  *
  * Rows 2 and 3 (the menu mod binds them to the free item slots 3 and 4):
  *   2  UPSCALING   STANDARD / FSR          [Display] Upscale  bilinear / FSR
@@ -2296,20 +2408,60 @@ void sub_001EE7E0(void)
  *   4  SNOWMEN AND GAPS  NORMAL / FAR / VERY FAR  [Game] MarkerDistance 1 / 2 / 4
  * How far away snowmen and gap sparkles are drawn (see "Marker distance"
  * below); applies at once and is saved.
+ *
+ * Row 5 (item slot 6, the last on screen):
+ *   5  FRAME RATE  60 / DISPLAY / 120 / 144 / UNLIMITED
+ *                  [Display] FrameRate  60 / display / 120 / 144 / unlimited
+ * The toolkit reads RECOMP_FRAME_RATE once (xbox_FrameRateHz) and each
+ * pacer keeps its own copy, so it applies after a restart. Another value
+ * from amped2.ini (FrameRate=90) shows as the nearest of the five.
  */
-#define AMPED2_MODS_ROWS    2
+#define AMPED2_OPT_MODS     0
+#define AMPED2_OPT_SHAPE    1
 #define AMPED2_OPT_UPSCALE  2
 #define AMPED2_OPT_SHARPEN  3
 #define AMPED2_OPT_MARKERS  4
+#define AMPED2_OPT_FPS      5
 
 static const char *const k_marker_names[4] = { "1", "2", "4", "always" };
+static const char *const k_fps_names[5] = { "60", "display", "120", "144", "unlimited" };
+
+static uint32_t amped2_fps_index(void)
+{
+    const char *e = getenv("RECOMP_FRAME_RATE");
+    int hz;
+    if (!e || !*e)
+        return 0;
+    if (!strcmp(e, "display"))
+        return 1;
+    if (!strcmp(e, "unlimited") || !strcmp(e, "off") || !strcmp(e, "0"))
+        return 4;
+    hz = atoi(e);
+    return hz >= 132 ? 3 : hz >= 90 ? 2 : 0;
+}
 
 static uint32_t amped2_marker_index(void);   /* below, with the markers */
 
-static const struct { const char *key, *var; } k_mods_rows[AMPED2_MODS_ROWS] = {
-    { "ModPacks",    "AMPED2_MOD_PACKS" },
-    { "TexturePack", "AMPED2_TEXTURE_PACK" },
-};
+static const char *const k_shape_names[4] = { "16:9", "21:9", "32:9", "window" };
+
+/* Row 0: packs + 2 * textures, each on unless its switch is "0". */
+static uint32_t amped2_mods_index(void)
+{
+    const char *p = getenv("AMPED2_MOD_PACKS"), *t = getenv("AMPED2_TEXTURE_PACK");
+    return (p && *p == '0' ? 0u : 1u) + (t && *t == '0' ? 0u : 2u);
+}
+
+static uint32_t amped2_shape_index(void)
+{
+    const char *e = getenv("RECOMP_ASPECT");
+    int i;
+    if (e && !strcmp(e, "auto"))
+        return 3;
+    for (i = 1; e && i < 4; i++)
+        if (!strcmp(e, k_shape_names[i]))
+            return (uint32_t)i;
+    return 0;
+}
 
 static const float k_sharpen_levels[4] = { 0.0f, 0.4f, 0.8f, 1.0f };
 static const char *const k_sharpen_names[4] = { "0", "0.4", "0.8", "1" };
@@ -2368,19 +2520,22 @@ void sub_001ED950(void)
     int row;
 
     sub_001ED950_gen();                     /* the Live rows; pops our return */
-    for (row = 0; row <= AMPED2_OPT_MARKERS; row++) {
+    for (row = 0; row <= AMPED2_OPT_FPS; row++) {
         g_esp -= 4; MEM32(g_esp) = MEM32(menu + 0x3C);
         g_esp -= 4; MEM32(g_esp) = 0;       /* return address */
         g_ecx = (uint32_t)row;
-        if (row == AMPED2_OPT_UPSCALE) {
+        if (row == AMPED2_OPT_FPS) {
+            g_eax = amped2_fps_index();
+        } else if (row == AMPED2_OPT_UPSCALE) {
             g_eax = (uint32_t)amped2_upscale_on();
         } else if (row == AMPED2_OPT_SHARPEN) {
             g_eax = amped2_sharpen_level();
         } else if (row == AMPED2_OPT_MARKERS) {
             g_eax = amped2_marker_index();
+        } else if (row == AMPED2_OPT_SHAPE) {
+            g_eax = amped2_shape_index();
         } else {
-            const char *v = getenv(k_mods_rows[row].var);
-            g_eax = (v && *v == '0') ? 0 : 1;
+            g_eax = amped2_mods_index();
         }
         sub_002116F0();                     /* ret 4 */
     }
@@ -2396,10 +2551,15 @@ void sub_001EDF30(void)
     if (count >= 2) {
         row = MEM32(values + 4);
         combo = MEM32(values + 0xC + 4);
-        if (row < AMPED2_MODS_ROWS) {
-            const char *on = combo ? "1" : "0";
-            amped2_ini_set("Game", k_mods_rows[row].key, on);
-            amped2_setenv(k_mods_rows[row].var, on);
+        if (row == AMPED2_OPT_MODS && combo < 4) {
+            const char *packs = combo & 1 ? "1" : "0", *tex = combo & 2 ? "1" : "0";
+            amped2_ini_set("Game", "ModPacks", packs);
+            amped2_ini_set("Game", "TexturePack", tex);
+            amped2_setenv("AMPED2_MOD_PACKS", packs);
+            amped2_setenv("AMPED2_TEXTURE_PACK", tex);
+        } else if (row == AMPED2_OPT_SHAPE && combo < 4) {
+            amped2_setenv("RECOMP_ASPECT", k_shape_names[combo]);
+            amped2_ini_set("Display", "AspectRatio", k_shape_names[combo]);
         } else if (row == AMPED2_OPT_UPSCALE) {
             amped2_set_picture(combo != 0, amped2_sharpen_level());
         } else if (row == AMPED2_OPT_SHARPEN && combo < 4) {
@@ -2407,6 +2567,9 @@ void sub_001EDF30(void)
         } else if (row == AMPED2_OPT_MARKERS && combo < 4) {
             amped2_setenv("AMPED2_MARKER_DISTANCE", k_marker_names[combo]);
             amped2_ini_set("Game", "MarkerDistance", k_marker_names[combo]);
+        } else if (row == AMPED2_OPT_FPS && combo < 5) {
+            amped2_setenv("RECOMP_FRAME_RATE", k_fps_names[combo]);
+            amped2_ini_set("Display", "FrameRate", k_fps_names[combo]);
         }
     }
     SET_LO8(g_eax, 0);
