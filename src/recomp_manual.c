@@ -2903,29 +2903,33 @@ void sub_00248FF0(void)
 
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
-    if (xbox_va == 0x00248FF0) return sub_00248FF0;  /* text aspect (vtable 0x0036E518) */
-    if (xbox_va == AMPED2_QUIT_FN_VA) return amped2_cmd_quit;
-    if (xbox_va == AMPED2_DEVCHAL_FN_VA) return amped2_cmd_devchal;
-    if (xbox_va == 0x0010BCB0) return amped2_droppoint_push;  /* drop-point screen: push */
-    if (xbox_va == 0x001022A0) return amped2_leave_main;      /* LaunchShellToMainMenu */
-    if (xbox_va == 0x0010FED0) return amped2_leave_eor;       /* EORLeaveMountain */
-    if (xbox_va == 0x0010FEA0) return amped2_leave_change;    /* EORChangeMountain */
-    if (xbox_va == 0x0010ED60) return amped2_leave_pause;     /* LeaveMountain (pause) */
-    if (xbox_va == 0x002194B0) return amped2_pushmenu;        /* GUI PushMenu */
-    if (xbox_va == 0x00018B40) return amped2_session_update;  /* level session update */
-    if (xbox_va == 0x0004A700) return amped2_challenges_load; /* level challenges: load */
-    if (xbox_va == 0x000F3640) return amped2_lua_getS;        /* luaL_loadbuffer's reader */
-    if (xbox_va == 0x00066890) return amped2_trace_reward;    /* challenge reward text */
-    if (xbox_va == 0x0010DA50) return amped2_rec_choose;      /* ChooseDropPoint() */
-    if (xbox_va == 0x0010F150) return amped2_rec_restart;     /* RestartChallenge() */
-    if (xbox_va == 0x0010FEE0) return amped2_rec_eor_restart; /* EORRestartChallenge() */
-    if (xbox_va == 0x0010F200) return amped2_rec_pause;       /* Pause() */
-    if (xbox_va == 0x0010F1C0) return amped2_rec_unpause;     /* Unpause() */
-    if (xbox_va == 0x00218140) return sub_00218140;  /* registers QuitGame */
-    if (xbox_va == 0x001EE6A0) return sub_001EE6A0;  /* Game Options: show */
-    if (xbox_va == 0x001EE7E0) return sub_001EE7E0;  /* Game Options: change */
-    if (xbox_va == 0x001ED950) return sub_001ED950;  /* Mods: show */
-    if (xbox_va == 0x001EDF30) return sub_001EDF30;  /* Mods: change */
+    /* A switch, so a miss (most indirect calls) costs a few compares in
+     * a decision tree rather than one per override; this ran on every
+     * indirect call and took 3% of the game thread (profile 2026-12-05). */
+    switch (xbox_va) {
+    case 0x00248FF0: return sub_00248FF0;  /* text aspect (vtable 0x0036E518) */
+    case AMPED2_QUIT_FN_VA: return amped2_cmd_quit;
+    case AMPED2_DEVCHAL_FN_VA: return amped2_cmd_devchal;
+    case 0x0010BCB0: return amped2_droppoint_push;  /* drop-point screen: push */
+    case 0x001022A0: return amped2_leave_main;      /* LaunchShellToMainMenu */
+    case 0x0010FED0: return amped2_leave_eor;       /* EORLeaveMountain */
+    case 0x0010FEA0: return amped2_leave_change;    /* EORChangeMountain */
+    case 0x0010ED60: return amped2_leave_pause;     /* LeaveMountain (pause) */
+    case 0x002194B0: return amped2_pushmenu;        /* GUI PushMenu */
+    case 0x00018B40: return amped2_session_update;  /* level session update */
+    case 0x0004A700: return amped2_challenges_load; /* level challenges: load */
+    case 0x000F3640: return amped2_lua_getS;        /* luaL_loadbuffer's reader */
+    case 0x00066890: return amped2_trace_reward;    /* challenge reward text */
+    case 0x0010DA50: return amped2_rec_choose;      /* ChooseDropPoint() */
+    case 0x0010F150: return amped2_rec_restart;     /* RestartChallenge() */
+    case 0x0010FEE0: return amped2_rec_eor_restart; /* EORRestartChallenge() */
+    case 0x0010F200: return amped2_rec_pause;       /* Pause() */
+    case 0x0010F1C0: return amped2_rec_unpause;     /* Unpause() */
+    case 0x00218140: return sub_00218140;  /* registers QuitGame */
+    case 0x001EE6A0: return sub_001EE6A0;  /* Game Options: show */
+    case 0x001EE7E0: return sub_001EE7E0;  /* Game Options: change */
+    case 0x001ED950: return sub_001ED950;  /* Mods: show */
+    case 0x001EDF30: return sub_001EDF30;  /* Mods: change */
 
     /*
      * TODO: Add your overrides here. Examples:
@@ -2938,18 +2942,21 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     /* Native CRT replacements (defined above). Answered here so the calls,
      * which the recompiler routes through RECOMP_ICALL_SAFE, resolve without
      * a dispatch-table search. */
-    if (xbox_va == 0x00259000) return sub_00259000;  /* memmove */
+    case 0x00259000: return sub_00259000;  /* memmove */
 
     /* Wrappers. The generated dispatch table maps a wrapped function's VA to
      * its sub_X_gen body, so a function reached only through a pointer (like
      * the OOM handler below) would skip the wrapper without this. */
-    if (xbox_va == 0x0002B6C0) return sub_0002B6C0;  /* OOM handler */
+    case 0x0002B6C0: return sub_0002B6C0;  /* OOM handler */
 
     /* Hand copies in src/lua_probe.c (config/manual_functions.json). */
-    if (xbox_va == 0x000F37E0) return sub_000F37E0;  /* lua_pcall-shaped */
-    if (xbox_va == 0x000F24C0) return sub_000F24C0;  /* luaD_throw */
-    if (xbox_va == 0x00150E80) return sub_00150E80;
-    if (xbox_va == 0x000B1E20) return sub_000B1E20;  /* string-table lookup */  /* movie next-frame */
+    case 0x000F37E0: return sub_000F37E0;  /* lua_pcall-shaped */
+    case 0x000F24C0: return sub_000F24C0;  /* luaD_throw */
+    case 0x00150E80: return sub_00150E80;
+    case 0x000B1E20: return sub_000B1E20;  /* string-table lookup */  /* movie next-frame */
+
+    default: break;
+    }
 
     return (recomp_func_t)0;
 }
