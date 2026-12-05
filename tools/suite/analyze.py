@@ -36,7 +36,7 @@ IDLE_VOICES = re.compile(r'(\d+) idle voices linked')
 APU_RATE = re.compile(r'APU (\d+) frames/s')
 LOCK_HOLD = re.compile(r'longest hold (\d+) ms at guest (0x[0-9A-Fa-f]+)')
 REACHED = re.compile(r'\[REACHED\] (\S+) (0x[0-9A-Fa-f]+)')
-PACE_LATE = re.compile(r'\[PACE\] frame (\d+) ms late')
+PACE_LATE = re.compile(r'\[PACE\] frame (\d+) ms late(?: at ([\d.]+) s)?')
 BOOT = re.compile(r'^\[BOOT\] RE-Amped2 build (.*)$')
 
 
@@ -320,11 +320,26 @@ def main():
             if 'window_s' in fps:
                 r.check('fps window at least %d s' % fps['window_s'], t1 - t0 >= fps['window_s'],
                         '%d s' % (t1 - t0))
-            late = [int(x.group(1)) for x in map(PACE_LATE.search, lines[i0:i1 + 1]) if x]
+            hits = [x for x in map(PACE_LATE.search, lines[i0:i1 + 1]) if x]
+            late = [int(x.group(1)) for x in hits]
             r.metrics['pace_resyncs'] = len(late)
+            # Resyncs come in bursts: about a second of the game thread
+            # running slow, 4-12 resyncs, now and then even with a build
+            # whose pacing is clean (both 0.6.3 and 0.6.4 on the RTX 2070
+            # Max-Q laptop, 2026-12-05). One burst is noise; more than
+            # resync_bursts_max of them, or more than resyncs_max resyncs in
+            # all, is a storm. Resyncs under 2 s apart are one burst.
+            times = [float(x.group(2)) for x in hits if x.group(2)]
+            bursts = sum(1 for k, t in enumerate(times) if k == 0 or t - times[k - 1] > 2.0)
+            if len(times) < len(hits):
+                bursts = len(hits)          # an old log without times
+            r.metrics['pace_bursts'] = bursts
             r.check('at most %d pacing resyncs' % fps.get('resyncs_max', 3),
                     len(late) <= fps.get('resyncs_max', 3),
                     '%d (longest %d ms)' % (len(late), max(late)) if late else 'none')
+            if 'resync_bursts_max' in fps:
+                r.check('at most %d resync bursts' % fps['resync_bursts_max'],
+                        bursts <= fps['resync_bursts_max'], '%d' % bursts)
         else:
             r.check('fps window', False, 'fewer than two [GPU] frames lines after /%s/'
                     % fps.get('after'))

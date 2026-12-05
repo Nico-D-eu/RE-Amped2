@@ -235,7 +235,7 @@ names one as `"RECOMP_PAD_SCRIPT": "@pads\\ml1.pad"`.
 | Markers in order (the files a screen loads, the save a step writes) | `[PATH]` lines |
 | Idle voices linked stay 0 | `[HEALTH]` |
 | Frame rate over a window from a marker on, and the slowest 10 s | `[GPU] frames` |
-| Pacing resyncs (frames 33 ms or more late) in that window | `[PACE]` (`RECOMP_PACE_TRACE`, always on in the suite) |
+| Pacing resyncs (frames 33 ms or more late) in that window, in all and in bursts (resyncs under 2 s apart); ML1 allows one burst, as about one run in three meets a 1-1.5 s slow spell in any build | `[PACE]` (`RECOMP_PACE_TRACE`, always on in the suite) |
 | Private memory flat (±5 %) over the window | `diag.ps1 -Samples` |
 | Nothing reached beyond the coverage baseline | `[REACHED]` |
 | Shots not black, and close to the golden | `RECOMP_GPU_SHOT_PRESENT` |
