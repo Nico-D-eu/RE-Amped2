@@ -1643,6 +1643,15 @@ static void amped2_setup(void)
         host_putenv("RECOMP_GPU_ANISO=16");
     if (!getenv("RECOMP_WINDOW_TITLE"))
         host_putenv("RECOMP_WINDOW_TITLE=RE-Amped2");
+    /* How long a draw waits a frame for a shader that is still compiling
+     * (toolkit nv2a_d3d11.c, default 250). Only matters until the disk shader
+     * cache is warm. 250 made the first career creation and the start of ML1
+     * stall frame after frame (playtest 2026-12-05); 50 lets most single
+     * compiles finish and caps a frame's stall at 50 ms, and a menu element
+     * may appear a few frames late instead. Runs wait 0 (recomp_manual.c
+     * amped2_shader_wait). */
+    if (!getenv("RECOMP_GPU_SHADER_WAIT_MS"))
+        host_putenv("RECOMP_GPU_SHADER_WAIT_MS=50");
 
     /* Runtime switches Amped 2 cannot boot without, as defaults. They must be
      * set before xbox_MemoryLayoutInit, which reads them. Anything already in

@@ -1861,8 +1861,9 @@ uint32_t amped2_devchal_key(uint32_t key, uint32_t sp)
  * not touched. */
 /* The shader wait in gameplay (2026-12-05). A program not in the disk
  * shader cache compiles on a worker, and a draw that needs it waits for it up
- * to RECOMP_GPU_SHADER_WAIT_MS a frame (default 250) before it is skipped. In
- * the menus that keeps the rider whole on a cold cache. In a run, a new
+ * to RECOMP_GPU_SHADER_WAIT_MS a frame (RE-Amped2's default 50, set in main.c)
+ * before it is skipped. In the menus that keeps most of the rider whole on a
+ * cold cache. In a run, a new
  * effect (the first trick, the score popups) then froze the frame for the
  * compile: 174 ms at the first trick in the playtest of 2026-12-05. So a run
  * waits AMPED2_SHADER_WAIT_GAME_MS (default 0: the new effect is missing for
@@ -1876,7 +1877,7 @@ static void amped2_shader_wait(int in_run)
         const char *g = getenv("AMPED2_SHADER_WAIT_GAME_MS");
         const char *m = getenv("RECOMP_GPU_SHADER_WAIT_MS");
         game_ms = g && *g ? atoi(g) : 0;
-        menu_ms = m && *m ? atoi(m) : 250;
+        menu_ms = m && *m ? atoi(m) : 50;   /* main.c sets the default */
         if (game_ms < 0) game_ms = 0;
         if (menu_ms < 0) menu_ms = 0;
     }
