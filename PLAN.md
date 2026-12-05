@@ -2373,9 +2373,12 @@ today), and a suite case that plays ML1 the way a player does. Planned
   symbols during play (SymInitialize invades the process at start; stall
   snapshots call SymFromAddr) and load them only for a crash report, or
   stop installing the PDB.
-- [ ] **The hitch when a snowman is crushed** (seen by the maintainer): find
-  it with the recorded run (first use of an effect, a sound, or a texture or
-  shader made at that moment are the usual suspects).
+- [x] **The hitch when a snowman is crushed** (seen by the maintainer): found
+  with an isolated playtest (2026-12-05) rather than a recorded run. Two
+  causes, neither a save: DirectSound's 500 ms voice stop wait running inside
+  XACT's DPC (cde33dc), and draws waiting up to 250 ms for a new shader during
+  a run (d2adc58, runs now wait 0, menus keep 250). The maintainer's playtest
+  of both: no lag at snowmen, objective notifications or the first trick.
 - [ ] **Remove the Android build files after the APK is built.** The
   Android option leaves 3.8 GB in the install folder's `android` folder
   (SDK 2.7 GB, JDK, downloads, build folders). Keep only
