@@ -2534,6 +2534,40 @@ waitlist, 2026-12).
    built from another PC (or a new install folder) has a new key, and
    installing it wipes the phone's save. Keep the keystore with the
    player's saves, or let the installer import an existing one.
+8. **HD movies and the Android app from RecompLauncher on Linux** (asked
+   2026-12-05). Both launcher options (`movies`, `android`) are
+   Windows-only today, because only the Windows setup program has them.
+   - *HD movies:* `install.sh --hd-movies` exists, but the launcher runs
+     `tools/linux/launcher-prepare.sh`, which has no such option, and
+     install.sh takes FFmpeg from the system (root). For the launcher: a
+     self-contained FFmpeg build and Real-ESRGAN's Linux (Vulkan) build
+     downloaded into the game's folder at fixed hashes, then
+     `convert-hd-movies.sh` in the background after setup (carries on
+     when restarted, as on Windows). Linux then gets the AI upscale, not
+     only a plain resize. Licences in NOTICE.md as for Windows (downloaded,
+     not shipped).
+   - *Android app:* a bash version of `tools/android/build_android.ps1`
+     with the Linux JDK, SDK and NDK (the build has no Gradle: SDL, the
+     game, javac/d8/aapt2/apksigner), the same tool cleanup afterwards and
+     the same keystore rule (item 7); optional install over adb. Then
+     `android` stops being Windows-only in recomplauncher.json and
+     install.sh gets `--android`.
+   - Each needs a full run to test (about an hour for the APK).
+9. **Steam Deck** (asked 2026-12-05; Phase 30's open item). Today: the
+   Linux launcher route and `install.sh` (container build on SteamOS's
+   read-only system) should work, and the Windows build under Proton is
+   another route, but nothing has run on a real Deck.
+   - Test on a Deck: install through RecompLauncher in Desktop Mode, start
+     in Gaming Mode (Big Picture), controls through Steam Input, suspend
+     and resume, saves.
+   - Deck defaults: 1280x800 screen, so SCREEN SHAPE Window (16:10 fills
+     the screen) and RESOLUTION 720p or 1080p; a frame rate check (4-core
+     Zen 2, the GL back end; ML1 should hold 60 at 720p).
+   - The GL path that reads each frame back through the CPU dropped to
+     about 45 fps at 1080p under WSL (57 at 720p): check which path the
+     Deck takes, prefer the one-window blit, or Phase 22's Vulkan back end
+     later.
+   - README's Steam Deck row and a Deck section once tested.
 
 ### Phase 35: speed and smoothness
 
