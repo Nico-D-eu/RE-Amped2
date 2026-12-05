@@ -2400,11 +2400,15 @@ today), and a suite case that plays ML1 the way a player does. Planned
   XACT's DPC (cde33dc), and draws waiting up to 250 ms for a new shader during
   a run (d2adc58, runs now wait 0, menus keep 250). The maintainer's playtest
   of both: no lag at snowmen, objective notifications or the first trick.
-- [ ] **Remove the Android build files after the APK is built.** The
+- [x] **Remove the Android build files after the APK is built.** The
   Android option leaves 3.8 GB in the install folder's `android` folder
   (SDK 2.7 GB, JDK, downloads, build folders). Keep only
   `re-amped2.keystore`, so later APKs install over the old one without
   wiping the save. A later APK build fetches the tools again. See Phase 33.
+  **Done 2026-12-05:** `build_android.ps1` removes the folders it made
+  (downloads, jdk, sdk, SDL source and builds, apk-staging) at the end and
+  keeps the keystore and the APK; `-KeepTools` skips it. The installer's
+  note says so. Not run end to end yet (an APK build takes about an hour).
 
 ### Phase 32: 0.7.0, the next major version (roadmap, 2026-12-04)
 
