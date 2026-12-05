@@ -2584,6 +2584,18 @@ manages about 19 fps for the same reason.
    the push-buffer executor, the driver and fault traps, with
    `tools/sample_threads.py` or WPR on Windows and simpleperf on Android.
    Rank the items below by it.
+   **Done 2026-12-05** (`tools/sample_threads.py --top 25`, ML1 uncapped,
+   about 81-87 fps on the RTX 2070 Max-Q laptop): the game's main thread
+   is the bottleneck. It spends 78% in recompiled game code (15% of it in
+   D3D's CPU/GPU sync spin `sub_0031EC30`, waiting for the executor), 8%
+   asleep, 5% in native `strchr`, about 1% in fault traps. The executor
+   sleeps about half the time and the render thread waits 63%, so they
+   have room. Ranking: guest code first (items 9, 6, 5), then the
+   executor's latency to the sync spin (item 7). Spread: no single game
+   function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
+   `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
+   (3% of the thread on every indirect call; about +4% fps, amped2
+   2788986). Next look: who calls `strchr` so often.
 
 **Low effort:**
 
