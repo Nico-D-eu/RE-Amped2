@@ -145,6 +145,12 @@
           }
         },
         {
+          "label": "1080p",
+          "set": {
+            "Display/RenderScale": "1.5"
+          }
+        },
+        {
           "label": "1440p",
           "set": {
             "Display/RenderScale": "2"
