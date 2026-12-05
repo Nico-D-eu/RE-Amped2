@@ -2270,13 +2270,34 @@ extern void sub_0025B8FC(void);             /* longjmp */
  *
  * The menu mod (tools/mods/menus.py) adds two rows to the scene, bound to
  * the two free item slots on screen: 4 Window (windowed / full screen) and
- * 5 Resolution (1x-4x). Their values come from the settings in effect and
- * are written back to amped2.ini. Window applies at once; Resolution at the
- * next start, which its help text says. A third row would make the list
- * scroll, and the value boxes do not scroll with it.
+ * 5 Resolution (720p / 1080p / 1440p / 4K, written as RenderScale by name,
+ * which main.c turns into the scale over the game's own height: 1, 1.5, 2
+ * and 3 at 1280x720; before 2026-12-05 it was RenderScale 1-4, and the
+ * toolkit only took whole scales). Their values come from the settings in
+ * effect and are written back to amped2.ini. Window applies at once;
+ * Resolution at the next start, which its help text says. A third row
+ * would make the list scroll, and the value boxes do not scroll with it.
  */
 #define AMPED2_OPT_WINDOW     4
 #define AMPED2_OPT_RESOLUTION 5
+
+static const char *const k_res_names[4] = { "720p", "1080p", "1440p", "4k" };
+static const unsigned k_res_lines[4] = { 720, 1080, 1440, 2160 };
+
+/* The Resolution row's value: the name nearest the height drawn now. */
+static uint32_t amped2_res_index(void)
+{
+    const char *e = getenv("RECOMP_GPU_SCALE"), *modes = getenv("RECOMP_VIDEO_MODES");
+    double base = modes && strstr(modes, "720p") ? 720.0 : 480.0;
+    double lines = base * (e && *e ? atof(e) : 1.0);
+    uint32_t i, best = 0;
+    for (i = 1; i < 4; i++) {
+        double d = lines - k_res_lines[i], db = lines - k_res_lines[best];
+        if (d * d < db * db)
+            best = i;
+    }
+    return best;
+}
 
 extern void sub_001EE6A0_gen(void);
 extern void sub_001EE7E0_gen(void);
@@ -2288,15 +2309,11 @@ extern int xbox_IsFullscreen(void);
 
 static uint32_t amped2_opt_current(int row)
 {
-    const char *e;
-    int v;
     switch (row) {
     case AMPED2_OPT_WINDOW:
         return xbox_IsFullscreen() ? 1 : 0;
     case AMPED2_OPT_RESOLUTION:
-        e = getenv("RECOMP_GPU_SCALE");
-        v = e ? atoi(e) : 1;
-        return (uint32_t)(v < 1 ? 0 : v > 4 ? 3 : v - 1);
+        return amped2_res_index();
     }
     return 0;
 }
@@ -2322,7 +2339,6 @@ void sub_001EE7E0(void)
     uint32_t arg = MEM32(g_esp + 4);
     uint32_t count = MEM32(arg + 0x88), values = MEM32(arg + 0x84);
     uint32_t row, combo;
-    char buf[16];
 
     if (count < 2) {
         sub_001EE7E0_gen();
@@ -2341,8 +2357,8 @@ void sub_001EE7E0(void)
                        combo == 1 ? "borderless" : "windowed");
         break;
     case AMPED2_OPT_RESOLUTION:
-        snprintf(buf, sizeof buf, "%u", combo + 1);
-        amped2_ini_set("Display", "RenderScale", buf);
+        if (combo < 4)
+            amped2_ini_set("Display", "RenderScale", k_res_names[combo]);
         break;
     }
     SET_LO8(g_eax, 0);

@@ -1142,10 +1142,10 @@ static const char k_ini_default[] =
     "; windowed or borderless (fullscreen on the window's monitor).\r\n"
     "; F11 or Alt+Enter switches while playing.\r\n"
     ";WindowMode=windowed\r\n"
-    "; Internal rendering resolution: a multiple of the game's own size (1 to 8;\r\n"
-    "; 1280x720, or 640x480 with VideoModes=none), or a target: 720p, 1080p,\r\n"
-    "; 1440p, 4k (at 1280x720: 1, 2, 2, 3). Higher is sharper; the picture is\r\n"
-    "; scaled to the window.\r\n"
+    "; Internal rendering resolution: a multiple of the game's own size (1 to 8,\r\n"
+    "; fractions such as 1.5 too; 1280x720, or 640x480 with VideoModes=none), or\r\n"
+    "; a target: 720p, 1080p, 1440p, 4k (at 1280x720: 1, 1.5, 2, 3). Higher is\r\n"
+    "; sharper; the picture is scaled to the window.\r\n"
     ";RenderScale=2\r\n"
     "; Video modes the console reports as enabled, as on the Xbox dashboard:\r\n"
     "; a comma list of 480p, 720p, 1080i, widescreen, or none. With 720p (the\r\n"
@@ -1522,15 +1522,18 @@ void amped2_ini_set(const char *section, const char *key, const char *value)
 static char s_render_scale_name[16];
 
 /*
- * RenderScale=720p/1080p/1440p/4k: the smallest whole multiple of the game's
- * own height that covers the target. That height is 720 when the game runs
- * its 1280x720 mode (VideoModes with 720p, the default) and 480 otherwise.
+ * RenderScale=720p/1080p/1440p/4k: the target height over the game's own.
+ * That height is 720 when the game runs its 1280x720 mode (VideoModes with
+ * 720p, the default) and 480 otherwise. The toolkit takes fractional scales
+ * since 2026-12-05, so 1080p is exactly 1.5 at 720 lines, no longer 2 (a
+ * 1440p picture scaled down). Never below 1.
  */
 static void resolve_render_scale(void)
 {
     const char *modes = getenv("RECOMP_VIDEO_MODES");
     unsigned base = modes && strstr(modes, "720p") ? 720u : 480u;
-    unsigned target = 0, scale;
+    unsigned target = 0;
+    double scale;
     char buf[32];
 
     if (!s_render_scale_name[0] || getenv("RECOMP_GPU_SCALE"))
@@ -1545,8 +1548,10 @@ static void resolve_render_scale(void)
                 s_render_scale_name);
         return;
     }
-    scale = (target + base - 1) / base;
-    snprintf(buf, sizeof buf, "RECOMP_GPU_SCALE=%u", scale);
+    scale = (double)target / base;
+    if (scale < 1.0)
+        scale = 1.0;
+    snprintf(buf, sizeof buf, "RECOMP_GPU_SCALE=%g", scale);
     host_putenv(buf);
 }
 
@@ -1634,9 +1639,13 @@ static void load_settings(void)
             if (!_stricmp(section, map[i].section) && !_stricmp(p, map[i].key)) {
                 /* RenderScale by name: resolved after the video modes are
                  * known (resolve_render_scale), since the game's own height
-                 * is 480 or 720 lines depending on them. */
+                 * is 480 or 720 lines depending on them. A name is anything
+                 * but digits and a point: every name starts with a digit
+                 * (720p, 4k), and until 2026-12-05 this tested only the
+                 * first character, so each name went to the toolkit as a
+                 * number (atoi 1080) and drew at the 8x cap. */
                 if (!strcmp(map[i].var, "RECOMP_GPU_SCALE")
-                        && !(*eq >= '0' && *eq <= '9')) {
+                        && eq[strspn(eq, "0123456789.")] != '\0') {
                     snprintf(s_render_scale_name, sizeof s_render_scale_name,
                              "%s", eq);
                     n++;

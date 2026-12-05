@@ -24,7 +24,7 @@ Edits:
      languages (tools/assets/string_table.py), in the fonts of the
      "Choose Boarder" item above it.
   4. Options -> Game Options gains WINDOW (windowed / full screen) and
-     RESOLUTION (720p / 1440p / 4K / 5K, RenderScale 1-4) rows, read from and written to amped2.ini by
+     RESOLUTION (720p / 1080p / 1440p / 4K) rows, read from and written to amped2.ini by
      src/recomp_manual.c (wrappers of 0x001EE6A0, which shows the values,
      and 0x001EE7E0, GameOptions_ComboChanged). Base.rui
      Scenes/Options_Game.scene gets the rows and their value lists, and
@@ -137,12 +137,12 @@ STRINGS = {
         "eng": "Higher is sharper. Takes effect after a restart.",
         "fre": "Plus haut, plus net. Effectif au prochain lancement.",
         "ger": "Höher ist schärfer. Wirkt nach einem Neustart."}),
-    # By the height the picture is drawn at: RenderScale 1-4 times the game's
-    # 1280x720 mode (the default VideoModes; with VideoModes=none the game is
-    # 640x480 and these read high).
+    # By the height the picture is drawn at, written as RenderScale=720p /
+    # 1080p / 1440p / 4k (src/recomp_manual.c): 1, 1.5, 2 and 3 times the
+    # game's 1280x720 mode. The keys keep their old 1x-4x names.
     **{f"GameOptions_Resolution_{n}x": ("GameOptions_Vibration_On", {
         "eng": name, "fre": name, "ger": name})
-       for n, name in ((1, "720p"), (2, "1440p"), (3, "4K"), (4, "5K"))},
+       for n, name in ((1, "720p"), (2, "1080p"), (3, "1440p"), (4, "4K"))},
     # Options and Mods (edits 5 and 6).
     "MainMenu_Options": ("MainMenu_Options", {
         "eng": "OPTIONS AND MODS", "fre": "OPTIONS ET MODS",

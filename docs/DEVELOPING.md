@@ -343,7 +343,7 @@ environment variable that is already set wins over the file.
 |---|---|---|---|
 | `[Display]` | `WindowSize` | `1280x960`, `1920x1080`, … (client area) | `RECOMP_WINDOW_SIZE` |
 | | `WindowMode` | `windowed`, `borderless` (F11 / Alt+Enter toggles) | `RECOMP_WINDOW_MODE` |
-| | `RenderScale` | `1`–`8`, or `720p` (2), `1080p`/`1440p` (3), `4k` (5) | `RECOMP_GPU_SCALE` |
+| | `RenderScale` | `1`–`8` (fractions such as `1.5` too), or `720p` (1), `1080p` (1.5), `1440p` (2), `4k` (3) at 1280x720 | `RECOMP_GPU_SCALE` |
 | | `VideoModes` | comma list of `480p`, `720p`, `1080i`, `widescreen`, or `none` | `RECOMP_VIDEO_MODES` |
 | | `Anisotropic` | `1` (off) to `16` (default) | `RECOMP_GPU_ANISO` |
 | | `FXAA` | `1` on, `0` off (default); most useful at `RenderScale=1` | `RECOMP_GPU_FXAA` |
@@ -369,8 +369,8 @@ no game data is committed. The menu mod (`python tools/mods/menus.py`)
 removes "Multiplayer" from the main menu, adds QUIT GAME at the end, and
 puts WINDOW and RESOLUTION into Options -> Game Options (they read and
 write `amped2.ini`; Window applies at once, Resolution after a restart;
-Resolution shows 720p / 1440p / 4K / 5K, RenderScale 1-4 over the game's
-1280x720 mode). OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX
+Resolution shows 720p / 1080p / 1440p / 4K, written as RenderScale by
+name: 1, 1.5, 2 and 3 times the game's 1280x720 mode). OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX
 LIVE OPTIONS and CREDITS and gains MODS AND GRAPHICS, the Xbox Live
 options screen rewritten with six rows: MODS (OFF / MOD PACKS / HD
 TEXTURES / ALL, written to `[Game] ModPacks` and `TexturePack`, used from
@@ -441,7 +441,11 @@ error is logged as `[LUA] ...` with the file and line.
 
 `RenderScale` renders the game's surfaces at that multiple: 1280×720 with
 the default `VideoModes`, so 3 renders at 3840×2160 (640×480 with
-`VideoModes=none`, so 3 is 1920×1440). The result is scaled into the window,
+`VideoModes=none`, so 3 is 1920×1440). Fractional scales work since
+2026-12-05 (the toolkit rounds every size and rectangle through `gpu_px`):
+1.5 is 1920×1080, and `RenderScale=1080p` resolves to it. Before that the
+names never worked: they start with a digit, so the ini reader passed them
+on as numbers (`atoi("1080p")`), and the toolkit drew at its 8x cap. The result is scaled into the window,
 keeping its 16:9 (or 4:3). On an RTX 2070, ML1 holds ~58 fps at 3× in 720p.
 
 **F3** shows a debug overlay: fps, the game's size and render scale, the
