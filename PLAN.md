@@ -2344,7 +2344,7 @@ RE-Amped2 menus (they are only in amped2.ini and RecompLauncher's settings
 today), and a suite case that plays ML1 the way a player does. Planned
 2026-12-03, to start after the weekly usage reset.
 
-- [ ] **FRAME RATE** (60 / display / 120 / 144 / unlimited) and **SCREEN
+- [x] **FRAME RATE** (60 / display / 120 / 144 / unlimited) and **SCREEN
   SHAPE** (16:9 / 21:9 / 32:9 / window) rows. Game Options has no free
   on-screen slot (a seventh row scrolls the list and the value boxes stay
   with their slots, tools/mods/menus.py), so they need room elsewhere:
@@ -2355,9 +2355,11 @@ today), and a suite case that plays ML1 the way a player does. Planned
   60 / DISPLAY / 120 / 144 / UNLIMITED, `[Display] FrameRate`), applied
   after a restart because the toolkit's three pacers each read the rate
   once; checked in an isolated run (row shown, ini written, 120 Hz after
-  the restart). Both screens now fill their six rows, so **SCREEN SHAPE
-  is still open**: it needs a new screen, a merged row (MOD PACKS and
-  TEXTURE PACK as one), or the toolkit list to scroll value boxes.
+  the restart). **SCREEN SHAPE done the same day:** MOD PACKS and TEXTURE
+  PACK became one MODS row (OFF / MOD PACKS / HD TEXTURES / ALL), and row 1
+  is SCREEN SHAPE (16:9 / 21:9 / 32:9 / WINDOW, `[Display] AspectRatio`,
+  after a restart); checked in an isolated run (rows shown, ini written,
+  21:9 and packs off after the restart).
 - [x] **RESOLUTION** by name instead of 1x-4x, done 2026-12-05: 720p /
   1440p / 4K / 5K, the heights RenderScale 1-4 gives over the game's
   1280x720 mode (whole multiples only, so no 1080p step). The labels are

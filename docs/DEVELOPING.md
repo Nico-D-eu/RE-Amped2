@@ -372,9 +372,10 @@ write `amped2.ini`; Window applies at once, Resolution after a restart;
 Resolution shows 720p / 1440p / 4K / 5K, RenderScale 1-4 over the game's
 1280x720 mode). OPTIONS is renamed OPTIONS AND MODS; its list loses XBOX
 LIVE OPTIONS and CREDITS and gains MODS AND GRAPHICS, the Xbox Live
-options screen rewritten with six rows: MOD PACKS and TEXTURE PACK (OFF /
-ON, written to `[Game] ModPacks` and `TexturePack`, used from the next
-start), UPSCALING (STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM /
+options screen rewritten with six rows: MODS (OFF / MOD PACKS / HD
+TEXTURES / ALL, written to `[Game] ModPacks` and `TexturePack`, used from
+the next start; two OFF / ON rows until 2026-12-05), SCREEN SHAPE (16:9 /
+21:9 / 32:9 / WINDOW, `[Display] AspectRatio`, next start), UPSCALING (STANDARD / FSR) and SHARPENING (OFF / LOW / MEDIUM /
 HIGH = 0 / 0.4 / 0.8 / 1), written to `[Display] Upscale` and `Sharpen` and
 applied at once through the toolkit's `xbox_GpuSetPost`, SNOWMEN AND GAPS
 (`[Game] MarkerDistance`, at once) and FRAME RATE (60 / DISPLAY / 120 / 144

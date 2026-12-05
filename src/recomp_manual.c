@@ -2367,12 +2367,19 @@ void sub_001EE7E0(void)
  * replaced here: it wrote the Live settings, which no one uses now, and the
  * exit (sub_001ED9B0) saves those to the profile unchanged.
  *
- * Rows 0 and 1, each OFF / ON (combo 0 / 1):
- *   0  MOD PACKS     [Game] ModPacks     (mods.json packs, mods\loose)
- *   1  TEXTURE PACK  [Game] TexturePack  (mods\texture_pack)
- * Both are read once at start-up (main.c mod_packs), so they apply after a
- * restart. The environment variable is updated too, so the screen shows
- * the new value when it is opened again.
+ * Row 0, MODS: OFF / MOD PACKS / HD TEXTURES / ALL (combo = packs + 2 *
+ * textures), written to [Game] ModPacks (mods.json packs, mods\loose) and
+ * TexturePack (mods\texture_pack). They were two OFF / ON rows until
+ * 2026-12-05; one row left row 1 for the screen shape. Both are read once
+ * at start-up (main.c mod_packs), so they apply after a restart.
+ *
+ * Row 1, SCREEN SHAPE: 16:9 / 21:9 / 32:9 / WINDOW, [Display] AspectRatio
+ * (see "Wide and ultrawide screens" below). The toolkit reads
+ * RECOMP_ASPECT once (xbox_AspectRatio), so it applies after a restart.
+ * Another shape from amped2.ini (16:10, 3.2) shows as 16:9.
+ *
+ * Rows 0, 1 and 5 update the environment too, so the screen shows the new
+ * value when it is opened again.
  *
  * Rows 2 and 3 (the menu mod binds them to the free item slots 3 and 4):
  *   2  UPSCALING   STANDARD / FSR          [Display] Upscale  bilinear / FSR
@@ -2393,7 +2400,8 @@ void sub_001EE7E0(void)
  * pacer keeps its own copy, so it applies after a restart. Another value
  * from amped2.ini (FrameRate=90) shows as the nearest of the five.
  */
-#define AMPED2_MODS_ROWS    2
+#define AMPED2_OPT_MODS     0
+#define AMPED2_OPT_SHAPE    1
 #define AMPED2_OPT_UPSCALE  2
 #define AMPED2_OPT_SHARPEN  3
 #define AMPED2_OPT_MARKERS  4
@@ -2418,10 +2426,26 @@ static uint32_t amped2_fps_index(void)
 
 static uint32_t amped2_marker_index(void);   /* below, with the markers */
 
-static const struct { const char *key, *var; } k_mods_rows[AMPED2_MODS_ROWS] = {
-    { "ModPacks",    "AMPED2_MOD_PACKS" },
-    { "TexturePack", "AMPED2_TEXTURE_PACK" },
-};
+static const char *const k_shape_names[4] = { "16:9", "21:9", "32:9", "window" };
+
+/* Row 0: packs + 2 * textures, each on unless its switch is "0". */
+static uint32_t amped2_mods_index(void)
+{
+    const char *p = getenv("AMPED2_MOD_PACKS"), *t = getenv("AMPED2_TEXTURE_PACK");
+    return (p && *p == '0' ? 0u : 1u) + (t && *t == '0' ? 0u : 2u);
+}
+
+static uint32_t amped2_shape_index(void)
+{
+    const char *e = getenv("RECOMP_ASPECT");
+    int i;
+    if (e && !strcmp(e, "auto"))
+        return 3;
+    for (i = 1; e && i < 4; i++)
+        if (!strcmp(e, k_shape_names[i]))
+            return (uint32_t)i;
+    return 0;
+}
 
 static const float k_sharpen_levels[4] = { 0.0f, 0.4f, 0.8f, 1.0f };
 static const char *const k_sharpen_names[4] = { "0", "0.4", "0.8", "1" };
@@ -2492,9 +2516,10 @@ void sub_001ED950(void)
             g_eax = amped2_sharpen_level();
         } else if (row == AMPED2_OPT_MARKERS) {
             g_eax = amped2_marker_index();
+        } else if (row == AMPED2_OPT_SHAPE) {
+            g_eax = amped2_shape_index();
         } else {
-            const char *v = getenv(k_mods_rows[row].var);
-            g_eax = (v && *v == '0') ? 0 : 1;
+            g_eax = amped2_mods_index();
         }
         sub_002116F0();                     /* ret 4 */
     }
@@ -2510,10 +2535,15 @@ void sub_001EDF30(void)
     if (count >= 2) {
         row = MEM32(values + 4);
         combo = MEM32(values + 0xC + 4);
-        if (row < AMPED2_MODS_ROWS) {
-            const char *on = combo ? "1" : "0";
-            amped2_ini_set("Game", k_mods_rows[row].key, on);
-            amped2_setenv(k_mods_rows[row].var, on);
+        if (row == AMPED2_OPT_MODS && combo < 4) {
+            const char *packs = combo & 1 ? "1" : "0", *tex = combo & 2 ? "1" : "0";
+            amped2_ini_set("Game", "ModPacks", packs);
+            amped2_ini_set("Game", "TexturePack", tex);
+            amped2_setenv("AMPED2_MOD_PACKS", packs);
+            amped2_setenv("AMPED2_TEXTURE_PACK", tex);
+        } else if (row == AMPED2_OPT_SHAPE && combo < 4) {
+            amped2_setenv("RECOMP_ASPECT", k_shape_names[combo]);
+            amped2_ini_set("Display", "AspectRatio", k_shape_names[combo]);
         } else if (row == AMPED2_OPT_UPSCALE) {
             amped2_set_picture(combo != 0, amped2_sharpen_level());
         } else if (row == AMPED2_OPT_SHARPEN && combo < 4) {
@@ -2522,8 +2552,6 @@ void sub_001EDF30(void)
             amped2_setenv("AMPED2_MARKER_DISTANCE", k_marker_names[combo]);
             amped2_ini_set("Game", "MarkerDistance", k_marker_names[combo]);
         } else if (row == AMPED2_OPT_FPS && combo < 5) {
-            /* The environment too, so the screen shows it when opened again;
-             * the pacers have already read theirs. */
             amped2_setenv("RECOMP_FRAME_RATE", k_fps_names[combo]);
             amped2_ini_set("Display", "FrameRate", k_fps_names[combo]);
         }
