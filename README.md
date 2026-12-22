@@ -93,7 +93,7 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | | Anisotropic filtering, optional FXAA | ✅ |
 | | AMD FSR 1 upscaling and sharpening (Windows) | ✅ |
 | | Widescreen 16:9, with text and menu titles at their own proportions | ✅ |
-| | Ultrawide 21:9 and 32:9 (or any window shape): more of the mountain to the sides, menus and HUD at 16:9 in the middle | ✅ new in 0.6.0 |
+| | Ultrawide 21:9 and 32:9 (or any window shape): more of the mountain to the sides, menus fill the screen with their text at 16:9 in the middle, and the HUD stays 16:9 | ✅ new in 0.6.0 |
 | | Higher frame rates: 60 by default, or your monitor's rate, 120, 144, 240, unlimited (the game keeps its speed) | ✅ new in 0.6.0 |
 | | Rider shadows | ✅ |
 | | Texture packs (replacement textures) | ✅ |
@@ -374,7 +374,7 @@ writes it the first time it starts, with each line commented out. Remove the
 | | `Sharpen` | `0` (off) to `1`; `0.8` with `Upscale=FSR` unless set (Windows) |
 | | `TextAspect` | `1` (default) draws text at its own proportions in 16:9 |
 | | `FrameRate` | `60` (default), `display` (your monitor's refresh rate), a number such as `120` or `144`, or `unlimited`. The game measures its own frame time, so it plays at the same speed; how high it goes depends on your PC |
-| | `AspectRatio` | `16:9` (default), `21:9`, `32:9`, another `width:height`, or `window` (the window's shape). Wider shows more of the mountain to the sides; menus and the HUD stay 16:9 in the middle, with black bars in the menus |
+| | `AspectRatio` | `16:9` (default), `21:9`, `32:9`, another `width:height`, or `window` (the window's shape). Wider shows more of the mountain to the sides; menu text and the HUD stay 16:9 in the middle, and menu backgrounds fill the screen |
 | `[Input]` | `KeyboardPreset` | `default` or `wasd` |
 | | `KeyMap` | your own key bindings, e.g. `A=SPACE\|Z,START=RETURN` |
 | | `DeadZone` | `0` to `0.9` |

@@ -2912,6 +2912,10 @@ void sub_00248FF0(void)
 }
 
 
+static void amped2_gui_mesh1(void);         /* "Wide and ultrawide screens" */
+static void amped2_gui_mesh2(void);
+static void amped2_gui_text(void);
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
     /* A switch, so a miss (most indirect calls) costs a few compares in
@@ -2919,6 +2923,9 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
      * indirect call and took 3% of the game thread (profile 2026-12-05). */
     switch (xbox_va) {
     case 0x00248FF0: return sub_00248FF0;  /* text aspect (vtable 0x0036E518) */
+    case 0x00249B10: return amped2_gui_mesh1;       /* GUI mesh draw */
+    case 0x0024A430: return amped2_gui_mesh2;       /* GUI mesh draw, layered */
+    case 0x00249040: return amped2_gui_text;        /* GUI text: end of a string */
     case AMPED2_QUIT_FN_VA: return amped2_cmd_quit;
     case AMPED2_DEVCHAL_FN_VA: return amped2_cmd_devchal;
     case 0x0010BCB0: return amped2_droppoint_push;  /* drop-point screen: push */
@@ -3129,9 +3136,10 @@ void sub_00292F33(void)
  * presenters), so the world fills the screen at its true proportions with
  * more of it to the sides. The GUI (menus, HUD, text) is laid out for 16:9,
  * so its drawing is squeezed back by 16:9 over the screen's aspect about the
- * centre (SetWorld below): it stays at its own proportions, centred, and
- * backgrounds meant to fill the screen get bars at the sides. Nothing
- * changes at 16:9 or in the 4:3 mode. */
+ * centre (SetWorld below): it stays at its own proportions, centred. What
+ * reaches the 16:9 screen's edges is placed draw by draw ("The GUI's draws"
+ * below): backgrounds fill the screen. Nothing changes at 16:9 or in the 4:3
+ * mode. */
 extern double xbox_AspectRatio(double window_aspect);   /* toolkit, kernel.h */
 
 static int amped2_gui_is_169(void)
@@ -3213,4 +3221,192 @@ void sub_00247D90(void)
         m[12] = k * m[12] + (1.f - k) * s_cx * m[15];
         memcpy((void *)XBOX_PTR(dev + 0x10), m, sizeof m);
     }
+}
+
+/*
+ * The GUI's draws on a wide screen. Everything the GUI puts on the screen goes
+ * through a few functions, all reached by pointer only: two mesh draws
+ * (0x00249B10 and 0x0024A430, ret 8, [esp+4] the mesh, [esp+8] its material)
+ * and the glyph batch's end (0x00249040, thiscall). A mesh is +4 the vertex
+ * stride, +8 the vertex count, +0x14 the vertices' physical address
+ * (position first).
+ *
+ * The squeeze in SetWorld is right for what lies on the 16:9 screen, but not
+ * at its edges: the title parks what it hides just outside them (the save
+ * icon at 1.03-1.17, where 1 is the right edge; the media score with its
+ * unfilled "{0}"), slides menus in from there, and draws backgrounds from
+ * edge to edge. So each draw is placed by where it lands on the 16:9 screen:
+ *   - from edge to edge, or the full height at an edge (backgrounds, film
+ *     strips): no squeeze, so it covers the whole screen;
+ *   - past an edge: moved out by the share of it that is past, so what was
+ *     hidden still is, and what slides in comes from the screen's own edge;
+ *   - a wide piece at an edge (the menu rows' bars, the mountain's picture):
+ *     its outer end goes to the screen's edge as well.
+ * Each rule sets in gradually, so nothing jumps while it moves.
+ * AMPED2_WIDE_EDGES=0 turns this off. AMPED2_GUI_TRACE=<n> logs the first n
+ * different draws with their place: -1 to 1 across the 16:9 screen.
+ */
+extern void sub_00249B10(void);
+extern void sub_0024A430(void);
+extern void sub_00249040(void);
+extern void sub_00248190(void);
+
+typedef struct { float x0, x1, y0, y1; } amped2_gui_box;
+
+static float amped2_ramp(float v, float from, float to)
+{
+    v = (v - from) / (to - from);
+    return v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+}
+
+/* Where n vertices land on the squeezed screen (-1 to 1), through the
+ * device's world * view * projection (+0x110, made current here). */
+static int amped2_gui_bounds(uint32_t va, uint32_t stride, uint32_t n, amped2_gui_box *b)
+{
+    uint32_t dev = MEM32(0x0038CDFC), i;
+    float m[16];
+
+    if (!dev || !n || n > 4096)
+        return 0;
+    if (MEM8(dev + 0x191)) {
+        uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, esi = g_esi;
+        g_esi = dev;
+        g_esp -= 4; MEM32(g_esp) = 0;
+        sub_00248190();
+        g_eax = eax; g_ecx = ecx; g_edx = edx; g_esi = esi;
+    }
+    memcpy(m, (const void *)XBOX_PTR(dev + 0x110), sizeof m);
+    b->x0 = b->y0 = 1e30f;
+    b->x1 = b->y1 = -1e30f;
+    for (i = 0; i < n; i++, va += stride) {
+        float x = MEMF(va), y = MEMF(va + 4), z = MEMF(va + 8);
+        float w = x * m[3] + y * m[7] + z * m[11] + m[15], cx, cy;
+        if (!(w > 1e-6f))
+            return 0;                       /* behind the view: leave it alone */
+        cx = (x * m[0] + y * m[4] + z * m[8] + m[12]) / w;
+        cy = (x * m[1] + y * m[5] + z * m[9] + m[13]) / w;
+        if (cx < b->x0) b->x0 = cx;
+        if (cx > b->x1) b->x1 = cx;
+        if (cy < b->y0) b->y0 = cy;
+        if (cy > b->y1) b->y1 = cy;
+    }
+    return 1;
+}
+
+/* The placement as x' = a * x + b on the squeezed screen; 0 = as it is. The
+ * box is on the squeezed screen, k the squeeze. */
+static int amped2_gui_place(const amped2_gui_box *box, float k, int text, float *a, float *b)
+{
+    float x0 = box->x0 / k, x1 = box->x1 / k, w = x1 - x0, full, l, r, n0, n1;
+
+    *a = 1.f; *b = 0.f;
+    if (x0 >= -0.98f && x1 <= 0.98f && !(w < 0.02f && box->y0 < -0.9f && box->y1 > 0.9f))
+        return 0;                           /* on the screen, off its edges */
+    if (!text) {
+        if (box->y0 < -0.9f && box->y1 > 0.9f && (x0 < -0.98f || x1 > 0.98f || w < 0.02f))
+            full = 1.f;
+        else
+            full = amped2_ramp(-x0 < x1 ? -x0 : x1, 0.98f, 0.995f);
+        if (full > 0.f) {
+            *a = 1.f + full * (1.f / k - 1.f);
+            return 1;
+        }
+    }
+    if (!(w > 1e-5f))
+        return 0;
+    l = amped2_ramp(-1.f - x0, 0.f, w);     /* the share past each edge */
+    r = amped2_ramp(x1 - 1.f, 0.f, w);
+    n0 = k * x0 + (1.f - k) * (r - l);
+    n1 = k * x1 + (1.f - k) * (r - l);
+    if (!text && w > 0.3f) {                /* the outer end to the edge */
+        if (n0 > x0)
+            n0 += (x0 - n0) * amped2_ramp(-x0, 0.98f, 0.995f);
+        if (n1 < x1)
+            n1 += (x1 - n1) * amped2_ramp(x1, 0.98f, 0.995f);
+    }
+    *a = (n1 - n0) / (k * w);
+    *b = n0 - *a * k * x0;
+    return 1;
+}
+
+/* Run one GUI draw placed for the wide screen. */
+static void amped2_gui_draw(void (*gen)(void), int which, uint32_t va, uint32_t stride,
+                            uint32_t n, uint32_t mat)
+{
+    static int trace = -1, on;
+    uint32_t dev = MEM32(0x0038CDFC);
+    double aspect = xbox_AspectRatio(0);
+    float k, a, b, world[16];
+    amped2_gui_box box;
+    int moved = 0;
+
+    if (trace < 0) {
+        const char *e = getenv("AMPED2_WIDE_EDGES");
+        on = !(e && *e == '0');
+        e = getenv("AMPED2_GUI_TRACE");
+        trace = e ? atoi(e) : 0;
+    }
+    if (aspect <= 0 || !dev || !amped2_gui_is_169() || !amped2_gui_bounds(va, stride, n, &box)) {
+        gen();
+        return;
+    }
+    k = (float)((16.0 / 9.0) / aspect);
+    if (trace > 0) {
+        static uint32_t seen[4096];
+        uint32_t tag = va * 31u ^ mat ^ ((uint32_t)(int)(box.x0 / k * 20.f) << 8)
+                     ^ ((uint32_t)(int)(box.y0 * 20.f) << 20), h = tag % 4093u;
+        if (seen[h] != tag) {
+            seen[h] = tag;
+            trace--;
+            fprintf(stderr, "  [GUI] fn%d mesh %08X mat %08X n %u x %.3f %.3f y %.3f %.3f\n",
+                    which, va, mat, n, box.x0 / k, box.x1 / k, box.y0, box.y1);
+        }
+    }
+    if (on && amped2_gui_place(&box, k, which == 3, &a, &b)) {
+        /* clip x' = a * x + b * w, as a change of the world's column 0. The
+         * view * projection (+0xD0) makes clip x from world x alone and an
+         * offset, and clip w from world z and an offset. */
+        uint32_t vp = dev + 0xD0;
+        float p = MEMF(vp), t = MEMF(vp + 0x30), wz = MEMF(vp + 0x2C), w0 = MEMF(vp + 0x3C), m[16];
+        if (p != 0.f) {
+            int r;
+            memcpy(world, (const void *)XBOX_PTR(dev + 0x10), sizeof world);
+            memcpy(m, world, sizeof m);
+            for (r = 0; r < 4; r++)
+                m[r * 4] = a * m[r * 4] + b * wz / p * m[r * 4 + 2]
+                         + ((a - 1.f) * t + b * w0) / p * m[r * 4 + 3];
+            memcpy((void *)XBOX_PTR(dev + 0x10), m, sizeof m);
+            MEM8(dev + 0x191) = 1;
+            moved = 1;
+        }
+    }
+    gen();
+    if (moved) {                            /* the next draw may share the world */
+        memcpy((void *)XBOX_PTR(dev + 0x10), world, sizeof world);
+        MEM8(dev + 0x191) = 1;
+    }
+}
+
+static void amped2_gui_mesh(void (*gen)(void), int which)
+{
+    uint32_t mesh = MEM32(g_esp + 4), stride = MEM32(mesh + 4), data = MEM32(mesh + 0x14);
+
+    if (!data || stride < 12 || stride > 256)
+        gen();
+    else
+        amped2_gui_draw(gen, which, (data & 0x0FFFFFFFu) | 0x80000000u, stride,
+                        MEM32(mesh + 8), MEM32(g_esp + 8));
+}
+
+static void amped2_gui_mesh1(void) { amped2_gui_mesh(sub_00249B10, 1); }
+static void amped2_gui_mesh2(void) { amped2_gui_mesh(sub_0024A430, 2); }
+
+/* The end of a string: +8 counts the nested Begins, and the last End draws
+ * the +0x10 vertices batched at 0x003A8208, 0x18 bytes each. */
+static void amped2_gui_text(void)
+{
+    if (MEM32(g_ecx + 8) == 1 && MEM32(g_ecx + 0x10))
+        amped2_gui_draw(sub_00249040, 3, 0x003A8208u, 0x18, MEM32(g_ecx + 0x10), g_ecx);
+    else
+        sub_00249040();
 }

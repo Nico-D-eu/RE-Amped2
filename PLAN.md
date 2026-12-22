@@ -2301,8 +2301,15 @@ Open:
   while a DirectSound critical section is taken).
 - [ ] Frame rate and screen shape in the RE-Amped2 menus (planned in
   Phase 31, 0.6.4).
-- [ ] The save indicator still draws at the far right on wide screens
-  (outside the 16:9 middle).
+- [x] The save indicator still draws at the far right on wide screens
+  (outside the 16:9 middle). **Fixed 2026-12-22** with the rest of the
+  edges: menus, film strips and the loading screen fill the screen, and
+  what the title parks past the 16:9 edge (the save icon, the media
+  score's `{0}`) stays hidden (`amped2_gui_draw`, recomp_manual.c).
+- [ ] ML1 now and then has a bad ten seconds of pacing: `suite.ps1 -Cases
+  ml1` had 38 resyncs in 5 bursts on the build before 2026-12-22's changes
+  and none on its next run; the build after them had 18, 1 and 8 (limits 15
+  resyncs, 1 burst).
 - [ ] Faster levels at high frame rates: the guest code plus the push-buffer
   executor take ~13 ms a frame in ML1.
 
@@ -2590,12 +2597,14 @@ manages about 19 fps for the same reason.
    D3D's CPU/GPU sync spin `sub_0031EC30`, waiting for the executor), 8%
    asleep, 5% in native `strchr`, about 1% in fault traps. The executor
    sleeps about half the time and the render thread waits 63%, so they
-   have room. Ranking: guest code first (items 9, 6, 5), then the
-   executor's latency to the sync spin (item 7). Spread: no single game
-   function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
+   have room. (The `strchr` was `getenv` in the C runtime, found 2026-12-22
+   with `sample_threads.py --callers strchr`: two switches read on every
+   APU access and every marker. Both are read once now.)
+   Ranking: guest code first (items 9, 6, 5), then the executor's latency
+   to the sync spin (item 7). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2
-   2788986). Next look: who calls `strchr` so often.
+   2788986).
 
 **Low effort:**
 
