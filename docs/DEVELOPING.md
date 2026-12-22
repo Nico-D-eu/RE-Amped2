@@ -1455,6 +1455,17 @@ Switches: `RECOMP_GPU_DEBUG` (D3D11 debug layer), `RECOMP_GPU_ADAPTER=default`
 off until the winding has been checked on screen), `RECOMP_FLIP_INTERVAL=<n>`
 and `RECOMP_FLIP_NOWAIT` (flip pacing), `RECOMP_DVD_SPEED=<KB/s>` (reads take
 disc time), and `RECOMP_GUEST_CPU=<n>` (all guest threads on one CPU).
+`RECOMP_GPU_TIMING=1` prints a `[GPUTIME]` line every 5 s: GPU milliseconds
+a frame per render target, time spent waiting for commands included.
+`RECOMP_GPU_LEAN_SHADERS=0` keeps the general pixel shaders instead of the
+ones made for each draw state (D3D11). `AMPED2_WIDE_EDGES=0` turns off the
+wide-screen menu fixes, and `AMPED2_GUI_TRACE=<n>` logs the first n menu
+pieces and where they were placed.
+
+To test integrated graphics on a laptop with two GPUs: `RECOMP_GPU_ADAPTER=default`,
+`RECOMP_FRAME_RATE=unlimited` and `RECOMP_GPU_SCALE=<n>` (2 is 1440p, 3 is 4K).
+Repeat a run you started with at the end: a laptop that has been busy for
+an hour can slow to half speed.
 
 In game, the main thread spends about 40% of its time in `sub_0031EC30`. That
 function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,

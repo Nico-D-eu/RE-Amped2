@@ -143,8 +143,8 @@ whatever resolution you pick. Two things set how far beyond that it goes:
   commands take most of each frame. More cores don't help much.
 - **Resolution (`RenderScale`, and wider `AspectRatio`) depends on your
   GPU.** The game is light by today's standards, so any dedicated graphics
-  card from the last ten years handles 4K; integrated graphics are the
-  ones that feel it.
+  card from the last ten years handles 4K. Integrated graphics from 2018
+  still hold 60 fps at 1440p, but not at 4K.
 
 Measured on a riding level (ML1, frame rate unlimited, average and slowest
 10 seconds):
@@ -152,7 +152,7 @@ Measured on a riding level (ML1, frame rate unlimited, average and slowest
 | PC | OS | 720p | 1440p | 4K |
 |---|---|---|---|---|
 | Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 80 fps (73) | 84 fps (76) | 83 fps (75) |
-| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 78 fps (70) | 64 fps (57) | not tried |
+| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 74 fps (69) | 67 fps (65) | 46 fps (44) |
 | Galaxy S25 (2025 phone) | Android | 58–60 fps at 60 | | |
 | Huawei Mate 10 Pro (2017 phone) | Android | about 19 fps | | |
 
