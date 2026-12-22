@@ -677,6 +677,25 @@ void sub_0031EC30(void)
  * which the game already handles for an unplugged pad.
  */
 /*
+ * 0x00040A40 / 0x00040B20: the ground under a point -- the highest, and the
+ * nearest to the point's height. Wrapped so that a player-made mountain's
+ * jumps answer as well (mountain.c).
+ */
+extern void sub_00040A40_gen(void);
+extern void sub_00040B20_gen(void);
+extern void amped2_ground_query(void (*level_query)(void), int nearest);
+
+void sub_00040A40(void)
+{
+    amped2_ground_query(sub_00040A40_gen, 0);
+}
+
+void sub_00040B20(void)
+{
+    amped2_ground_query(sub_00040B20_gen, 1);
+}
+
+/*
  * 0x002CDE60: XMV's GetNextFrame(decoder, ?, PXMVSTATUS, ?), stdcall 16.
  * AMPED2_XMV_TRACE=1: the decoder's packet state before the call and the
  * status after, for the first calls and on every change -- why a movie

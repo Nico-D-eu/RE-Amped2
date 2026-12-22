@@ -2194,6 +2194,11 @@ static void mod_packs(void)
         strncat(overlays, one, sizeof overlays - strlen(overlays) - 1);
         snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "textures;", names[i]);
         strncat(packs, one, sizeof packs - strlen(packs) - 1);
+        {
+            extern void amped2_mountain_add(const char *path);
+            snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "mountain.bin", names[i]);
+            amped2_mountain_add(one);
+        }
     }
     strncat(overlays, "mods" HOST_SEPS "build" HOST_SEPS "game", sizeof overlays - strlen(overlays) - 1);
     strncat(packs, "mods" HOST_SEPS "texture_pack", sizeof packs - strlen(packs) - 1);
