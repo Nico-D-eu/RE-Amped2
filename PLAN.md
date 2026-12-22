@@ -2611,7 +2611,8 @@ manages about 19 fps for the same reason.
    is a memory barrier (`docs/DEVELOPING.md`, "Exact fences"). ML1
    uncapped, same build with it off and on: RTX about 73 to 100 fps, Intel
    UHD 630 70 to 92 at 720p and 63 to 81 at 1440p; 4K is limited by the
-   Intel chip and unchanged. Not run on Android/arm64 yet.
+   Intel chip and unchanged. arm64 boots under qemu as before; still to
+   try on a phone.
    The game's main thread now spends 87% in game code, no function above
    7%, so items 9, 6 and 5 are what is left there.
    Also open: lean pixel shaders in the OpenGL renderer (Linux, Steam Deck,
