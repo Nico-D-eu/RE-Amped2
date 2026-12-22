@@ -154,7 +154,13 @@ try {
         $ending = "still running after ${Seconds}s, killed"
     }
 } finally {
-    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    # $null would become an empty string, which newer PowerShell sets rather
+    # than removes: a later run then saw RECOMP_GPU_SHOT_PRESENT as set and
+    # wrote every frame to disk.
+    foreach ($k in $saved.Keys) {
+        if ($null -eq $saved[$k]) { Remove-Item "Env:$k" -ErrorAction Ignore }
+        else { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(5000) | Out-Null }
 }
 

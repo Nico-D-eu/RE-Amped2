@@ -1464,8 +1464,7 @@ pieces and where they were placed.
 
 To test integrated graphics on a laptop with two GPUs: `RECOMP_GPU_ADAPTER=default`,
 `RECOMP_FRAME_RATE=unlimited` and `RECOMP_GPU_SCALE=<n>` (2 is 1440p, 3 is 4K).
-Repeat a run you started with at the end: a laptop that has been busy for
-an hour can slow to half speed.
+Repeat the first run at the end, to catch anything that changed meanwhile.
 
 In game, the main thread spends about 40% of its time in `sub_0031EC30`. That
 function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,
