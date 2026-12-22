@@ -350,7 +350,7 @@ namespace Amped2Installer
             Add(page, hdNote);
             _androidBox = new CheckBox
             {
-                Text = "Also build an Android app (APK) for a phone or tablet with a gamepad",
+                Text = "Also build for Android (a phone, tablet or handheld)",
                 Checked = false,
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, 0),
@@ -931,11 +931,12 @@ namespace Amped2Installer
                 if (r.HdMoviesNote != null)
                     tips.Add(r.HdMoviesNote);
                 if (r.AndroidOnPhone)
-                    tips.Add("RE-Amped2 is on your phone too: start it from the app list and play with a Bluetooth or USB gamepad.");
+                    tips.Add("RE-Amped2 is on your phone too: start it from the app list and play with the on-screen controls or a Bluetooth or USB gamepad.");
                 else if (r.AndroidApk != null && r.AndroidNote == null)
                     tips.Add("The Android app is RE-Amped2.apk in the install folder. Copy it to the phone and open it (allow " +
-                             "installing apps from that source), then copy the game folder to " +
-                             "Android/data/org.reamped2.app/files/game on the phone.");
+                             "installing apps from that source), or install RE-Amped2 there with RecompLauncher. Copy " +
+                             "RE-Amped2-android-pack.zip to the phone too: the app asks for it when it opens. It has your " +
+                             "copy of the game in it, so keep it to yourself.");
                 if (r.AndroidNote != null)
                     tips.Add(r.AndroidNote);
                 tips.AddRange(r.Warnings);

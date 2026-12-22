@@ -93,8 +93,8 @@
       },
       {
         "id": "android",
-        "label": "Also build the Android app",
-        "note": "RE-Amped2.apk for an Android phone or handheld, in the game's folder. Downloads Java, the Android SDK and NDK (about 3 GB) into the game's folder.",
+        "label": "Also build for Android",
+        "note": "RE-Amped2-android-pack.zip in the game's folder (about 4 GB): your game, for the RE-Amped2 app on a phone or handheld. Copy it there and choose it in the app. Downloads Java, the Android SDK and NDK (about 3 GB) while it builds.",
         "args": [
           "--android",
           "--accept-android-licenses"

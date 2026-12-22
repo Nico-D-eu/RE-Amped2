@@ -37,6 +37,7 @@ namespace Amped2Installer
         public string MenuModNote;                       // why the menu improvements were skipped
         public bool HdMoviesReady, HdMoviesStarted;      // tools in place; conversion running
         public string HdMoviesNote;                      // why the HD movies were skipped
+        public string AndroidPack;      // the game for the Android app, one file (make_pack.py)
         public string AndroidApk, AndroidNote;           // the APK built; why it wasn't, or what is left to do
         public bool AndroidOnPhone;
         public List<string> Warnings = new List<string>();
@@ -602,6 +603,13 @@ namespace Amped2Installer
                              "they're done, copy the install folder's mods\\movie_pack folder to " +
                              "Android/data/org.reamped2.app/files/mods on the phone.";
             }
+            else
+            {
+                // No phone connected: one file with everything, for the app
+                // to take on the phone.
+                args += $" -Pack -Game {ProcessRunner.Quote(GameDir)} -Mods {ProcessRunner.Quote(Path.Combine(Dest, "mods"))}";
+            }
+            args += $" -Python {ProcessRunner.Quote(VenvPython)}";
             double frac = 0;
             string last = "";
             int code = ProcessRunner.Run(PowerShellExe, args, Amped2, line =>
@@ -624,6 +632,9 @@ namespace Amped2Installer
                 r.AndroidApk = apk;
                 r.AndroidOnPhone = code == 0 && _o.AndroidToPhone;
             }
+            var pack = Path.Combine(Dest, "RE-Amped2-android-pack.zip");
+            if (code == 0 && !_o.AndroidToPhone && File.Exists(pack))
+                r.AndroidPack = pack;
             if (code == 0 && hdNote != null)
                 r.AndroidNote = hdNote;
             if (code != 0)
