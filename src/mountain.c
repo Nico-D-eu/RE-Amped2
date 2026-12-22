@@ -21,11 +21,14 @@
  * what the ground is made of; they stay as the level's own answer has them,
  * so a jump rides and sounds like the snow it stands on.
  *
- * mountain.bin, little-endian: "A2MT", u32 version (1), the level's box as
- * its collision tree has it (6 floats: how the level is recognised), u32
+ * mountain.bin, little-endian: "A2MT", u32 version (1), the level's name (4
+ * bytes: "ML1"), its box as its collision tree has it (6 floats), u32
  * triangle count, then per triangle three vertices of 3 floats, clockwise or
- * not.
+ * not. The box alone doesn't tell the level: ML1 and ML2 are the same slope,
+ * and so are the other pairs. So the level is the one whose files the game
+ * opened last, and the box only says that the pack fits this copy of it.
  */
+#include <ctype.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -36,6 +39,8 @@
 #include "recomp/gen/recomp_funcs.h"
 #include "host.h"
 
+extern void (*g_xbox_path_hook)(const char *xbox_path);     /* the toolkit's kernel.h */
+
 #define MTN_MAX_FILES 16
 #define MTN_MAX_TRIS  20000
 #define MTN_VERTEX    28            /* the level's vertex: position, normal, colour */
@@ -45,6 +50,7 @@
 
 typedef struct { float v[3][3]; float n[3]; float lo[2], hi[2]; } MtnTri;
 typedef struct {
+    char level[4];
     float box[6];
     int count;
     MtnTri *tri;
@@ -56,6 +62,34 @@ typedef struct {
 
 static Mountain s_mtn[MTN_MAX_FILES];
 static int s_count, s_trace;
+static char s_level[4];                 /* the level loaded, "" before the first */
+static void (*s_prev_hook)(const char *xbox_path);
+
+static int same(const char *a, const char *b, int n)
+{
+    while (n > 0 && toupper((unsigned char)*a) == toupper((unsigned char)*b))
+        a++, b++, n--;
+    return n == 0;
+}
+
+/* Any path the game opens: "D:\\Levels\\ML1\\ML1.gfx" is a level being loaded. */
+static void on_path(const char *path)
+{
+    const char *p;
+    int i;
+
+    if (s_prev_hook)
+        s_prev_hook(path);
+    for (p = path; *p; p++) {
+        if ((*p != '\\' && *p != '/') || strlen(p) != 12 || (p[4] != '\\' && p[4] != '/')
+            || !same(p + 1, p + 5, 3) || !same(p + 8, ".gfx", 4))
+            continue;
+        for (i = 0; i < 3; i++)
+            s_level[i] = (char)toupper((unsigned char)p[1 + i]);
+        return;
+    }
+}
+
 
 static unsigned cell_hash(int cx, int cz)
 {
@@ -102,6 +136,7 @@ void amped2_mountain_add(const char *path)
     if (s_count == MTN_MAX_FILES
         || fread(magic, 1, 4, f) != 4 || memcmp(magic, "A2MT", 4) != 0
         || fread(&version, 4, 1, f) != 1 || version != 1
+        || fread(m->level, 1, 4, f) != 4 || m->level[3] != 0
         || fread(m->box, 4, 6, f) != 6
         || fread(&count, 4, 1, f) != 1 || count == 0 || count > MTN_MAX_TRIS) {
         fprintf(stderr, "  [MOUNTAIN] %s: not a mountain file this version reads\n", path);
@@ -147,31 +182,35 @@ void amped2_mountain_add(const char *path)
         return;
     }
     s_trace = getenv("AMPED2_MOUNTAIN_TRACE") != NULL;
-    fprintf(stderr, "  [MOUNTAIN] %s: %d triangles\n", path, m->count);
-    s_count++;
+    fprintf(stderr, "  [MOUNTAIN] %s: %s, %d triangles\n", path, m->level, m->count);
+    if (!s_count++) {
+        s_prev_hook = g_xbox_path_hook;
+        g_xbox_path_hook = on_path;
+    }
 }
 
-/* The mountain for this level. A level set is {count, ?, ?, level[count]};
- * level+8 is its collision: {cells, ?, nodes, ...}, and the first node starts
- * with the box around the whole level. */
+/* The mountain for this level. A level set is {count, ?, ?,
+ * collision[count]}; a collision is {cells, ?, nodes, ...}, and the first
+ * node starts with the box around the whole level. */
 static Mountain *mountain_for(uint32_t set)
 {
     static uint32_t last_nodes;
     static Mountain *last;
-    uint32_t level, coll, nodes;
+    uint32_t coll, nodes;
     int i, k;
 
     if (!s_count || !set || (int32_t)MEM32(set) <= 0)
         return NULL;
-    level = MEM32(set + 0xC);
-    coll = level ? MEM32(level + 8) : 0;
+    coll = MEM32(set + 0xC);
     nodes = coll ? MEM32(coll + 8) : 0;
     if (!nodes)
         return NULL;
-    if (nodes == last_nodes && last
+    if (nodes == last_nodes && last && memcmp(last->level, s_level, 4) == 0
         && MEMF(nodes) == last->box[0] && MEMF(nodes + 0x14) == last->box[5])
         return last;
     for (i = s_count - 1; i >= 0; i--) {
+        if (memcmp(s_mtn[i].level, s_level, 4) != 0)
+            continue;
         for (k = 0; k < 6 && fabsf(MEMF(nodes + 4 * k) - s_mtn[i].box[k]) < 0.01f; k++)
             ;
         if (k == 6)

@@ -10,13 +10,14 @@ from the player's own copy when the mountain is built into a mod pack.
 
 Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).
 
-- The level set is `[[0x003ACDC8]+0x24]+0x4C`: `{count, ?, ?, level[count]}`.
-  `level+8` is its collision: `{cells, ?, nodes, cell[]}`.
+- The level set is `[[[0x003ACDC8]+0x24]+0x4C]`: `{count, ?, ?,
+  collision[count]}`; a collision is `{cells, ?, nodes, cells' table, ...}`.
 - `nodes` is a tree over the whole level, 48 bytes a node: box (6 floats),
   axis (0-2, -1 in a leaf), split, count, list, two children.
 - A cell is 72 bytes: box, vertex buffer (+0x18), vertex size (+0x1C: 28 for
   the terrain), node count (+0x20), its own tree (+0x24, 40 bytes a node, no
-  count and list), index count (+0x28, u16) and primitive type (+0x2A: 5 a
+  count and list), triangle count (+0x28, u16; a
+  strip's degenerate ones not counted) and primitive type (+0x2A: 5 a
   list, 6 a strip), indices (+0x2C), matrix (+0x30), layer bits (+0x34; 1 is
   the terrain), material (+0x38, +0x3C), powder per vertex (+0x40).
 - `0x00040A40(set, point, layers, hit)` is the highest ground at x, z.
@@ -44,8 +45,8 @@ Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).
   `0x0FFF0001`, the spheres (`42 0F`, centre, radius), 32-byte names and the
   mesh records. `CapitaArt.pgf` in `Objects.gfx` is the simplest whole one:
   one DXT1 256x256 texture with 9 levels, one mesh, a triangle list, 24
-  bytes a vertex (position, normal packed 11:11:10, texture u, v). After its
-  spheres' marker, the triangle count is the u32 at +0xAC and the vertex
+  bytes a vertex (position, normal packed 11:11:10, texture u, v). After the
+  indices, the triangle count is the u32 at +0xAA and the vertex
   count the u32 at +0xFE.
 - **Goals.** `<L>_Challenges.lua`: `HighScore1`-`3` are the pro scores and
   `MediaScore1`-`3` the photo scores, low, medium and high, in `Value`.
