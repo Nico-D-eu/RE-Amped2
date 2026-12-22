@@ -2605,18 +2605,18 @@ manages about 19 fps for the same reason.
    fps on the RTX, the matrix multiply `sub_0002D786` from 6% to under 1%).
    Tried and dropped, no gain: lean vertex shaders, faster full clears,
    upstream 6ad8199 and 3bdc89a.
-   **Next, the largest single item:** the sync spin, 14-18% of the main
-   thread. `sub_0031EC30` waits until the executor has run everything
-   submitted. It can't simply be answered early: the fence mirror tells
-   D3D the GPU is already done, so this wait is what keeps the game from
-   overwriting data that hasn't been drawn. It needs `RECOMP_FENCE_EXACT`
-   plus the NOP software-method interrupt (PGRAPH 0x400704/0x400708).
-   Without that interrupt an exact-fence run still freezes on the way into
-   ML1 (checked again 2026-12-22).
+   **Done 2026-12-22, the largest single item:** the sync spin
+   (`sub_0031EC30`, 14-18% of the main thread). D3D now gets exact fences,
+   the pushbuffer walk answers its software methods in place, and the spin
+   is a memory barrier (`docs/DEVELOPING.md`, "Exact fences"). ML1
+   uncapped, same build with it off and on: RTX about 73 to 100 fps, Intel
+   UHD 630 70 to 92 at 720p and 63 to 81 at 1440p; 4K is limited by the
+   Intel chip and unchanged. Not run on Android/arm64 yet.
+   The game's main thread now spends 87% in game code, no function above
+   7%, so items 9, 6 and 5 are what is left there.
    Also open: lean pixel shaders in the OpenGL renderer (Linux, Steam Deck,
    Android), and about 5 ms more at 4K on the UHD 630.
-   Ranking: guest code first (items 9, 6, 5), then the executor's latency
-   to the sync spin (item 7). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
+   Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2
    2788986).

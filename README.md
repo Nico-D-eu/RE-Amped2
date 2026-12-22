@@ -151,8 +151,8 @@ Measured on a riding level (ML1, frame rate unlimited, average and slowest
 
 | PC | OS | 720p | 1440p | 4K |
 |---|---|---|---|---|
-| Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 80 fps (73) | 84 fps (76) | 83 fps (75) |
-| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 74 fps (69) | 67 fps (65) | 46 fps (44) |
+| Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 97 fps (96) | 103 fps (100) | 101 fps (97) |
+| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 89 fps (85) | 81 fps (77) | 48 fps (46) |
 | Galaxy S25 (2025 phone) | Android | 58–60 fps at 60 | | |
 | Huawei Mate 10 Pro (2017 phone) | Android | about 19 fps | | |
 
@@ -164,8 +164,8 @@ frame rate):
 |---|---|---|
 | Entry | Windows: Core i5-4590 or Ryzen 5 1600, GTX 1050 or RX 560 | 60 fps at 1080p. Little room above 60 |
 | Entry | Linux: Ryzen 5 5500U laptop, Radeon integrated graphics (Mesa) | 60 fps at 720p–1080p |
-| Mid | Windows: Core i5-12400 or Ryzen 5 5600, RTX 3060 or RX 6600 | 60 fps at 4K; about 100 fps uncapped |
-| Mid | Linux: Ryzen 5 5600, Radeon RX 6600 (Mesa) | 60 fps at 1440p–4K; about 100 fps uncapped |
+| Mid | Windows: Core i5-12400 or Ryzen 5 5600, RTX 3060 or RX 6600 | 60 fps at 4K; over 100 fps uncapped |
+| Mid | Linux: Ryzen 5 5600, Radeon RX 6600 (Mesa) | 60 fps at 1440p–4K; over 100 fps uncapped |
 | High | Windows: Ryzen 7 7800X3D or Core i7-13700K, RTX 4070 or better | 4K at 120 fps or more, 21:9 included |
 | High | Linux: Ryzen 7 7700X, Radeon RX 7800 XT (Mesa) | 4K at 120 fps or more |
 

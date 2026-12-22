@@ -286,6 +286,7 @@ extern int  xbox_OhciOwnsAddress(uint32_t xbox_va);
 extern int  xbox_OhciHandleMmio(void *ctx, uint32_t xbox_va);
 
 void amped2_stderr_drain(void);
+void amped2_d3d_fences_init(void);         /* recomp_manual.c */
 
 #if defined(_WIN32)
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
@@ -1739,6 +1740,11 @@ static void amped2_setup(void)
         host_putenv("RECOMP_VBLANK=1");
     if (!getenv("RECOMP_PB_EXEC"))
         host_putenv("RECOMP_PB_EXEC=1");
+    /* D3D is told what the GPU has really done, and runs beside it instead of
+     * waiting for it at every kick (recomp_manual.c, "Exact fences"). 0 for
+     * the old way. */
+    if (!getenv("RECOMP_FENCE_EXACT"))
+        host_putenv("RECOMP_FENCE_EXACT=1");
     if (!getenv("RECOMP_FB_WINDOW"))
         host_putenv("RECOMP_FB_WINDOW=1");
     /* Draw on the GPU (the toolkit's D3D11 backend, nv2a_d3d11.c): about 46
@@ -1878,11 +1884,13 @@ static int amped2_load(void)
      *
      * The device is the static D3D object whose address sits at 0x0032CEF8
      * (it is 0x0032AA60 at runtime); +0x2C is the submitted count and +0x30
-     * points at the semaphore (0x80708000). Everything submitted is complete
-     * as far as this runtime is concerned, so mirroring the count is an honest
-     * acknowledgement. The chain is followed fresh every poll, so registering
+     * points at the semaphore (0x80708000). With exact fences (the default) the
+     * semaphore gets each release as the pushbuffer walk runs it, and D3D's
+     * software methods are answered there too; with RECOMP_FENCE_EXACT=0
+     * everything submitted reads as complete. The chain is followed fresh every poll, so registering
      * before D3D has built it is harmless. Same shape as Wreckless's fence;
      * see xbox_Nv2aMirrorFence in xbox_memory_layout.h. */
+    amped2_d3d_fences_init();
     xbox_Nv2aMirrorFence(0x0032CEF8u, /*put_off=*/0x2Cu, /*get_ptr_off=*/0x30u);
     return 0;
 }

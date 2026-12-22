@@ -1460,14 +1460,17 @@ a frame per render target, time spent waiting for commands included.
 `RECOMP_GPU_LEAN_SHADERS=0` keeps the general pixel shaders instead of the
 ones made for each draw state (D3D11). `AMPED2_WIDE_EDGES=0` turns off the
 wide-screen menu fixes, and `AMPED2_GUI_TRACE=<n>` logs the first n menu
-pieces and where they were placed.
+pieces and where they were placed. `RECOMP_FENCE_EXACT=0` goes back to
+waiting for the pushbuffer walk at every kick, `AMPED2_FRAMES_QUEUED=2` lets
+the game run two frames ahead of the walk, and `AMPED2_QUEUE_TRACE=1` prints
+how many frames are queued (see "Exact fences").
 
 To test integrated graphics on a laptop with two GPUs: `RECOMP_GPU_ADAPTER=default`,
 `RECOMP_FRAME_RATE=unlimited` and `RECOMP_GPU_SCALE=<n>` (2 is 1440p, 3 is 4K).
 Repeat the first run at the end, to catch anything that changed meanwhile.
 
-In game, the main thread spends about 40% of its time in `sub_0031EC30`. That
-function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,
+In game, the main thread spent about 40% of its time in `sub_0031EC30` (until
+2026-12-22; see "Exact fences" below). That function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,
 which is D3D's CPU/GPU sync point. So frame time is roughly game time plus
 executor time. Per frame in ML1: about 800 draws, 2.9 MB of vertex copies,
 3.3 MB of texture hashing, and 5 ms inside `nv2a_d3d11_draw`.
@@ -1768,8 +1771,8 @@ interrupt every timer pass, thousands of trapped-front-end waits.
   - **Walker resyncs.** A reused recorded buffer (0x8264A580) has its jump
     back re-patched for a later call before the walk follows it. The fence
     mirror reports D3D's submitted count, not what was executed.
-    `RECOMP_FENCE_EXACT` reports the executed release (NV097 0x1D70), but
-    boot stalls at frame 306 with it.
+    `RECOMP_FENCE_EXACT` reports the executed release (NV097 0x1D70);
+    boot stalled at frame 306 with it until 2026-12-22 ("Exact fences").
 
 ### Second level crashed: memory never freed (fixed, 2026-10-01)
 
@@ -1797,10 +1800,38 @@ it sets PUT to D3D's write pointer and waits until the walker has consumed
 it (amped2 `5b9c915`). Walker resyncs dropped to zero, and level 2
 (Breckenridge) plays clean.
 
-The faithful alternative is exact fences plus a model of the NOP
-software-method interrupt (PGRAPH trap registers 0x400704/0x400708, with
-write-1-to-clear on 0x400100). That is a later toolkit item
-(`RECOMP_FENCE_EXACT` gets as far as that interrupt).
+Since 2026-12-22 this wait is only used with `RECOMP_FENCE_EXACT=0`. The
+default is the faithful way, below.
+
+### Exact fences: the game and the GPU side by side (2026-12-22)
+
+The fence mirror used to tell D3D that everything submitted was done. What
+kept the game from overwriting data not drawn yet was an accident:
+`sub_0031EC30`, D3D's write-combining flush, waited at every kick until the
+executor had run everything. That wait was 14-18% of the main thread in ML1.
+
+With `RECOMP_FENCE_EXACT` (on by default in `main.c`) D3D gets the truth,
+and the flush is only a memory barrier:
+
+- **Fence word, PGRAPH `0x400B10` and DMA_GET** are written as the walk
+  executes each release and each ring command (`xbox_Nv2aFenceRelease`,
+  `pb_run_body`).
+- **Software methods.** Told the truth, D3D puts a NO_OPERATION with a value
+  in the stream where the GPU should stop and interrupt the CPU. The game's
+  handler is `sub_003225F0` -> `sub_00322830`; the value is type | argument
+  << 5. Types 12-14 patch a recorded pushbuffer (what the wait in
+  `sub_003285F0` was for) and type 5 sets the event that a fence wait
+  sleeps on. `amped2_d3d_software_method` (`recomp_manual.c`) does that work
+  on the walk's own thread at that point of the stream, instead of raising
+  an interrupt and stopping the walk until the game has answered. It runs
+  no guest code, and shares the patch list with the game through atomic
+  operations, as the original does.
+- **Frames queued.** D3D now lets the game run two swaps ahead of the GPU,
+  as on the console, which on top of the render thread's two is 4.0 frames
+  from pad to screen at 60 fps, against 2.8 before. `d3d_queue_limit` starts
+  the next frame once the walk has finished the previous swap: 2.6-2.7.
+
+`RECOMP_GPU=upstream` reports no releases, so it keeps the old way.
 
 ### Loading screen black (fixed, 2026-10-01)
 

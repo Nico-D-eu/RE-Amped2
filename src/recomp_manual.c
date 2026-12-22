@@ -395,6 +395,66 @@ int g_amped2_skip_movies = 0;
 extern void sub_0031C4B0_gen(void);
 extern void xbox_PresentPace(void);
 
+/* One frame of the title's work alongside the graphics, no more.
+ *
+ * With exact fences D3D lets the title run two swaps ahead of the GPU, as on
+ * the console, and the render thread holds two more frames for the display:
+ * 4.0 frames between the pad and the screen at 60 fps, against 2.8 when
+ * every kick waited for the walk. So the next frame starts once the walk is
+ * done with the previous swap, as it did then. AMPED2_FRAMES_QUEUED=2 leaves it
+ * to D3D.
+ *
+ * AMPED2_QUEUE_TRACE=1: a line every 600 swaps with how many frames lie
+ * between the title and the display as the next frame starts. */
+extern int nv2a_d3d11_frames_in_flight(void);
+extern int xbox_Nv2aFenceExact(void);
+extern uint32_t nv2a_pb_flips_done(void);
+extern uint32_t nv2a_pb_wait_flips(uint32_t swaps, uint32_t ms);
+
+static void d3d_queue_limit(void)
+{
+    static int queued = -1, trace;
+    static uint32_t swaps, walk[5], show[5], sum, n;
+    uint32_t done, w, r;
+    int f;
+
+    if (queued < 0) {
+        const char *e = getenv("AMPED2_FRAMES_QUEUED");
+        queued = e && atoi(e) > 0 ? atoi(e) : 1;
+        trace = getenv("AMPED2_QUEUE_TRACE") != NULL;
+        swaps = nv2a_pb_flips_done();
+    }
+    swaps++;
+    if (xbox_Nv2aFenceExact()) {
+        done = nv2a_pb_wait_flips(swaps - (uint32_t)queued, 100);
+        /* A swap that queued no flip, or a walk that is stuck: count again
+         * from here rather than wait at every swap. */
+        if ((int32_t)(done - (swaps - (uint32_t)queued)) < 0)
+            swaps = done + (uint32_t)queued;
+    } else {
+        done = nv2a_pb_flips_done();
+    }
+    if ((int32_t)(swaps - done) < 0)
+        swaps = done;
+    if (!trace)
+        return;
+    w = swaps - done;
+    f = nv2a_d3d11_frames_in_flight();
+    r = f > 0 ? (uint32_t)f : 0;
+    walk[w > 4 ? 4 : w]++;
+    show[r > 4 ? 4 : r]++;
+    sum += w + r;
+    if (++n == 600) {
+        fprintf(stderr, "  [QUEUE] 600 swaps: %.2f frames queued; walk behind by"
+                " 0..4+: %u %u %u %u %u; waiting to be shown: %u %u %u %u %u\n",
+                sum / 600.0, walk[0], walk[1], walk[2], walk[3], walk[4],
+                show[0], show[1], show[2], show[3], show[4]);
+        memset(walk, 0, sizeof walk);
+        memset(show, 0, sizeof show);
+        sum = n = 0;
+    }
+}
+
 void sub_0031C4B0(void)
 {
     /* Opt-in (RECOMP_PACE_PRESENT=1). Measured in ML1: pacing here, before
@@ -406,6 +466,7 @@ void sub_0031C4B0(void)
     if (on)
         xbox_PresentPace();
     sub_0031C4B0_gen();
+    d3d_queue_limit();
 }
 
 /*
@@ -427,8 +488,12 @@ void sub_0031C4B0(void)
  * it consumed (DMA_GET == PUT). Every earlier call of the buffer has then
  * run with its own patch. RECOMP_PB_PATCH_NOWAIT=1 restores the old
  * behaviour.
+ *
+ * With exact fences (RECOMP_FENCE_EXACT, below) D3D knows how far the GPU
+ * is and makes the console's choice itself, so there is nothing to wait for.
  */
 extern void sub_003285F0_gen(void);
+extern int xbox_Nv2aFenceExact(void);
 
 #define AMPED2_D3D_DEVICE_PTR 0x0032CEF8u
 #define AMPED2_NV2A_DMA_PUT   0xFD800040u
@@ -438,7 +503,7 @@ void sub_003285F0(void)
 {
     static int nowait = -1;
     if (nowait < 0)
-        nowait = getenv("RECOMP_PB_PATCH_NOWAIT") != NULL;
+        nowait = getenv("RECOMP_PB_PATCH_NOWAIT") != NULL || xbox_Nv2aFenceExact();
     if (!nowait) {
         uint32_t dev = MEM32(AMPED2_D3D_DEVICE_PTR);
         uint32_t put = dev ? (MEM32(dev) & 0x0FFFFFFFu) : 0;
@@ -463,6 +528,141 @@ void sub_003285F0(void)
         }
     }
     sub_003285F0_gen();
+}
+
+/*
+ * Exact fences: D3D and the GPU side by side.
+ *
+ * With RECOMP_FENCE_EXACT the toolkit's fence word and GET say what the
+ * pushbuffer walk has really executed. Told the truth, D3D does what it does
+ * on the console: where something has to happen when the GPU gets to a
+ * point, it puts a NO_OPERATION with a value there, the GPU stops and
+ * interrupts, and the PGRAPH handler (0x003225F0 -> 0x00322830) does it. The
+ * value is type | argument << 5. Here the walk's own thread does it at that
+ * point of the stream, so there is no interrupt to wait for.
+ *
+ *    5   KeSetEvent on the event a fence wait sleeps on (miniport + 0x1A4)
+ *   12   patch, for the entry at argument | 0x80000000 (in the ring)
+ *   13   patch, for entry `argument` of the 64 at device + 0x260
+ *   14   as 12, without the count
+ *
+ * 1 is the swap, which the executor's FLIP_STALL handles, and 11 does
+ * nothing on the console either. 7 (a callback the title queued), 8 and 9
+ * (GPU registers nothing here reads back) have been no-ops all along.
+ */
+extern void xbox_SetGuestEvent(uint32_t va);
+extern int xbox_Nv2aFenceExact(void);
+
+#define AMPED2_D3D_PATCH_COUNT  0x0032AAACu     /* device + 0x4C */
+#define AMPED2_D3D_PATCH_TABLE  0x0032ACC0u     /* device + 0x260 */
+#define AMPED2_D3D_MINIPORT_EVT 0x1DBCu         /* from the device pointer */
+
+static uint32_t d3d_xchg(uint32_t va, uint32_t v)
+{
+    uint32_t old;
+
+    do
+        old = MEM32(va);
+    while (RECOMP_ATOMIC_CAS32(XBOX_PTR(va), old, v) != old);
+    return old;
+}
+
+/* sub_003285F0 without guest registers. An entry: +0 the ring address to
+ * return to and flags, +4 the next entry (0 none yet, -1 done), +8 where the
+ * buffer's jump back is, +C the fixup data, +10 the buffer. The title adds
+ * to the list with a compare-and-swap on +4 while this runs, and reuses an
+ * entry once +0's 0x40000000 is clear, so those two go last. */
+static void amped2_d3d_patch(uint32_t e)
+{
+    unsigned guard = 0;
+
+    while (e != 0 && e != 0xFFFFFFFFu && guard++ < 4096) {
+        uint32_t head = MEM32(e), next;
+
+        MEM32(MEM32(e + 8)) = (head & 0x0FFFFFFFu) + 1u;
+        if (head & 0x20000000u) {
+            uint32_t at = MEM32(e + 0xC), base = MEM32(e + 0x10), n;
+            while ((n = MEM32(at)) != 0xFFFFFFFFu) {
+                memcpy((void *)XBOX_PTR(MEM32(at + 4) + base),
+                       (const void *)XBOX_PTR(at + 8), n);
+                at += 8 + n;
+            }
+        }
+        next = d3d_xchg(e + 4, 0xFFFFFFFFu);
+        if (head & 0x80000000u)
+            d3d_xchg(e, head & 0xBFFFFFFFu);
+        e = next;
+    }
+}
+
+static void amped2_d3d_software_method(uint32_t value)
+{
+    static unsigned seen[32];
+    uint32_t type = value & 0x1Fu, arg = value >> 5;
+
+    if (seen[type]++ == 0)
+        fprintf(stderr, "  [D3D] software method %u (value %08X)\n", type, value);
+    if (!xbox_Nv2aFenceExact())
+        return;
+    switch (type) {
+    case 5: {
+        uint32_t dev = MEM32(AMPED2_D3D_DEVICE_PTR);
+        if (dev)
+            xbox_SetGuestEvent(dev + AMPED2_D3D_MINIPORT_EVT);
+        break;
+    }
+    case 12:
+        (void)RECOMP_ATOMIC_ADD32(XBOX_PTR(AMPED2_D3D_PATCH_COUNT), -1);
+        amped2_d3d_patch(arg | 0x80000000u);
+        break;
+    case 13:
+        (void)RECOMP_ATOMIC_ADD32(XBOX_PTR(AMPED2_D3D_PATCH_COUNT), -1);
+        amped2_d3d_patch(AMPED2_D3D_PATCH_TABLE + arg * 20u);
+        break;
+    case 14:
+        amped2_d3d_patch(arg | 0x80000000u);
+        break;
+    default:
+        break;
+    }
+}
+
+void amped2_d3d_fences_init(void)
+{
+    extern void nv2a_pb_set_software_method(void (*fn)(uint32_t value));
+
+    nv2a_pb_set_software_method(amped2_d3d_software_method);
+}
+
+/*
+ * 0x0031EC30: D3D's write-combining flush, before it moves PUT: set PFB
+ * 0x100410 bit 16 and wait for the GPU to clear it. On the console that takes
+ * microseconds and says nothing about how far the GPU is. Here the walk
+ * cleared it only once it had run everything submitted, 14-18% of the main
+ * thread in ML1 -- and with fences that always read as done, that wait was
+ * all that kept the title from writing over data not drawn yet. Exact
+ * fences do that properly, so what is left is the ordering: the commands
+ * have to be visible before PUT is. eax ends as the register base; ecx is
+ * scratch. AMPED2_D3D_FLUSH_WAIT=1 keeps the wait.
+ */
+extern void sub_0031EC30_gen(void);
+
+void sub_0031EC30(void)
+{
+    static int wait = -1;
+
+    if (wait < 0)
+        wait = !xbox_Nv2aFenceExact() || getenv("AMPED2_D3D_FLUSH_WAIT") != NULL;
+    if (wait) {
+        sub_0031EC30_gen();
+        return;
+    }
+    {
+        uint32_t full_barrier = 0;
+        (void)RECOMP_ATOMIC_ADD32(&full_barrier, 0);
+    }
+    g_eax = MEM32(MEM32(AMPED2_D3D_DEVICE_PTR) + 0x1C18u);
+    g_esp += 4; /* ret */
 }
 
 /*
