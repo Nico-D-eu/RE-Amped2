@@ -2441,6 +2441,7 @@ static uint32_t amped2_fps_index(void)
 }
 
 static uint32_t amped2_marker_index(void);   /* below, with the markers */
+static volatile float g_marker_scale = -1.0f; /* the setting; -1 = not read yet */
 
 static const char *const k_shape_names[4] = { "16:9", "21:9", "32:9", "window" };
 
@@ -2566,6 +2567,7 @@ void sub_001EDF30(void)
             amped2_set_picture(amped2_upscale_on(), combo);
         } else if (row == AMPED2_OPT_MARKERS && combo < 4) {
             amped2_setenv("AMPED2_MARKER_DISTANCE", k_marker_names[combo]);
+            g_marker_scale = -1.0f;         /* read it again */
             amped2_ini_set("Game", "MarkerDistance", k_marker_names[combo]);
         } else if (row == AMPED2_OPT_FPS && combo < 5) {
             amped2_setenv("RECOMP_FRAME_RATE", k_fps_names[combo]);
@@ -2632,15 +2634,24 @@ static int amped2_marker_always(const char *e)
     return e && (e[0] | 0x20) == 'a';
 }
 
-/* The factor the size limits are divided by; 0 = no limit ("always"). */
+/* The factor the size limits are divided by; 0 = no limit ("always").
+ * Kept until the menu row changes it: this runs for every marker's size test,
+ * and getenv searches the whole environment (1.5% of the game thread in ML1,
+ * profile 2026-12-22). */
 static float amped2_marker_scale(void)
 {
-    const char *e = getenv("AMPED2_MARKER_DISTANCE");
-    float v;
-    if (amped2_marker_always(e))
-        return 0.0f;
-    v = (e && *e) ? (float)atof(e) : 1.0f;
-    return v < 1.0f ? 1.0f : v > 8.0f ? 8.0f : v;
+    float v = g_marker_scale;
+    if (v < 0.0f) {
+        const char *e = getenv("AMPED2_MARKER_DISTANCE");
+        if (amped2_marker_always(e)) {
+            v = 0.0f;
+        } else {
+            v = (e && *e) ? (float)atof(e) : 1.0f;
+            v = v < 1.0f ? 1.0f : v > 8.0f ? 8.0f : v;
+        }
+        g_marker_scale = v;
+    }
+    return v;
 }
 
 /* The setting as the menu row's value: Normal, Far, Very far, Always. */

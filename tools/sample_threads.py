@@ -226,6 +226,52 @@ def symbolize(hproc, addr):
     return name, where, label
 
 
+def print_callers(hproc, pid, wanted, samples, interval):
+    """Who calls a function on the busiest game thread.
+
+    Samples that thread's whole native stack and, for each sample whose
+    innermost frame is `wanted`, counts the chain above it. The offsets into
+    the symbol are printed too: a system DLL without a PDB has export names
+    only, so a large offset means the name is a neighbour's, not the
+    function's."""
+    game = collections.Counter()
+    names = {}
+
+    def name_of(pc):
+        if pc not in names:
+            names[pc] = symbolize(hproc, pc)
+        return names[pc]
+
+    for _ in range(40):
+        for tid in threads_of(pid):
+            r = sample_rip(tid)
+            if r and name_of(r[0])[1].startswith("recomp_"):
+                game[tid] += 1
+        time.sleep(0.02)
+    if not game:
+        sys.exit("no thread is in recompiled code")
+    tid = game.most_common(1)[0][0]
+    total, leaf, chains, offs = 0, collections.Counter(), collections.Counter(), collections.Counter()
+    for _ in range(samples):
+        pcs = native_stack(hproc, tid)
+        if pcs:
+            total += 1
+            fn, _, off = name_of(pcs[0])[0].partition("+")
+            leaf[fn] += 1
+            if fn == wanted:
+                offs[off] += 1
+                chains[" < ".join("%s[%s]" % (name_of(pc)[0], name_of(pc)[1])
+                                  for pc in pcs[1:7])] += 1
+        time.sleep(interval)
+    print("\nthread %d: %d stacks, %s innermost in %d (%.1f%%)"
+          % (tid, total, wanted, leaf[wanted], 100.0 * leaf[wanted] / max(1, total)))
+    print("  innermost: " + ", ".join("%s %.1f%%" % (f, 100.0 * n / total)
+                                      for f, n in leaf.most_common(15)))
+    print("  offsets into it: " + ", ".join("%s x%d" % o for o in offs.most_common(12)))
+    for c, n in chains.most_common(12):
+        print("  %4d  %s" % (n, c))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -243,6 +289,8 @@ def main():
                          "keeping the frames in recompiled or runtime code")
     ap.add_argument("--all-frames", action="store_true",
                     help="with --stacks, keep every frame (system DLLs too)")
+    ap.add_argument("--callers", metavar="FUNCTION",
+                    help="only show who calls FUNCTION on the busiest game thread")
     args = ap.parse_args()
 
     proc = None
@@ -269,9 +317,15 @@ def main():
     if not dbg.SymInitialize(hproc, os.path.dirname(EXE).encode(), True):
         sys.exit("SymInitialize failed: %d" % ctypes.get_last_error())
 
+    dbg.SymFunctionTableAccess64.restype = ctypes.c_void_p
+    dbg.SymGetModuleBase64.restype = ctypes.c_uint64
+    if args.callers:
+        print_callers(hproc, pid, args.callers, args.samples, args.interval)
+        dbg.SymCleanup(hproc)
+        if proc:
+            proc.kill()
+        return
     if args.stacks:
-        dbg.SymFunctionTableAccess64.restype = ctypes.c_void_p
-        dbg.SymGetModuleBase64.restype = ctypes.c_uint64
         for tid in threads_of(pid):
             frames = native_stack(hproc, tid)
             named = []
