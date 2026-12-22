@@ -2419,28 +2419,27 @@ today), and a suite case that plays ML1 the way a player does. Planned
 
 ### Phase 32: 0.7.0, the next major version (roadmap, 2026-12-04)
 
-**Goal:** RE-Amped2 on more platforms through one portable renderer, the
-game on the PS5, and smoother play on modest hardware. Decided with the
-maintainer on 2026-12-04 (the update at the top of this file).
+**Goal:** RE-Amped2 on more platforms through one portable renderer, and
+smoother play on modest hardware. Decided with the maintainer on
+2026-12-04 (the update at the top of this file).
 
-**Order.** Cheap items that inform the rest come first. The PS5 track
-runs beside the renderer work, because its first milestone needs no GPU.
+**Update 2026-12-22 (maintainer): the PS5 is not part of the next
+release.** Its work stays on branches of its own (`after-064` here,
+`ps5-runtime` in the toolkit) and Phase 14 goes on after it. The next
+release has the speed work (Phase 35), Android with touch controls
+(Phase 34) and what is ready of the items below.
+
+**Order.** Cheap items that inform the rest come first.
 
 1. **Profile ML1** (Phase 35, step 1). One session. It ranks the speed
-   work, and the PS5 and phones are where CPU cost matters most.
+   work, and phones are where CPU cost matters most.
 2. **Renderer split** (Phase 12, step 3): a front end that turns NV2A
    state into abstract draws, and back ends under it. D3D11 and GL move
    onto it first, with no change in behaviour (the suite stays green).
    Both Vulkan and the PS5's GPU back end build on it.
 3. **Vulkan back end** (Phase 22): Linux and Android first (real
    hardware, not WSL), then macOS through MoltenVK (Phase 36).
-4. **PS5 track** (Phase 14), beside steps 2 and 3:
-   - the research spike, written up in `docs/ps5.md` (go/no-go);
-   - the FreeBSD platform layer, starting from the Linux build's POSIX
-     code;
-   - milestone P1: the title screen with the software rasteriser, on the
-     maintainer's PS5.
-   The GPU back end (P2, P3) likely lands after 0.7.0, as its own release.
+4. ~~PS5 track~~ (Phase 14): moved out of this release, see above.
 5. **RecompLauncher and Android** (Phase 34): more leaderboards, the
    Android launcher, touch controls. Small items, taken whenever a release
    goes out.
@@ -2450,7 +2449,8 @@ runs beside the renderer work, because its first milestone needs no GPU.
    can come earlier.
 
 **Not in 0.7.0:** practice save state (dropped), our own online scores
-(replaced by RecompLauncher), Xbox Dev Mode (on hold), the RecompLauncher
+(replaced by RecompLauncher), the PS5 (its own branches, see above),
+Xbox Dev Mode (on hold), the RecompLauncher
 mods loader (waits for the launcher team), split-screen (Phase 19; after
 the renderer split, which per-viewport state needs anyway), new content
 (Phase 8).
@@ -2513,7 +2513,11 @@ waitlist, 2026-12).
    Phase 23's session lifecycle (run end, results screen).
 2. **More boards** from the same hook, if the hub takes them: per-level
    high score and photo score.
-3. **The Android launcher.** RecompLauncher's docs (checked 2026-12-04)
+3. **The Android launcher.** **Built (2026-12-22, `docs/android.md`):** an app
+   without the game in it, which a release can carry, and a pack the player
+   makes on a PC. Open: the release signing key, and the Save Door class,
+   whose licence has to be asked for. The original note:
+   RecompLauncher's docs (checked 2026-12-04)
    cover Android only for cloud saves: `android_saves`,
    `android_saves_shared` (shared storage only), and the "Save Door", a
    `ContentProvider` class (`com.recomplauncher.savedoor.RecompSaveDoor`)
@@ -2529,7 +2533,10 @@ waitlist, 2026-12).
    shape: the PC launcher's setup builds it (the `android` option on
    branch `launcher-hub-features`) and the Android launcher installs and
    starts it.
-4. **Touch controls** (Phase 27 open item). A phone launcher's players
+4. **Touch controls** (Phase 27 open item). **Built (2026-12-22):** left
+   stick, A/B/X/Y and a trigger above each; in the air the four buttons are
+   the right stick. Still to try on a phone.
+   The original note: A phone launcher's players
    will expect them. An on-screen pad drawn by the host over the game,
    feeding the emulated Duke pad; layout and opacity in amped2.ini.
 5. **Rumble on Android 14+:** SDL's HIDAPI fails over the receiver-export
@@ -2537,7 +2544,9 @@ waitlist, 2026-12).
 6. **SDL2 to SDL3** (RecompLauncher recommends SDL3 for input): better
    Android and macOS support. Toolkit work; keep SDL2 builds working until
    SDL3 is in every installer path.
-7. **A signing key that survives a new install folder.** Today an APK
+7. **A signing key that survives a new install folder.** **Solved for the
+   published app (2026-12-22):** one release key, and new code arrives as a
+   pack. The original note: Today an APK
    built from another PC (or a new install folder) has a new key, and
    installing it wipes the phone's save. Keep the keystore with the
    player's saves, or let the installer import an existing one.
@@ -2615,8 +2624,11 @@ manages about 19 fps for the same reason.
    try on a phone.
    The game's main thread now spends 87% in game code, no function above
    7%, so items 9, 6 and 5 are what is left there.
-   Also open: lean pixel shaders in the OpenGL renderer (Linux, Steam Deck,
-   Android), and about 5 ms more at 4K on the UHD 630.
+   **OpenGL has the lean shaders too (2026-12-22, toolkit "OpenGL: lean
+   pixel shaders"):** about 16% less GPU time a frame in the menu at 6x on
+   an RTX 2070 under WSLg (9.28 against 11.10 ms); no difference where the
+   CPU is the limit. Not measured on a phone.
+   Also open: about 5 ms more at 4K on the UHD 630.
    Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2
