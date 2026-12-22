@@ -1,0 +1,679 @@
+r"""Player-made mountains: from a mountain's JSON file to a mod pack.
+
+    python tools/mods/mountain.py check FILE...
+    python tools/mods/mountain.py build FILE [--project DIR]
+    python tools/mods/mountain.py remove ID   [--project DIR]
+
+A mountain (tools/mountain-editor makes them, docs/mountains.md describes
+them) says what stands where on one of the game's slopes, who made it and
+what its score goals are. It has nothing of the game's in it. `build` puts it
+on the player's own copy: it reads the level's snow from game\Levels, sets
+the things on it and writes the pack mods\packs\mountain-<id>\:
+
+- mountain.bin: the surfaces that can be ridden (src/mountain.c);
+- loose\Levels\<L>\<L>.res\<L>.rl: the level's rails and the mountain's;
+- loose\Objects\Objects.gfx\REA_Mountain_<L>.pgf: what it all looks like,
+  this project's own shapes and texture in the game's model format;
+- <L>_ScriptedObjectsMap.scm.lua: the level's script, which also places that
+  model;
+- <L>_Challenges.lua: the mountain's goals in the place of the level's pro
+  and photo scores.
+
+Nothing made here from the game's files goes into git or into a mountain.
+"""
+import argparse
+import json
+import math
+import re
+import shutil
+import struct
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FORMAT, VERSION = "re-amped2-mountain", 1
+LEVELS = ("ML1", "ML2", "LX1", "LX2", "BR1", "BR2", "BR3", "BR4", "BK1", "BK2",
+          "AU1", "AU2", "HD1", "HD2", "NZ1")
+RANKS = ("low", "medium", "high")
+MAX_ITEMS, MAX_BYTES = 300, 256 * 1024
+SUNK = 0.04             # metres an element's edge sits under the snow
+
+# Per kind: the sizes it takes, as (smallest, largest, default) in metres
+# (curve is a share). The editor's page has the same table.
+KINDS = {
+    "jump":      {"length": (3, 40, 12), "width": (2, 40, 8), "height": (0.5, 12, 3), "curve": (0, 1, 0.5)},
+    "tabletop":  {"length": (8, 80, 30), "width": (2, 40, 8), "height": (0.5, 12, 3), "top": (1, 60, 10)},
+    "roller":    {"length": (4, 60, 14), "width": (2, 40, 10), "height": (0.3, 6, 1.5)},
+    "quarter":   {"width": (4, 60, 14), "height": (1, 8, 4)},
+    "halfpipe":  {"length": (10, 200, 60), "width": (8, 40, 16), "height": (1, 8, 4)},
+    "box":       {"length": (1, 60, 10), "width": (0.5, 20, 1.5), "height": (0.2, 6, 0.8)},
+    "rail":      {"length": (2, 80, 12), "height": (0.2, 6, 0.8), "endHeight": (0.2, 10, 0.8)},
+}
+
+
+# ---- the file ----------------------------------------------------------------
+
+def problems(m):
+    """Everything wrong with a mountain, as sentences. Strict: a file somebody
+    else wrote is only data that is known here, and nothing else."""
+    out = []
+
+    def bad(text):
+        out.append(text)
+
+    def number(v, lo, hi, what):
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            bad("%s has to be a number" % what)
+        elif not lo <= v <= hi:
+            bad("%s is %g, outside %g to %g" % (what, v, lo, hi))
+
+    def text(v, most, what):
+        if not isinstance(v, str) or not v.strip():
+            bad("%s is missing" % what)
+        elif len(v) > most:
+            bad("%s is longer than %d characters" % (what, most))
+        elif not all(c.isprintable() for c in v) or any(c in '<>"\\`{}[]' for c in v):
+            bad("%s has characters that aren't allowed" % what)
+
+    def only(d, keys, what):
+        for k in sorted(set(d) - set(keys)):
+            bad("%s has an unknown field: %s" % (what, str(k)[:40]))
+
+    if not isinstance(m, dict):
+        return ["not a mountain file"]
+    if m.get("format") != FORMAT:
+        return ['not a mountain file ("format" is not "%s")' % FORMAT]
+    if m.get("version") != VERSION:
+        return ["made for version %s of the format; this tool reads version %d"
+                % (str(m.get("version"))[:10], VERSION)]
+    only(m, ("format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items"),
+         "the mountain")
+    text(m.get("name"), 40, "the mountain name")
+    text(m.get("creator"), 40, "the creator")
+    if m.get("type") == "event":
+        bad("events can't be built yet, only regular mountains")
+    elif m.get("type") != "regular":
+        bad('the type has to be "regular"')
+    if m.get("level") not in LEVELS:
+        bad("the level has to be one of " + ", ".join(LEVELS))
+    for key, what in (("proScores", "pro score"), ("photoScores", "photo score")):
+        s = m.get(key)
+        if not isinstance(s, dict):
+            bad("the %ss are missing" % what)
+            continue
+        only(s, RANKS, "the %ss" % what)
+        n = len(out)
+        for r in RANKS:
+            number(s.get(r), 1, 10000000, "the %s %s" % (r, what))
+            if isinstance(s.get(r), float) and s[r] % 1:
+                bad("the %s %s has to be a whole number" % (r, what))
+        if len(out) == n and not s["low"] < s["medium"] < s["high"]:
+            bad("the %ss have to rise from low to high" % what)
+    items = m.get("items")
+    if not isinstance(items, list) or not items:
+        bad("nothing is placed on it")
+        return out
+    if len(items) > MAX_ITEMS:
+        bad("%d things are placed; the most is %d" % (len(items), MAX_ITEMS))
+        return out
+    for i, it in enumerate(items, 1):
+        if not isinstance(it, dict) or it.get("kind") not in KINDS:
+            bad("item %d is of an unknown kind" % i)
+            continue
+        what = "item %d (%s)" % (i, it["kind"])
+        sizes = KINDS[it["kind"]]
+        only(it, ["kind", "x", "z", "rotation", "lift"] + list(sizes), what)
+        number(it.get("x"), -10000, 10000, what + ": x")
+        number(it.get("z"), -10000, 10000, what + ": z")
+        number(it.get("rotation", 0), -360, 360, what + ": rotation")
+        number(it.get("lift", 0), -5, 10, what + ": lift")
+        for k, (lo, hi, _) in sizes.items():
+            if k in it:
+                number(it[k], lo, hi, what + ": " + k)
+        if it["kind"] == "tabletop" and not out and size(it, "top") > size(it, "length") - 4:
+            bad(what + ": the top has to leave 4 m for the way up and down")
+        if it["kind"] == "halfpipe" and not out and size(it, "width") < 2 * size(it, "height") + 1:
+            bad(what + ": too narrow for walls that high")
+    return out
+
+
+def size(it, key):
+    return float(it.get(key, KINDS[it["kind"]][key][2]))
+
+
+def load(path):
+    raw = Path(path).read_bytes()
+    if len(raw) > MAX_BYTES:
+        raise ValueError("larger than %d KB" % (MAX_BYTES // 1024))
+    try:
+        m = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
+        raise ValueError("not a JSON file (%s)" % e)
+    wrong = problems(m)
+    if wrong:
+        raise ValueError("\n  ".join(wrong))
+    return m
+
+
+def mountain_id(m):
+    return re.sub(r"[^a-z0-9]+", "-", m["name"].lower()).strip("-")[:40] or "unnamed"
+
+
+# ---- the level's snow ----------------------------------------------------------
+
+class Terrain:
+    """The ground of a level, from its .pgf (docs/mountains.md)."""
+    CELL = 8.0
+
+    def __init__(self, data):
+        mark = struct.pack("<I", 0x0FFF0001)
+        _, m0, _, geom, tex, count, _, m1 = struct.unpack_from("<8I", data, 0)
+        if m0 != 0x0FFF0001 or m1 != m0:
+            raise ValueError("not a level model")
+        g = data[32 + 20 * count + tex:]
+        i = g.index(mark, 4)
+        while i % 4:
+            i = g.index(mark, i + 1)
+        vb, ib = struct.unpack_from("<2I", g, i + 4)
+        verts = g.index(mark, i + 4) + 4
+        n, o = 0, verts + vb
+        while struct.unpack_from("<I", g, o + 12 * n)[0] == 0x00800001:
+            n += 1
+        v_off = [struct.unpack_from("<I", g, o + 12 * k + 4)[0] for k in range(n)]
+        idx = o + 12 * n
+        o = idx + ib
+        i_off = [struct.unpack_from("<I", g, o + 12 * k + 4)[0] for k in range(n)]
+        block = g[o + 12 * n + 4:]
+        first = self._cells(block)
+        self.tris, self.grid = [], {}
+        at, lo, hi = first, [1e9] * 3, [-1e9] * 3
+        while at + 72 <= len(block):
+            c = struct.unpack_from("<6f12I", block, at)
+            at += 72
+            if not (c[7] in (24, 28, 32, 36, 40) and c[6] < n and (c[10] >> 16) in (5, 6)):
+                break
+            if c[7] != 28 or not c[13] & 1 or c[10] >> 16 != 6:
+                continue
+            for k in range(3):
+                lo[k], hi[k] = min(lo[k], c[k]), max(hi[k], c[k + 3])
+            # The cell's count is of triangles, the ones that turn a strip's
+            # corner without area left out; the indices are the whole buffer.
+            end = i_off[c[11] + 1] if c[11] + 1 < n else ib
+            ids = struct.unpack_from("<%dH" % ((end - i_off[c[11]]) // 2), g, idx + i_off[c[11]])
+            base, left = verts + v_off[c[6]], c[10] & 0xFFFF
+            for a, b, d in zip(ids, ids[1:], ids[2:]):
+                if left and a != b and b != d and a != d:
+                    self._add(*(struct.unpack_from("<3f", g, base + 28 * q) for q in (a, b, d)))
+                    left -= 1
+            if left:
+                raise ValueError("a piece of the level's terrain is not as expected")
+        # The box the game knows the level by is the first node of its tree:
+        # the first box that holds every cell.
+        self.box = self._root(block, lo, hi)
+
+    @staticmethod
+    def _cells(block):
+        sig = struct.pack("<2I", 0, 28)
+        i = block.find(sig)
+        while i >= 0:
+            if i >= 24 and i + 80 <= len(block) and struct.unpack_from("<2I", block, i + 72) == (1, 28):
+                return i - 24
+            i = block.find(sig, i + 1)
+        raise ValueError("no terrain found in the level model")
+
+    @staticmethod
+    def _root(block, lo, hi):
+        for i in range(0, len(block) - 40, 2):
+            if block[i + 24:i + 28] not in (b"\0\0\0\0", b"\1\0\0\0", b"\2\0\0\0"):
+                continue
+            b = struct.unpack_from("<6f", block, i)
+            if all(b[k] <= lo[k] + 0.01 and b[k + 3] >= hi[k] - 0.01 and abs(b[k]) < 1e5 and abs(b[k + 3]) < 1e5
+                   for k in range(3)):
+                return b
+        raise ValueError("the level's collision tree was not found")
+
+    def _add(self, a, b, c):
+        t = len(self.tris)
+        self.tris.append((a, b, c))
+        C = self.CELL
+        for x in range(int(min(a[0], b[0], c[0]) // C), int(max(a[0], b[0], c[0]) // C) + 1):
+            for z in range(int(min(a[2], b[2], c[2]) // C), int(max(a[2], b[2], c[2]) // C) + 1):
+                self.grid.setdefault((x, z), []).append(t)
+
+    def height(self, x, z):
+        best = None
+        for t in self.grid.get((int(x // self.CELL), int(z // self.CELL)), ()):
+            a, b, c = self.tris[t]
+            ux, uz, vx, vz = b[0] - a[0], b[2] - a[2], c[0] - a[0], c[2] - a[2]
+            d = ux * vz - uz * vx
+            if abs(d) < 1e-9:
+                continue
+            px, pz = x - a[0], z - a[2]
+            p, q = (px * vz - pz * vx) / d, (ux * pz - uz * px) / d
+            if p < -1e-5 or q < -1e-5 or p + q > 1.00002:
+                continue
+            y = a[1] + p * (b[1] - a[1]) + q * (c[1] - a[1])
+            if best is None or y > best:
+                best = y
+        return best
+
+
+# ---- the shapes ------------------------------------------------------------------
+
+SNOW, WOOD, METAL, MARK = 0, 1, 2, 3    # the tiles of the texture
+
+
+class Shapes:
+    """What a mountain is made of: triangles to ride, triangles to see, rails."""
+
+    def __init__(self, snow):
+        self.snow = snow
+        self.ride, self.show, self.rails, self.notes = [], [], [], []
+
+    def quad(self, a, b, c, d, tile, ride):
+        for t, uv in (((a, b, c), ((0, 0), (0, 1), (1, 1))), ((a, c, d), ((0, 0), (1, 1), (1, 0)))):
+            self.show.append((t, uv, tile))
+            if ride:
+                self.ride.append(t)
+
+    def place(self, n, it):
+        """The element's own frame on the snow: at(s, t, h) in level coordinates,
+        s forward, t to the right, h above a plane laid on the slope."""
+        x, z, r = it["x"], it["z"], math.radians(it.get("rotation", 0))
+        fx, fz, rx, rz = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
+        kind = it["kind"]
+        length = size(it, "length") if "length" in KINDS[kind] else size(it, "height") * 1.3
+        half = size(it, "width") / 2 if "width" in KINDS[kind] else 0.1
+        pt = lambda s, t: (x + s * fx + t * rx, z + s * fz + t * rz)
+        y = {}
+        for s in (0, length / 2, length):
+            for t in (-half, 0, half):
+                h = self.snow.height(*pt(s, t))
+                if h is None:
+                    raise ValueError("item %d (%s) stands outside the slope" % (n, kind))
+                y[s, t] = h
+        along = (y[length, 0] - y[0, 0]) / length
+        across = (y[0, half] - y[0, -half] + y[length, half] - y[length, -half]) / (4 * half)
+        base = y[0, 0] - SUNK + it.get("lift", 0)
+
+        def at(s, t, h):
+            px, pz = pt(s, t)
+            return (px, base + along * s + across * t + h, pz)
+
+        def ground(s, t):
+            px, pz = pt(s, t)
+            h = self.snow.height(px, pz)
+            return (px, (h if h is not None else base) - 0.5, pz)
+        return at, ground, length, half
+
+    def profile(self, at, ground, points, half, tile, side):
+        """A shape with one outline, `points` as (s, h), from side to side."""
+        cols = max(1, math.ceil(half * 2 / 6))
+        ts = [-half + 2 * half * k / cols for k in range(cols + 1)]
+        for (s0, h0), (s1, h1) in zip(points, points[1:]):
+            for t0, t1 in zip(ts, ts[1:]):
+                if s1 > s0:
+                    self.quad(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0), tile, True)
+            for t in (-half, half):
+                if s1 > s0:
+                    self.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), side, False)
+        for s, h in (points[0], points[-1]):
+            if h > 0.05:
+                for t0, t1 in zip(ts, ts[1:]):
+                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), side, False)
+
+    def add(self, n, it):
+        kind = it["kind"]
+        at, ground, length, half = self.place(n, it)
+        h = size(it, "height")
+        if kind == "jump":
+            c = size(it, "curve")
+            pts = [(length * u, h * ((1 - c) * u + c * u * u)) for u in (k / 8 for k in range(9))]
+            self.profile(at, ground, pts, half, SNOW, MARK)
+        elif kind == "tabletop":
+            up = (length - size(it, "top")) / 2
+            pts = [(up * u, h * (0.4 * u + 0.6 * u * u)) for u in (k / 6 for k in range(7))]
+            pts += [(length - up * u, h * u) for u in (1, 0.5, 0)]
+            self.profile(at, ground, pts, half, SNOW, MARK)
+        elif kind == "roller":
+            pts = [(length * u, h * math.sin(math.pi * u) ** 2) for u in (k / 12 for k in range(13))]
+            self.profile(at, ground, pts, half, SNOW, SNOW)
+        elif kind == "quarter":
+            pts = [(h * 1.3 * math.sin(a) / math.sin(1.3), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
+                   for a in (1.3 * k / 10 for k in range(11))]
+            self.profile(at, ground, pts, half, SNOW, MARK)
+        elif kind == "box":
+            self.profile(at, ground, [(0, h), (length / 2, h), (length, h)], half, WOOD, WOOD)
+            for t in (-half, half):         # both edges can be ground
+                self.rail([at(0, t, h), at(length, t, h)])
+        elif kind == "halfpipe":
+            wall = min(h * 1.2, half - 0.5)
+            cross = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
+                     for a in (1.3 * k / 8 for k in range(8, -1, -1))]
+            cross += [(-t, y) for t, y in reversed(cross)]
+            rows = max(1, math.ceil(length / 8))
+            for k in range(rows):
+                s0, s1 = length * k / rows, length * (k + 1) / rows
+                for (t0, h0), (t1, h1) in zip(cross, cross[1:]):
+                    self.quad(at(s0, t0, h0), at(s1, t0, h0), at(s1, t1, h1), at(s0, t1, h1), SNOW, True)
+                for t in (-half, half):
+                    self.quad(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), SNOW, False)
+            for s in (0, length):
+                for (t0, h0), (t1, h1) in zip(cross, cross[1:]):
+                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h1), at(s, t0, h0), SNOW, False)
+        elif kind == "rail":
+            e = size(it, "endHeight") if "endHeight" in it else h
+            steps = max(1, math.ceil(length / 6))
+            top = [at(length * k / steps, 0, h + (e - h) * k / steps) for k in range(steps + 1)]
+            self.rail(top)
+            r = math.radians(it.get("rotation", 0))
+            wx, wz = 0.06 * math.cos(r), -0.06 * math.sin(r)
+            for a, b in zip(top, top[1:]):
+                for (p, q), (u, v) in ((((-1, 0), (1, 0))), ((1, 0), (1, -0.12)), ((1, -0.12), (-1, -0.12)),
+                                       ((-1, -0.12), (-1, 0))):
+                    self.quad((a[0] + p * wx, a[1] + q, a[2] + p * wz), (b[0] + p * wx, b[1] + q, b[2] + p * wz),
+                              (b[0] + u * wx, b[1] + v, b[2] + u * wz), (a[0] + u * wx, a[1] + v, a[2] + u * wz),
+                              METAL, False)
+            for k in range(steps + 1):
+                a, g = top[k], ground(length * k / steps, 0)
+                for dx, dz in ((wx, wz), (wz, -wx)):
+                    self.quad((g[0] - dx, g[1], g[2] - dz), (g[0] + dx, g[1], g[2] + dz),
+                              (a[0] + dx, a[1] - 0.1, a[2] + dz), (a[0] - dx, a[1] - 0.1, a[2] - dz), METAL, False)
+
+    def rail(self, points):
+        self.rails.append(points)
+
+
+# ---- the game's formats ------------------------------------------------------------
+
+def add_rails(data, rails, material=300):
+    """A level's .rl with more rails at its end."""
+    ver, count, total = struct.unpack_from("<3I", data, 0)
+    if ver != 1 or total != len(data):
+        raise ValueError("not a rail file this tool knows")
+    head = [list(struct.unpack_from("<I4f4I", data, 12 + 36 * i)) for i in range(count)]
+    body = data[12 + 36 * count:]
+    grown = 36 * len(rails)
+    for h in head:
+        h[6], h[7], h[8] = h[6] + grown, h[7] + grown, h[8] + grown
+    at = 36 * (count + len(rails)) + len(body)
+    tail = b""
+    for p in rails:
+        lo, hi = [min(q[k] for q in p) for k in range(3)], [max(q[k] for q in p) for k in range(3)]
+        mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+        dirs, ups = [], []
+        for a, b in zip(p, p[1:]):
+            n = math.dist(a, b)
+            f = [(v - u) / n for u, v in zip(a, b)]
+            flat = math.hypot(f[0], f[2]) or 1.0
+            dirs.append(f)
+            ups.append([-f[1] * f[0] / flat, flat, -f[1] * f[2] / flat])
+        a = at + len(tail)
+        b = a + 12 * len(p)
+        head.append([material, *mid, max(math.dist(mid, q) for q in p), len(p), a, b, b + 12 * len(dirs)])
+        tail += b"".join(struct.pack("<3f", *q) for q in list(p) + dirs + ups)
+    out = b"".join(struct.pack("<I4f4I", *h) for h in head) + body + tail
+    return struct.pack("<3I", 1, len(head), 12 + len(out)) + out
+
+
+def texture():
+    """256x256 DXT1 with 9 levels, drawn here: packed snow, planks, steel and
+    the orange and white of course markers, a quarter each."""
+    def colour(tile, x, y):
+        grain = ((x * 7919 + y * 104729 + x * y * 31) % 97) / 96.0
+        if tile == SNOW:
+            v = 226 + 18 * grain - (10 if y % 16 == 0 else 0)
+            return v - 8, v - 2, v + 6
+        if tile == WOOD:
+            v = (0.72 + 0.2 * grain) * (0.55 if x % 32 < 2 else 1.0)
+            return 176 * v, 124 * v, 74 * v
+        if tile == METAL:
+            v = 120 + 40 * grain + (50 if 40 < x % 128 < 60 else 0)
+            return v, v, v + 8
+        return (232, 96, 24) if (x + y) % 64 < 32 else (236, 236, 236)
+
+    def to565(c):
+        r, g, b = (min(255, max(0, int(v))) for v in c)
+        return r >> 3 << 11 | g >> 2 << 5 | b >> 3
+
+    out, side = b"", 256
+    while side:
+        step = 256 // side
+        for by in range(0, max(side, 4), 4):
+            for bx in range(0, max(side, 4), 4):
+                px = []
+                for y in range(4):
+                    for x in range(4):
+                        X, Y = min(bx + x, side - 1) * step + step // 2, min(by + y, side - 1) * step + step // 2
+                        px.append(colour((X >= 128) + 2 * (Y >= 128), X % 128, Y % 128))
+                lum = [sum(p) for p in px]
+                a, b = to565(px[lum.index(max(lum))]), to565(px[lum.index(min(lum))])
+                if a < b:
+                    a, b = b, a
+                bits, hi, lo = 0, max(lum), min(lum)
+                if a != b:
+                    for i, l in enumerate(lum):
+                        bits |= (0, 2, 3, 1)[min(3, int((hi - l) / (hi - lo + 1e-6) * 3.999))] << (2 * i)
+                out += struct.pack("<2HI", a, b, bits)
+        side //= 2
+    return out
+
+
+def model(template, shapes, centre, name):
+    """The mountain as a model: the template's records (a one-mesh, one-texture
+    model from the player's Objects.gfx) round this mountain's own vertices."""
+    mark = struct.pack("<I", 0x0FFF0001)
+    head = list(struct.unpack_from("<8I", template, 0))
+    tex = texture()
+    if head[5] != 1 or head[4] != len(tex):
+        raise ValueError("the template model is not the one this tool knows")
+    geom = template[52 + head[4]:]
+    i = geom.index(mark, 4)
+    vb, ib = struct.unpack_from("<2I", geom, i + 4)
+    verts = geom.index(mark, i + 4) + 4
+    after = verts + vb + 12 + ib
+    rest = bytearray(geom[after:])
+    if struct.unpack_from("<I", rest, 0xAA)[0] * 6 != ib or struct.unpack_from("<I", rest, 0xFE)[0] * 24 != vb:
+        raise ValueError("the template model is not the one this tool knows")
+
+    # Which way round the game's own triangles go, from the template.
+    a, b, c = struct.unpack_from("<3H", geom, verts + vb + 12)
+    pv = [struct.unpack_from("<3fI", geom, verts + 24 * k) for k in (a, b, c)]
+    turned = sum(x * y for x, y in zip(cross(pv[0], pv[1], pv[2]), unpack_normal(pv[0][3]))) < 0
+
+    vdata, count = [], 0
+    for tri, uv, tile in shapes:
+        for flip in (False, True):          # both sides: some things are thin
+            n = cross(*tri)
+            length = math.sqrt(sum(v * v for v in n))
+            if length < 1e-9:
+                continue
+            n = [v / length * (-1 if flip else 1) for v in n]
+            order = (0, 2, 1) if flip != turned else (0, 1, 2)
+            for k in order:
+                u, v = ((tile & 1) + 0.04 + 0.92 * uv[k][0]) / 2, ((tile >> 1) + 0.04 + 0.92 * uv[k][1]) / 2
+                vdata.append(struct.pack("<3fI2f", *(p - q for p, q in zip(tri[k], centre)), pack_normal(n), u, v))
+                count += 1
+    if count > 65535:
+        raise ValueError("too many shapes for one model (%d corners, the most is 65535)" % count)
+    idx = struct.pack("<%dH" % count, *range(count)) + (b"\0\0" if count % 2 else b"")
+    vdata = b"".join(vdata)
+    radius = max(math.dist(p, centre) for tri, _, _ in shapes for p in tri)
+    struct.pack_into("<4f", rest, 0x12, 0, 0, 0, radius)
+    struct.pack_into("<I", rest, 0xAA, count // 3)
+    struct.pack_into("<I", rest, 0xFE, count)
+    front = bytearray(geom[:verts])
+    struct.pack_into("<2I", front, i + 4, len(vdata), len(idx))
+    new = bytes(front) + vdata + geom[verts + vb:verts + vb + 12] + idx + bytes(rest)
+    grown = len(new) - len(geom)
+    head[2] += grown
+    head[3] += grown
+    return struct.pack("<8I", *head) + template[32:52] + tex + new
+
+
+def cross(a, b, c):
+    u, v = [q - p for p, q in zip(a[:3], b[:3])], [q - p for p, q in zip(a[:3], c[:3])]
+    return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+
+
+def pack_normal(n):
+    x, y, z = int(round(n[0] * 1023)), int(round(n[1] * 1023)), int(round(n[2] * 511))
+    return (x & 0x7FF) | (y & 0x7FF) << 11 | (z & 0x3FF) << 22
+
+
+def unpack_normal(v):
+    s = lambda q, bits: q - (1 << bits) if q >> (bits - 1) else q
+    return s(v & 0x7FF, 11) / 1023, s(v >> 11 & 0x7FF, 11) / 1023, s(v >> 22, 10) / 511
+
+
+OBJECT = """{
+      Type = "ScriptedObjectInstance",
+      Name = "%(name)s",
+      TypeSpecificData = {
+        PGFName = "%(name)s",
+        MainAniName = "",
+        Pos = {%(x).3f, %(y).3f, %(z).3f},
+        YRotation = 0,
+        ObjectScale = 1,
+        AlwaysUpdate = 1,
+        ResetOnReset = 0,
+        ScriptName = "AutoRunAnimationNoSound",
+        Variables = {
+          [1] = {
+            {Type = "object", Name = "varObject", TableValue = {0, 0, 0}, Value = -1, Reference = "%(name)s"},
+            {Type = "animation", Name = "varAnimation", TableValue = {0, 0, 0}, Value = -1, Reference = ""},
+            VariableGroupScript = "Default"
+          }
+        },
+        Parent = {Type = "None", Name = "", PositionID = 0},
+        Triggers = {},
+        Effects = {},
+        Props = {}
+      }
+    }"""
+
+
+def place_object(script, name, centre):
+    at = script.index("Objects = {", script.index("ScriptedObjects = {") + 1) + len("Objects = {")
+    rest = script[at:]
+    comma = "" if re.match(r"\s*\}", rest) else ","
+    return script[:at] + "\n    " + OBJECT % {"name": name, "x": centre[0], "y": centre[1], "z": centre[2]} \
+        + comma + rest
+
+
+def set_goals(script, m):
+    for ident, scores in (("HighScore", m["proScores"]), ("MediaScore", m["photoScores"])):
+        for n, rank in enumerate(RANKS, 1):
+            i = script.index('ID = "%s%d"' % (ident, n))
+            j = script.index("Parts = {", i)
+            k = re.compile(r"Value = -?[\d.]+").search(script, j)
+            if not k or k.start() > script.index("Evaluator", j):
+                raise ValueError("no value for %s%d in the level's challenges" % (ident, n))
+            script = script[:k.start()] + "Value = %d" % scores[rank] + script[k.end():]
+    return script
+
+
+# ---- the pack -----------------------------------------------------------------------
+
+def entry(z, wanted):
+    for n in z.namelist():
+        if n.replace("\\", "/").lower() == wanted.lower():
+            return n
+    raise ValueError("the level has no %s" % wanted)
+
+
+def enable(project, pack, on=True):
+    p = project / "mods" / "mods.json"
+    data = json.loads(p.read_text("utf-8")) if p.exists() else {}
+    data["packs"] = [q for q in data.get("packs", []) if q != pack] + ([pack] if on else [])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
+
+
+def build(project, m):
+    from dev_challenge import Project, read
+    level, ident = m["level"], mountain_id(m)
+    pack = "mountain-" + ident
+    out = project / "mods" / "packs" / pack
+    folder = project / "game" / "Levels" / level
+    with zipfile.ZipFile(folder / (level + ".gfx")) as z:
+        snow = Terrain(z.read(entry(z, level + ".pgf")))
+    with zipfile.ZipFile(folder / (level + ".res")) as z:
+        rails_name = entry(z, level + ".rl")
+        rails = z.read(rails_name)
+        map_name = entry(z, level + "_ScriptedObjectsMap.scm.lua")
+        goals_name = entry(z, level + "_Challenges.lua")
+    with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
+        template = z.read(entry(z, "CapitaArt.pgf"))
+    shapes = Shapes(snow)
+    for n, it in enumerate(m["items"], 1):
+        shapes.add(n, it)
+    points = [p for tri, _, _ in shapes.show for p in tri]
+    centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
+    name = "REA_Mountain_" + level
+    scripts = Project(project, pack)
+    new = {
+        "Levels/%s/%s.res/%s" % (level, level, rails_name): add_rails(rails, shapes.rails),
+        "Levels/%s/%s.res/%s" % (level, level, map_name):
+            place_object(read(scripts.level_source(level, "ScriptedObjectsMap.scm")), name, centre).encode("latin-1"),
+        "Levels/%s/%s.res/%s" % (level, level, goals_name):
+            set_goals(read(scripts.level_source(level, "Challenges")), m).encode("latin-1"),
+        "Objects/Objects.gfx/%s.pgf" % name: model(template, shapes.show, centre, name),
+    }
+    shutil.rmtree(out, ignore_errors=True)
+    for path, data in new.items():
+        p = out / "loose" / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    (out / "mountain.bin").write_bytes(
+        b"A2MT" + struct.pack("<I4s6fI", 1, level.encode(), *snow.box, len(shapes.ride))
+        + b"".join(struct.pack("<9f", *a, *b, *c) for a, b, c in shapes.ride))
+    (out / "mountain.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    # One mountain a level: another one for the same level goes off.
+    for other in sorted((project / "mods" / "packs").glob("mountain-*/mountain.json")):
+        if other.parent.name != pack and json.loads(other.read_text("utf-8")).get("level") == level:
+            enable(project, other.parent.name, False)
+    enable(project, pack)
+    print("%s by %s on %s: %d things, %d surfaces to ride, %d rails -> mods/packs/%s"
+          % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.rails), pack))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Player-made mountains (docs/mountains.md)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check", help="is the file a good mountain?")
+    p.add_argument("files", nargs="+")
+    p = sub.add_parser("build", help="make the mod pack from the player's own game files")
+    p.add_argument("file")
+    p.add_argument("--project", type=Path, default=ROOT)
+    p = sub.add_parser("remove", help="take a mountain out again")
+    p.add_argument("id")
+    p.add_argument("--project", type=Path, default=ROOT)
+    a = ap.parse_args()
+    if a.cmd == "check":
+        failed = 0
+        for f in a.files:
+            try:
+                m = load(f)
+                print("%s: ok, %s by %s on %s, %d things" % (f, m["name"], m["creator"], m["level"], len(m["items"])))
+            except (OSError, ValueError) as e:
+                failed += 1
+                print("%s:\n  %s" % (f, e))
+        return 1 if failed else 0
+    if a.cmd == "remove":
+        if not re.fullmatch(r"[a-z0-9-]+", a.id):
+            sys.exit("no such mountain")
+        enable(a.project, "mountain-" + a.id, False)
+        shutil.rmtree(a.project / "mods" / "packs" / ("mountain-" + a.id), ignore_errors=True)
+        return 0
+    try:
+        build(a.project, load(a.file))
+    except (OSError, ValueError, KeyError) as e:
+        sys.exit("%s: %s" % (a.file, e))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.exit(main())

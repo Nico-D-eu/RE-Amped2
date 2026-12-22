@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>RE-Amped2 mountain editor</title>
+<style>
+:root { --bg:#eef2f6; --panel:#ffffff; --ink:#17212b; --soft:#5b6b7a; --line:#d3dce4; --accent:#c9480f; --accent-ink:#ffffff; --field:#f6f8fa; --good:#1d7a46; --bad:#b3261e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#10161c; --panel:#18212a; --ink:#e6edf3; --soft:#96a6b5; --line:#2b3844; --accent:#f07a3c; --accent-ink:#1a0f08; --field:#111920; --good:#5cc98a; --bad:#ff8a80; } }
+* { box-sizing:border-box; }
+html, body { height:100%; margin:0; }
+body { display:grid; grid-template-columns:250px minmax(0,1fr) 300px; grid-template-rows:auto minmax(0,1fr); background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--line); }
+header h1 { font-size:16px; margin:0 10px 0 0; font-weight:650; }
+header .gap { flex:1; }
+aside { background:var(--panel); overflow:auto; padding:14px; min-height:0; }
+#left { border-right:1px solid var(--line); } #right { border-left:1px solid var(--line); }
+h2 { font-size:13px; margin:0 0 8px; font-weight:650; } section { margin-bottom:20px; }
+button, .file { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; padding:5px 11px; cursor:pointer; display:inline-block; }
+button:hover:not(:disabled), .file:hover { border-color:var(--accent); } button:disabled { opacity:.45; cursor:default; }
+button:focus-visible, input:focus-visible, select:focus-visible, .file:focus-within, #view:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+button.on, button.main { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.file input { position:absolute; opacity:0; width:1px; height:1px; }
+label { display:block; margin-bottom:9px; color:var(--soft); font-size:12.5px; }
+input, select { font:inherit; width:100%; margin-top:2px; padding:5px 8px; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; }
+.three { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+#palette { display:grid; grid-template-columns:1fr 1fr; gap:6px; } #palette button { text-align:left; }
+#stage { position:relative; min-width:0; min-height:0; }
+#view { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+#hello { position:absolute; inset:0; display:grid; place-items:center; padding:24px; }
+#hello div { max-width:470px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 24px; }
+#hello p { margin:0 0 12px; } #hello p:last-child { margin:0; color:var(--soft); }
+#where { position:absolute; left:10px; bottom:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font-variant-numeric:tabular-nums; font-size:12.5px; }
+#side { width:100%; height:120px; display:block; background:var(--field); border:1px solid var(--line); border-radius:6px; }
+#list { list-style:none; margin:0; padding:0; max-height:210px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+#list button { width:100%; border:0; border-radius:0; text-align:left; background:none; } #list button.on { background:var(--accent); }
+#list li:empty { display:none; }
+#check { margin:0; padding-left:18px; color:var(--bad); } .ok { color:var(--good); } .hint { color:var(--soft); font-size:12.5px; margin:6px 0 0; }
+.row { display:flex; flex-wrap:wrap; gap:6px; }
+@media (max-width:900px) { body { grid-template-columns:1fr; grid-template-rows:auto 60vh auto auto; } html, body { height:auto; } #stage { grid-row:2; } #left, #right { border:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mountain editor</h1>
+  <label class="file" style="margin:0;font-size:14px">Open level…<input id="openLevel" type="file" multiple accept=".gfx,.res"></label>
+  <label class="file" style="margin:0;font-size:14px">Open mountain…<input id="openJson" type="file" accept=".json"></label>
+  <button id="save" class="main">Save mountain</button>
+  <span class="gap"></span>
+  <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+  <button id="mode" title="M">3D view</button>
+</header>
+<aside id="left">
+  <section><h2>Place</h2><div id="palette"></div>
+    <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
+  <section><h2>Placed</h2><ul id="list"></ul><p class="hint" id="budget"></p></section>
+  <section><h2>Moving around</h2>
+    <p class="hint">Drag: move the map, or turn in 3D (right button or Shift: move). Wheel: zoom. Drag a thing to move it. R and Shift+R turn it, Delete removes it, F goes to it.</p></section>
+</aside>
+<main id="stage">
+  <canvas id="view" tabindex="0" aria-label="The slope"></canvas>
+  <div id="hello"><div>
+    <p><b>Open a level from your own copy of the game to start.</b></p>
+    <p>In the game folder, go to <code>Levels</code>, then the level (for example <code>ML1</code>), and choose its <code>.gfx</code> file. Choose the <code>.res</code> file as well to see the level's own rails.</p>
+    <p id="helloNote">Everything stays on this computer. A saved mountain holds names, goals and placements, and nothing from the game.</p>
+  </div></div>
+  <div id="where" hidden></div>
+</main>
+<aside id="right">
+  <section id="itemBox" hidden><h2 id="itemTitle"></h2><canvas id="side" aria-label="Side view"></canvas><p class="hint">From the side: the snow, and what you placed.</p>
+    <div id="fields" style="margin-top:10px"></div>
+    <div class="row"><button id="copy">Duplicate</button><button id="downhill">Face downhill</button><button id="del">Remove</button></div></section>
+  <section><h2>Mountain</h2>
+    <label>Mountain name<input id="name" maxlength="40"></label>
+    <label>Creator<input id="creator" maxlength="40"></label>
+    <label>Type<select id="type"><option value="regular">Regular</option><option value="event" disabled>Event (later)</option></select></label>
+    <label>Level<input id="level" readonly></label></section>
+  <section><h2>Pro scores</h2><div class="three" id="pro"></div><h2 style="margin-top:8px">Photo scores</h2><div class="three" id="photo"></div></section>
+  <section><h2>Ready to share?</h2><ul id="check"></ul><p id="allGood" class="ok" hidden>Yes, nothing is missing.</p>
+    <div class="row" style="margin-top:8px"><button id="submit">Copy and submit…</button></div>
+    <p class="hint">Copies the mountain and opens the form on GitHub, where you paste it.</p></section>
+</aside>
+<script src="mountain.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+/*
+ * mountain.js - what a mountain is: its rules, the level's snow, the shapes.
+ *
+ * The same rules and shapes as tools/mods/mountain.py, which builds the mod
+ * pack; tools/mountain-editor/test.py compares the two. Reads the player's
+ * own level file in the browser and sends nothing anywhere.
+ */
+"use strict";
+const Mountain = (() => {
+  const FORMAT = "re-amped2-mountain", VERSION = 1;
+  const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR1", "BR2", "BR3", "BR4", "BK1", "BK2", "AU1", "AU2", "HD1", "HD2", "NZ1"];
+  const RANKS = ["low", "medium", "high"];
+  const MAX_ITEMS = 300, MAX_BYTES = 256 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
+  const SNOW = 0, WOOD = 1, METAL = 2, MARK = 3;
+  // smallest, largest, default
+  const KINDS = {
+    jump: { length: [3, 40, 12], width: [2, 40, 8], height: [0.5, 12, 3], curve: [0, 1, 0.5] },
+    tabletop: { length: [8, 80, 30], width: [2, 40, 8], height: [0.5, 12, 3], top: [1, 60, 10] },
+    roller: { length: [4, 60, 14], width: [2, 40, 10], height: [0.3, 6, 1.5] },
+    quarter: { width: [4, 60, 14], height: [1, 8, 4] },
+    halfpipe: { length: [10, 200, 60], width: [8, 40, 16], height: [1, 8, 4] },
+    box: { length: [1, 60, 10], width: [0.5, 20, 1.5], height: [0.2, 6, 0.8] },
+    rail: { length: [2, 80, 12], height: [0.2, 6, 0.8], endHeight: [0.2, 10, 0.8] },
+  };
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const size = (it, key) => has(it, key) ? it[key] : KINDS[it.kind][key][2];
+
+  function problems(m) {
+    const out = [];
+    const number = (v, lo, hi, what) => {
+      if (typeof v !== "number" || !isFinite(v)) out.push(`${what} has to be a number`);
+      else if (v < lo || v > hi) out.push(`${what} is ${v}, outside ${lo} to ${hi}`);
+    };
+    const text = (v, most, what) => {
+      if (typeof v !== "string" || !v.trim()) out.push(`${what} is missing`);
+      else if ([...v].length > most) out.push(`${what} is longer than ${most} characters`);
+      else if (/[<>"\\`{}[\]\p{C}\p{Zl}\p{Zp}]/u.test(v)) out.push(`${what} has characters that aren't allowed`);
+    };
+    const only = (d, keys, what) => {
+      for (const k of Object.keys(d).sort()) if (!keys.includes(k)) out.push(`${what} has an unknown field: ${k.slice(0, 40)}`);
+    };
+    const table = v => v !== null && typeof v === "object" && !Array.isArray(v);
+    if (!table(m)) return ["not a mountain file"];
+    if (m.format !== FORMAT) return [`not a mountain file ("format" is not "${FORMAT}")`];
+    if (m.version !== VERSION) return [`made for version ${String(m.version).slice(0, 10)} of the format; this editor reads version ${VERSION}`];
+    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items"], "the mountain");
+    text(m.name, 40, "the mountain name");
+    text(m.creator, 40, "the creator");
+    if (m.type === "event") out.push("events can't be built yet, only regular mountains");
+    else if (m.type !== "regular") out.push('the type has to be "regular"');
+    if (!LEVELS.includes(m.level)) out.push("the level has to be one of " + LEVELS.join(", "));
+    for (const [key, what] of [["proScores", "pro score"], ["photoScores", "photo score"]]) {
+      const s = m[key];
+      if (!table(s)) { out.push(`the ${what}s are missing`); continue; }
+      only(s, RANKS, `the ${what}s`);
+      const n = out.length;
+      for (const r of RANKS) {
+        number(s[r], 1, 10000000, `the ${r} ${what}`);
+        if (typeof s[r] === "number" && !Number.isInteger(s[r])) out.push(`the ${r} ${what} has to be a whole number`);
+      }
+      if (out.length === n && !(s.low < s.medium && s.medium < s.high)) out.push(`the ${what}s have to rise from low to high`);
+    }
+    if (!Array.isArray(m.items) || !m.items.length) { out.push("nothing is placed on it"); return out; }
+    if (m.items.length > MAX_ITEMS) { out.push(`${m.items.length} things are placed; the most is ${MAX_ITEMS}`); return out; }
+    m.items.forEach((it, i) => {
+      if (!table(it) || typeof it.kind !== "string" || !has(KINDS, it.kind)) { out.push(`item ${i + 1} is of an unknown kind`); return; }
+      const what = `item ${i + 1} (${it.kind})`, sizes = KINDS[it.kind];
+      only(it, ["kind", "x", "z", "rotation", "lift", ...Object.keys(sizes)], what);
+      number(it.x, -10000, 10000, what + ": x");
+      number(it.z, -10000, 10000, what + ": z");
+      number(has(it, "rotation") ? it.rotation : 0, -360, 360, what + ": rotation");
+      number(has(it, "lift") ? it.lift : 0, -5, 10, what + ": lift");
+      for (const k in sizes) if (has(it, k)) number(it[k], sizes[k][0], sizes[k][1], `${what}: ${k}`);
+      if (it.kind === "tabletop" && size(it, "top") > size(it, "length") - 4) out.push(what + ": the top has to leave 4 m for the way up and down");
+      if (it.kind === "halfpipe" && size(it, "width") < 2 * size(it, "height") + 1) out.push(what + ": too narrow for walls that high");
+    });
+    return out;
+  }
+
+  // ---- the level's own file (a ZIP) ----
+  async function unzip(buffer, wanted) {
+    const d = new DataView(buffer), bytes = new Uint8Array(buffer);
+    let e = buffer.byteLength - 22;
+    while (e >= 0 && d.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error("this isn't a level file");
+    let at = d.getUint32(e + 16, true);
+    for (let n = d.getUint16(e + 10, true); n > 0; n--) {
+      if (d.getUint32(at, true) !== 0x02014b50) break;
+      const method = d.getUint16(at + 10, true), packed = d.getUint32(at + 20, true), nameLen = d.getUint16(at + 28, true);
+      const name = String.fromCharCode(...bytes.subarray(at + 46, at + 46 + nameLen));
+      if (name.toLowerCase() === wanted.toLowerCase()) {
+        const local = d.getUint32(at + 42, true);
+        const from = local + 30 + d.getUint16(local + 26, true) + d.getUint16(local + 28, true);
+        const body = bytes.subarray(from, from + packed);
+        if (method === 0) return body.slice().buffer;
+        if (method !== 8) throw new Error("the level file is packed in a way this page doesn't know");
+        return new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+      }
+      at += 46 + nameLen + d.getUint16(at + 30, true) + d.getUint16(at + 32, true);
+    }
+    throw new Error(`there is no ${wanted} in this file`);
+  }
+
+  class Terrain {
+    // docs/mountains.md, "A level's terrain in <L>.pgf".
+    constructor(buffer) {
+      const all = new DataView(buffer), M = 0x0FFF0001;
+      if (all.getUint32(4, true) !== M || all.getUint32(28, true) !== M) throw new Error("not a level model");
+      const g = new DataView(buffer, 32 + 20 * all.getUint32(20, true) + all.getUint32(16, true));
+      const u32 = o => g.getUint32(o, true), u16 = o => g.getUint16(o, true), f32 = o => g.getFloat32(o, true);
+      const next = o => { while (u32(o) !== M) o += 4; return o; };
+      const head = next(4), vb = u32(head + 4), ib = u32(head + 8), verts = next(head + 4) + 4;
+      let n = 0;
+      const vh = verts + vb;
+      while (u32(vh + 12 * n) === 0x00800001) n++;
+      const idx = vh + 12 * n, ih = idx + ib, block = ih + 12 * n + 4;
+      let cell = -1;
+      for (let o = block + 24; o + 80 < g.byteLength; o += 2)
+        if (u32(o) === 0 && u32(o + 4) === 28 && u32(o + 72) === 1 && u32(o + 76) === 28) { cell = o - 24; break; }
+      if (cell < 0) throw new Error("no terrain found in the level model");
+      const ground = [], things = [];
+      for (; cell + 72 <= g.byteLength; cell += 72) {
+        const v = u32(cell + 24), stride = u32(cell + 28), type = u16(cell + 42), i = u32(cell + 44);
+        if (v >= n || stride < 24 || stride > 40 || (type !== 5 && type !== 6)) break;
+        if (type !== 6 || i >= n) continue;
+        const from = u32(ih + 12 * i + 4), to = i + 1 < n ? u32(ih + 12 * i + 16) : ib;
+        const base = verts + u32(vh + 12 * v + 4), out = stride === 28 && u32(cell + 52) & 1 ? ground : things;
+        let left = u16(cell + 40);
+        for (let k = from; k + 6 <= to && left; k += 2) {
+          const a = u16(idx + k), b = u16(idx + k + 2), c = u16(idx + k + 4);
+          if (a === b || b === c || a === c) continue;
+          for (const q of [a, b, c]) out.push(f32(base + stride * q), f32(base + stride * q + 4), f32(base + stride * q + 8));
+          left--;
+        }
+      }
+      this.tris = new Float32Array(ground);
+      this.things = new Float32Array(things);
+      this.lo = [1e9, 1e9, 1e9]; this.hi = [-1e9, -1e9, -1e9];
+      for (let i = 0; i < this.tris.length; i++) {
+        const k = i % 3, v = this.tris[i];
+        if (v < this.lo[k]) this.lo[k] = v;
+        if (v > this.hi[k]) this.hi[k] = v;
+      }
+      const C = this.cell = 8, w = this.w = Math.ceil((this.hi[0] - this.lo[0]) / C) + 1;
+      this.grid = new Map();
+      for (let t = 0; t < this.tris.length; t += 9) {
+        const p = this.tris, x = [p[t], p[t + 3], p[t + 6]], z = [p[t + 2], p[t + 5], p[t + 8]];
+        const x0 = Math.floor((Math.min(...x) - this.lo[0]) / C), x1 = Math.floor((Math.max(...x) - this.lo[0]) / C);
+        const z0 = Math.floor((Math.min(...z) - this.lo[2]) / C), z1 = Math.floor((Math.max(...z) - this.lo[2]) / C);
+        for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
+          const key = cz * w + cx, l = this.grid.get(key);
+          if (l) l.push(t); else this.grid.set(key, [t]);
+        }
+      }
+    }
+    height(x, z) {
+      const cx = Math.floor((x - this.lo[0]) / this.cell), cz = Math.floor((z - this.lo[2]) / this.cell);
+      if (cx < 0 || cx >= this.w || cz < 0) return null;
+      const p = this.tris;
+      let best = null;
+      for (const t of this.grid.get(cz * this.w + cx) || []) {
+        const ux = p[t + 3] - p[t], uz = p[t + 5] - p[t + 2], vx = p[t + 6] - p[t], vz = p[t + 8] - p[t + 2];
+        const d = ux * vz - uz * vx;
+        if (Math.abs(d) < 1e-9) continue;
+        const px = x - p[t], pz = z - p[t + 2], a = (px * vz - pz * vx) / d, b = (ux * pz - uz * px) / d;
+        if (a < -1e-5 || b < -1e-5 || a + b > 1.00002) continue;
+        const y = p[t + 1] + a * (p[t + 4] - p[t + 1]) + b * (p[t + 7] - p[t + 1]);
+        if (best === null || y > best) best = y;
+      }
+      return best;
+    }
+    downhill(x, z) {        // degrees, clockwise from +z
+      const h = (a, b) => this.height(x + a, z + b), e = 4;
+      const a = h(-e, 0), b = h(e, 0), c = h(0, -e), d = h(0, e);
+      if (a === null || b === null || c === null || d === null) return 0;
+      return Math.round(Math.atan2(a - b, c - d) * 180 / Math.PI);
+    }
+  }
+
+  function readRails(buffer) {
+    const d = new DataView(buffer), out = [];
+    if (d.getUint32(0, true) !== 1 || d.getUint32(8, true) !== buffer.byteLength) return out;
+    for (let i = 0; i < d.getUint32(4, true); i++) {
+      const o = 12 + 36 * i, n = d.getUint32(o + 20, true), at = 12 + d.getUint32(o + 24, true), line = [];
+      for (let k = 0; k < n; k++) line.push([0, 4, 8].map(q => d.getFloat32(at + 12 * k + q, true)));
+      out.push(line);
+    }
+    return out;
+  }
+
+  // ---- the shapes: as in mountain.py ----
+  class Shapes {
+    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; }
+    quad(a, b, c, d, tile, ride) {
+      for (const t of [[a, b, c], [a, c, d]]) { this.show.push([t, tile]); if (ride) this.ride.push(t); }
+    }
+    place(n, it) {
+      const r = (it.rotation || 0) * Math.PI / 180, k = KINDS[it.kind];
+      const fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+      const length = k.length ? size(it, "length") : size(it, "height") * 1.3, half = k.width ? size(it, "width") / 2 : 0.1;
+      const pt = (s, t) => [it.x + s * fx + t * rx, it.z + s * fz + t * rz];
+      const at0 = (s, t) => {
+        const h = this.snow.height(...pt(s, t));
+        if (h === null) throw new Error(`item ${n} (${it.kind}) stands outside the slope`);
+        return h;
+      };
+      for (const s of [0, length / 2, length]) for (const t of [-half, 0, half]) at0(s, t);
+      const along = (at0(length, 0) - at0(0, 0)) / length;
+      const across = (at0(0, half) - at0(0, -half) + at0(length, half) - at0(length, -half)) / (4 * half);
+      const base = at0(0, 0) - SUNK + (it.lift || 0);
+      const at = (s, t, h) => { const [x, z] = pt(s, t); return [x, base + along * s + across * t + h, z]; };
+      const ground = (s, t) => { const [x, z] = pt(s, t), h = this.snow.height(x, z); return [x, (h === null ? base : h) - 0.5, z]; };
+      return [at, ground, length, half];
+    }
+    profile(at, ground, points, half, tile, side) {
+      const cols = Math.max(1, Math.ceil(half * 2 / 6)), ts = [];
+      for (let k = 0; k <= cols; k++) ts.push(-half + 2 * half * k / cols);
+      for (let i = 0; i + 1 < points.length; i++) {
+        const [s0, h0] = points[i], [s1, h1] = points[i + 1];
+        if (!(s1 > s0)) continue;
+        for (let k = 0; k < cols; k++) this.quad(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), tile, true);
+        for (const t of [-half, half]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), side, false);
+      }
+      for (const [s, h] of [points[0], points[points.length - 1]])
+        if (h > 0.05) for (let k = 0; k < cols; k++) this.quad(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), side, false);
+    }
+    add(n, it) {
+      const [at, ground, length, half] = this.place(n, it), h = size(it, "height"), S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
+      const steps = (c, f) => Array.from({ length: c + 1 }, (_, k) => f(k / c));
+      if (it.kind === "jump") {
+        const c = size(it, "curve");
+        this.profile(at, ground, steps(8, u => [length * u, h * ((1 - c) * u + c * u * u)]), half, SNOW, MARK);
+      } else if (it.kind === "tabletop") {
+        const up = (length - size(it, "top")) / 2;
+        const pts = steps(6, u => [up * u, h * (0.4 * u + 0.6 * u * u)]);
+        for (const u of [1, 0.5, 0]) pts.push([length - up * u, h * u]);
+        this.profile(at, ground, pts, half, SNOW, MARK);
+      } else if (it.kind === "roller") {
+        this.profile(at, ground, steps(12, u => [length * u, h * Math.sin(Math.PI * u) ** 2]), half, SNOW, SNOW);
+      } else if (it.kind === "quarter") {
+        this.profile(at, ground, steps(10, u => [h * 1.3 * Math.sin(1.3 * u) / S13, h * (1 - Math.cos(1.3 * u)) / C13]), half, SNOW, MARK);
+      } else if (it.kind === "box") {
+        this.profile(at, ground, [[0, h], [length / 2, h], [length, h]], half, WOOD, WOOD);
+        for (const t of [-half, half]) this.rails.push([at(0, t, h), at(length, t, h)]);
+      } else if (it.kind === "halfpipe") {
+        const wall = Math.min(h * 1.2, half - 0.5);
+        const cross = steps(8, u => [-half + wall * (1 - Math.sin(1.3 * (1 - u)) / S13), h * (1 - Math.cos(1.3 * (1 - u))) / C13]);
+        cross.push(...cross.map(([t, y]) => [-t, y]).reverse());
+        const rows = Math.max(1, Math.ceil(length / 8));
+        for (let k = 0; k < rows; k++) {
+          const s0 = length * k / rows, s1 = length * (k + 1) / rows;
+          for (let i = 0; i + 1 < cross.length; i++) {
+            const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
+            this.quad(at(s0, t0, h0), at(s1, t0, h0), at(s1, t1, h1), at(s0, t1, h1), SNOW, true);
+          }
+          for (const t of [-half, half]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), SNOW, false);
+        }
+        for (const s of [0, length]) for (let i = 0; i + 1 < cross.length; i++) {
+          const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
+          this.quad(ground(s, t0), ground(s, t1), at(s, t1, h1), at(s, t0, h0), SNOW, false);
+        }
+      } else if (it.kind === "rail") {
+        const e = has(it, "endHeight") ? it.endHeight : h, c = Math.max(1, Math.ceil(length / 6));
+        const top = steps(c, u => at(length * u, 0, h + (e - h) * u)), r = (it.rotation || 0) * Math.PI / 180;
+        this.rails.push(top);
+        const wx = 0.06 * Math.cos(r), wz = -0.06 * Math.sin(r), off = (a, p, q) => [a[0] + p * wx, a[1] + q, a[2] + p * wz];
+        for (let i = 0; i < c; i++) for (const [[p, q], [u, v]] of [[[-1, 0], [1, 0]], [[1, 0], [1, -0.12]], [[1, -0.12], [-1, -0.12]], [[-1, -0.12], [-1, 0]]])
+          this.quad(off(top[i], p, q), off(top[i + 1], p, q), off(top[i + 1], u, v), off(top[i], u, v), METAL, false);
+        for (let k = 0; k <= c; k++) {
+          const a = top[k], g = ground(length * k / c, 0);
+          for (const [dx, dz] of [[wx, wz], [wz, -wx]])
+            this.quad([g[0] - dx, g[1], g[2] - dz], [g[0] + dx, g[1], g[2] + dz], [a[0] + dx, a[1] - 0.1, a[2] + dz], [a[0] - dx, a[1] - 0.1, a[2] - dz], METAL, false);
+        }
+      }
+    }
+  }
+  return { FORMAT, VERSION, LEVELS, RANKS, KINDS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+})();
+if (typeof module !== "undefined") module.exports = Mountain;
