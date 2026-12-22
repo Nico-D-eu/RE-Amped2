@@ -3111,6 +3111,58 @@ void sub_00248FF0(void)
     }
 }
 
+/* ── Touch controls: is the rider in the air? ──────────────────────────
+ *
+ * On a touch screen A, B, X and Y stand in for the right stick (grabs) while
+ * the rider is in the air (toolkit src/input/touch_input.h), so the toolkit
+ * asks here at every press and frame.
+ *
+ * The player's CBoarder is at [0x00383A10]. Its state machine, at +0xC60,
+ * starts with a table of CBoarderState objects and has the current index at
+ * +0x10: 0 ground, 1 rail, 2 air (CAirState, vtable 0x00361000), 3 butter,
+ * then crash, lip trick, start run, end run and director. The index alone
+ * would call a pause menu opened in the air "in the air" and take A away
+ * from it, so the update of the air state (vtable +0x20, sub_0019CAF0) has to
+ * have run for the player just now too. */
+#define AMPED2_PLAYER_VA    0x00383A10u
+#define AMPED2_STATE_AIR    2u
+extern void sub_0019CAF0(void);
+extern void xbox_TouchSetFaceStick(int (*query)(void));
+static volatile uint32_t s_air_tick;
+
+static void amped2_air_update(void)
+{
+    if (MEM32(g_ecx + 4) == MEM32(AMPED2_PLAYER_VA))
+        s_air_tick = GetTickCount() | 1u;
+    sub_0019CAF0();
+}
+
+/* Asked from the event and render threads: only reads. */
+static int amped2_rider_in_air(void)
+{
+    uint32_t tick = s_air_tick, rider, sm;
+    static int trace = -1, last;
+    int air = 0;
+
+    if (tick && GetTickCount() - tick < 150u) {
+        rider = MEM32(AMPED2_PLAYER_VA);
+        sm = rider >= 0x10000u && rider < 0x03FF0000u ? MEM32(rider + 0xC60u) : 0;
+        air = sm >= 0x10000u && sm < 0x03FF0000u && MEM32(sm + 0x10u) == AMPED2_STATE_AIR;
+    }
+    if (trace < 0)
+        trace = getenv("AMPED2_TOUCH_TRACE") != NULL;
+    if (trace && air != last) {
+        fprintf(stderr, "  [TOUCH] the rider is %s\n", air ? "in the air" : "down");
+        last = air;
+    }
+    return air;
+}
+
+void amped2_touch_init(void)
+{
+    xbox_TouchSetFaceStick(amped2_rider_in_air);
+}
+
 
 static void amped2_gui_mesh1(void);         /* "Wide and ultrawide screens" */
 static void amped2_gui_mesh2(void);
@@ -3143,6 +3195,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     case 0x0010FEE0: return amped2_rec_eor_restart; /* EORRestartChallenge() */
     case 0x0010F200: return amped2_rec_pause;       /* Pause() */
     case 0x0010F1C0: return amped2_rec_unpause;     /* Unpause() */
+    case 0x0019CAF0: return amped2_air_update;      /* CAirState: update */
     case 0x00218140: return sub_00218140;  /* registers QuitGame */
     case 0x001EE6A0: return sub_001EE6A0;  /* Game Options: show */
     case 0x001EE7E0: return sub_001EE7E0;  /* Game Options: change */

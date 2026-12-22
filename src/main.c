@@ -287,6 +287,7 @@ extern int  xbox_OhciHandleMmio(void *ctx, uint32_t xbox_va);
 
 void amped2_stderr_drain(void);
 void amped2_d3d_fences_init(void);         /* recomp_manual.c */
+void amped2_touch_init(void);
 
 #if defined(_WIN32)
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
@@ -1195,6 +1196,12 @@ static const char k_ini_default[] =
     ";DeadZone=0.1\r\n"
     "; Controller rumble: 1 on, 0 off.\r\n"
     ";Rumble=1\r\n"
+    "; On-screen controls on a phone or tablet: auto (default: there until a\r\n"
+    "; controller is used, back at the next touch), on or off. Size in percent,\r\n"
+    "; 60 to 160; opacity 10 to 100.\r\n"
+    ";TouchControls=auto\r\n"
+    ";TouchSize=100\r\n"
+    ";TouchOpacity=45\r\n"
     "\r\n"
     "[Audio]\r\n"
     "; Master volume, 0 to 100.\r\n"
@@ -1574,6 +1581,9 @@ static void load_settings(void)
         { "Input",   "KeyMap",         "RECOMP_KEYMAP" },
         { "Input",   "DeadZone",       "RECOMP_PAD_DEADZONE" },
         { "Input",   "Rumble",         "RECOMP_RUMBLE" },
+        { "Input",   "TouchControls",  "RECOMP_TOUCH" },
+        { "Input",   "TouchSize",      "RECOMP_TOUCH_SIZE" },
+        { "Input",   "TouchOpacity",   "RECOMP_TOUCH_OPACITY" },
         { "Audio",   "Volume",         "RECOMP_AUDIO_VOLUME" },
         { "Game",    "PlayMovies",     "AMPED2_PLAY_MOVIES" },
         { "Game",    "Mods",           "AMPED2_MODS" },
@@ -1891,6 +1901,7 @@ static int amped2_load(void)
      * before D3D has built it is harmless. Same shape as Wreckless's fence;
      * see xbox_Nv2aMirrorFence in xbox_memory_layout.h. */
     amped2_d3d_fences_init();
+    amped2_touch_init();
     xbox_Nv2aMirrorFence(0x0032CEF8u, /*put_off=*/0x2Cu, /*get_ptr_off=*/0x30u);
     return 0;
 }
