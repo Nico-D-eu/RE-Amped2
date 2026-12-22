@@ -31,7 +31,7 @@ FATAL = [
     ('audio-repeat', r'\[AUDIO\] the output repeats'),
 ]
 
-FRAMES = re.compile(r'^\[GPU\] frames: (\d+) in (\d+) s')
+FRAMES = re.compile(r'^\[GPU\] frames: (\d+) in (\d+) s(?: \(([\d.]+) fps\))?')
 IDLE_VOICES = re.compile(r'(\d+) idle voices linked')
 APU_RATE = re.compile(r'APU (\d+) frames/s')
 LOCK_HOLD = re.compile(r'longest hold (\d+) ms at guest (0x[0-9A-Fa-f]+)')
@@ -140,12 +140,19 @@ class Result:
 
 def frames_after(lines, start, skip_s):
     """[GPU] frames samples after line `start`, skipping the first skip_s
-    seconds of the title's clock: (index, frames, seconds)."""
+    seconds of the title's clock: (index, frames, seconds).
+
+    The line rounds its seconds, which makes a 10 s interval read as 9 to 11
+    and 60 fps as 54.6. Its average rate has two decimals, so frames / rate
+    gives the time more closely; it is used within what the rounding allows."""
     pts = []
     for i in range(start, len(lines)):
         m = FRAMES.match(lines[i])
         if m:
-            pts.append((i, int(m.group(1)), int(m.group(2))))
+            n, t = int(m.group(1)), float(m.group(2))
+            if m.group(3) and float(m.group(3)) > 0:
+                t = min(max(n / float(m.group(3)), t - 0.5), t + 0.5)
+            pts.append((i, n, t))
     if not pts:
         return []
     t0 = pts[0][2] + skip_s
@@ -304,21 +311,21 @@ def main():
         if pts and 'span_s' in fps:
             # A bounded window: e.g. before an idle title starts its attract
             # movie, which draws no frames of the title's own.
-            pts = [p for p in pts if p[2] <= pts[0][2] + fps['span_s']]
+            pts = [p for p in pts if p[2] <= pts[0][2] + fps['span_s'] + 0.5]
         if len(pts) >= 2:
             (i0, f0, t0), (i1, f1, t1) = pts[0], pts[-1]
             rate = (f1 - f0) / max(1, t1 - t0)
             steps = [(b[1] - a_[1]) / max(1, b[2] - a_[2]) for a_, b in zip(pts, pts[1:])]
             r.metrics['fps'] = round(rate, 2)
             r.metrics['fps_min_10s'] = round(min(steps), 1)
-            r.metrics['fps_window_s'] = t1 - t0
+            r.metrics['fps_window_s'] = round(t1 - t0)
             r.check('>= %s fps over %d s' % (fps['min'], t1 - t0), rate >= fps['min'],
                     '%.2f fps, slowest 10 s %.1f' % (rate, min(steps)))
             if 'min_10s' in fps:
                 r.check('no 10 s below %s fps' % fps['min_10s'], min(steps) >= fps['min_10s'],
                         'slowest %.1f' % min(steps))
             if 'window_s' in fps:
-                r.check('fps window at least %d s' % fps['window_s'], t1 - t0 >= fps['window_s'],
+                r.check('fps window at least %d s' % fps['window_s'], round(t1 - t0) >= fps['window_s'],
                         '%d s' % (t1 - t0))
             hits = [x for x in map(PACE_LATE.search, lines[i0:i1 + 1]) if x]
             late = [int(x.group(1)) for x in hits]
