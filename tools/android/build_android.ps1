@@ -21,6 +21,11 @@
     -InstallOnPhone installs it through adb and copies the game data into
     the app's folder (Android/data/org.reamped2.app/files).
 
+    -Pack makes RE-Amped2-android-pack.zip in -Out: the game's library and
+    files in one, for the app to take on the phone (docs/android.md). It is
+    how the RE-Amped2 app from the releases page or RecompLauncher, which
+    has none of the game in it, gets the game.
+
     No game data or generated code goes anywhere but this PC and the
     player's own phone.
 
@@ -37,6 +42,8 @@ param(
     [switch]$HdMovies,                  # with -Mods: copy mods\movie_pack (the HD movies, about 4 GB) too
     [switch]$AcceptAndroidLicenses,
     [switch]$InstallOnPhone,
+    [switch]$Pack,                      # RE-Amped2-android-pack.zip in -Out: needs -Game
+    [string]$Python = 'python',         # for -Pack
     [switch]$PackOnly,                  # reuse an existing libmain.so in -Work (testing)
     [switch]$KeepTools                  # keep the SDK, JDK and build folders afterwards (about 3.8 GB)
 )
@@ -203,7 +210,8 @@ $Here = Join-Path $Amped2 'android'
 $W = Join-Path $Work 'apk-staging'
 Remove-Item -Recurse -Force $W -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $W 'classes'), (Join-Path $W 'lib\arm64-v8a') | Out-Null
-$java = Get-ChildItem -Recurse (Join-Path $SdlSrc 'android-project\app\src\main\java') -Filter *.java | ForEach-Object FullName
+$java = @((Join-Path $SdlSrc 'android-project\app\src\main\java'), (Join-Path $Here 'java')) |
+    ForEach-Object { Get-ChildItem -Recurse $_ -Filter *.java } | ForEach-Object FullName
 Run (Join-Path $Jdk 'bin\javac.exe') (@('-nowarn', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-cp', $Jar,
      '-d', (Join-Path $W 'classes')) + $java) 'javac'
 $classes = Get-ChildItem -Recurse (Join-Path $W 'classes') -Filter *.class | ForEach-Object FullName
@@ -234,12 +242,38 @@ Run (Join-Path $Bt 'apksigner.bat') @('sign', '--ks', $Ks, '--ks-pass', 'pass:re
 Run (Join-Path $Bt 'apksigner.bat') @('verify', $Apk) 'apksigner verify'
 Write-Host "APK: $Apk ($([math]::Round((Get-Item $Apk).Length / 1MB)) MB)"
 
+# The pack: everything the app needs, for the phone's file picker.
+function New-Pack([string]$to, [switch]$CodeOnly) {
+    $a = @((Join-Path $PSScriptRoot 'make_pack.py'), '--lib', $Lib, '--out', $to)
+    if (-not $CodeOnly) {
+        $a += @('--game', $Game)
+        if ($Mods -and (Test-Path $Mods)) { $a += @('--mods', $Mods) }
+        if ($HdMovies) { $a += '--hd-movies' }
+    }
+    Run $Python $a 'make_pack.py'
+}
+if ($Pack) {
+    if (-not $Game) { throw '-Pack needs -Game, the extracted game folder.' }
+    Step 'Android pack'
+    New-Pack (Join-Path $Out 'RE-Amped2-android-pack.zip')
+}
+
 if ($InstallOnPhone) {
     Step 'Phone'
     $Adb = Join-Path $Sdk 'platform-tools\adb.exe'
     $dev = (& $Adb devices | Select-String "`tdevice$")
     if (-not $dev) { throw 'No phone over USB: switch on USB debugging, connect it, allow this PC, and run again.' }
     $res = & $Adb install -r $Apk 2>&1 | Out-String
+    $code = $false
+    if ($res -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match' -and
+            ((& $Adb shell cmd package resolve-activity --brief $Package 2>&1 | Out-String) -match 'SetupActivity')) {
+        # The app from the releases page or RecompLauncher (or another PC's)
+        # is there. It takes the game's code as a pack, so nothing has to be
+        # uninstalled and the saves stay.
+        Write-Host '  the phone has a RE-Amped2 app signed with another key: giving it this build as a pack'
+        $code = $true
+        $res = 'Success'
+    }
     if ($res -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|signatures do not match') {
         throw ('The phone already has a RE-Amped2 signed with another key (an older build). Android only installs over ' +
                'an app with the same key: uninstall RE-Amped2 on the phone first (that also deletes its game folder and ' +
@@ -248,7 +282,7 @@ if ($InstallOnPhone) {
     if ($res -notmatch 'Success') { throw "adb install failed: $res" }
     # The app makes its own folder on first start; Android lets adb write
     # there only once it exists.
-    & $Adb shell am start -n "$Package/org.libsdl.app.SDLActivity" | Out-Null
+    & $Adb shell am start -n "$Package/.SetupActivity" | Out-Null
     Start-Sleep -Seconds 4
     & $Adb shell am force-stop $Package | Out-Null
     $F = "/sdcard/Android/data/$Package/files"
@@ -275,7 +309,15 @@ if ($InstallOnPhone) {
             Push $Adb $_.FullName "$F/mods/" "copy mods\$($_.Name)"
         }
     }
-    Write-Host 'Installed. Start RE-Amped2 from the phone''s app list; a Bluetooth or USB gamepad plays it.'
+    if ($code) {
+        $cp = Join-Path $W 'RE-Amped2-android-pack.zip'
+        New-Pack $cp -CodeOnly
+        Push $Adb $cp "$F/" 'copy the pack'
+        & $Adb shell am start -a "$Package.SETUP" -n "$Package/.SetupActivity" | Out-Null
+        Write-Host 'On the phone, tap "Use the pack found in this app''s folder" to finish.'
+    } else {
+        Write-Host 'Installed. Start RE-Amped2 from the phone''s app list; play with the on-screen controls or a gamepad.'
+    }
 }
 
 # The build tools are about 3.8 GB (SDK 2.7 GB, JDK, downloads, build

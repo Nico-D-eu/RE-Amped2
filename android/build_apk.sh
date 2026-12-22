@@ -3,6 +3,7 @@
 # zipalign and apksigner from the Android SDK.
 #
 #   android/build_apk.sh BUILD_DIR SDL2_SOURCE SDL2_PREFIX [OUT.apk]
+#   android/build_apk.sh --shell WORK_DIR SDL2_SOURCE SDL2_PREFIX [OUT.apk]
 #
 # BUILD_DIR    the NDK build of this project (holds libmain.so), e.g.
 #                cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -13,14 +14,28 @@
 # SDL2_PREFIX  SDL2 built for arm64-v8a with the same NDK and installed
 #
 # Needs ANDROID_HOME (or ~/android-sdk) with build-tools;34.0.0 and
-# platforms;android-34, and a JDK. Signs with a debug key made on first use
-# (~/.android/debug.keystore), which is fine for sideloading.
+# platforms;android-34, and a JDK.
 #
-# The APK holds no game data and no generated code from anyone else's disc:
-# libmain.so is built here from the player's own. After installing, copy the
-# extracted game/ folder to Android/data/org.reamped2.app/files/game (e.g.
-# `adb push game /sdcard/Android/data/org.reamped2.app/files/`).
+# Without --shell the APK has libmain.so in it, built here from the player's
+# own disc: for their own devices only. Copy the extracted game/ folder to
+# Android/data/org.reamped2.app/files/game, or give it a pack.
+#
+# --shell makes the app for the releases page (docs/android.md): no
+# libmain.so, nothing of the game. It takes a pack (tools/android/
+# make_pack.py) on the device. It is refused if anything but the app's own
+# files would go in.
+#
+# Signing: the debug key made on first use (~/.android/debug.keystore), fine
+# for sideloading, or for a release the project's own key:
+#   RE_AMPED2_KEYSTORE=/path/release.keystore RE_AMPED2_KEY_ALIAS=re-amped2
+# with the password asked for, or in RE_AMPED2_KEYSTORE_PASS. Android only
+# updates an app signed with the same key, so that key must never be lost.
+#
+# SAVE_DOOR=/path/RecompSaveDoor.java adds RecompLauncher's Save Door (cloud
+# saves). The file is theirs and is not in this repository.
 set -euo pipefail
+SHELL_ONLY=
+if [ "${1:-}" = --shell ]; then SHELL_ONLY=1; shift; mkdir -p "$1"; fi
 BUILD=$(realpath "$1"); SDLSRC=$(realpath "$2"); SDLPRE=$(realpath "$3")
 OUT=$(realpath -m "${4:-$BUILD/RE-Amped2.apk}")
 SDK=${ANDROID_HOME:-$HOME/android-sdk}
@@ -30,19 +45,25 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 W=$BUILD/apk-staging
 rm -rf "$W"; mkdir -p "$W/classes" "$W/lib/arm64-v8a"
 
-[ -f "$BUILD/libmain.so" ] || { echo "no $BUILD/libmain.so: build the project with the NDK first" >&2; exit 1; }
+[ -n "$SHELL_ONLY" ] || [ -f "$BUILD/libmain.so" ] || { echo "no $BUILD/libmain.so: build the project with the NDK first" >&2; exit 1; }
 
-echo "Java: SDL's activity"
+echo "Java: SDL's activity and the app's own"
+cp "$HERE/AndroidManifest.xml" "$W/AndroidManifest.xml"
+DOOR=()
+if [ -n "${SAVE_DOOR:-}" ]; then
+    python3 "$HERE/save_door.py" "$W/AndroidManifest.xml"
+    DOOR=("$SAVE_DOOR")
+fi
 javac -nowarn -source 8 -target 8 -cp "$JAR" -d "$W/classes" \
-    $(find "$SDLSRC/android-project/app/src/main/java" -name '*.java') 2>&1 | grep -v "^warning\|^Note:" || true
+    $(find "$SDLSRC/android-project/app/src/main/java" "$HERE/java" -name '*.java') "${DOOR[@]}" 2>&1 | grep -v "^warning\|^Note:" || true
 "$BT/d8" --release --min-api 29 --lib "$JAR" --output "$W" $(find "$W/classes" -name '*.class')
 
 echo "Manifest, icon and native libraries"
 # The launcher icon (android/res, made from branding/RE-Amped2.ico).
 "$BT/aapt2" compile --dir "$HERE/res" -o "$W/res.zip"
-"$BT/aapt2" link -o "$W/base.apk" --manifest "$HERE/AndroidManifest.xml" -I "$JAR" \
+"$BT/aapt2" link -o "$W/base.apk" --manifest "$W/AndroidManifest.xml" -I "$JAR" \
     --min-sdk-version 29 --target-sdk-version 34 "$W/res.zip"
-cp "$BUILD/libmain.so" "$W/lib/arm64-v8a/"
+[ -n "$SHELL_ONLY" ] || cp "$BUILD/libmain.so" "$W/lib/arm64-v8a/"
 cp "$SDLPRE/lib/libSDL2.so" "$W/lib/arm64-v8a/"
 # Python's zipfile rather than zip(1), which many systems lack.
 python3 - "$W" <<'PY'
@@ -56,6 +77,25 @@ PY
 
 echo "Align and sign"
 "$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"
+if [ -n "$SHELL_ONLY" ]; then
+    # What goes on the releases page: SDL and the app, and nothing else.
+    python3 - "$W/aligned.apk" <<'PY'
+import sys, zipfile
+libs = [n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith("lib/")]
+extra = [n for n in zipfile.ZipFile(sys.argv[1]).namelist()
+         if not (n in ("AndroidManifest.xml", "classes.dex", "resources.arsc") or n.startswith("res/")
+                 or n == "lib/arm64-v8a/libSDL2.so")]
+if extra or libs != ["lib/arm64-v8a/libSDL2.so"]:
+    sys.exit("not only the app's own files: %s" % (extra or libs))
+PY
+fi
+if [ -n "${RE_AMPED2_KEYSTORE:-}" ]; then
+    PASS=(); [ -z "${RE_AMPED2_KEYSTORE_PASS:-}" ] || PASS=(--ks-pass env:RE_AMPED2_KEYSTORE_PASS)
+    "$BT/apksigner" sign --ks "$RE_AMPED2_KEYSTORE" --ks-key-alias "${RE_AMPED2_KEY_ALIAS:-re-amped2}" \
+        "${PASS[@]}" --out "$OUT" "$W/aligned.apk"
+    "$BT/apksigner" verify --print-certs "$OUT" | head -3; ls -la "$OUT"
+    exit 0
+fi
 KS=$HOME/.android/debug.keystore
 if [ ! -f "$KS" ]; then
     mkdir -p "$(dirname "$KS")"
