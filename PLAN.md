@@ -2694,10 +2694,11 @@ game's ground works.
    things to place, goals, save and submit.
 2. [x] A JSON file with names, goals and placements only, checked by the
    same rules on the page and in `tools/mods/mountain.py`.
-3. [x] In the game: ground, rails, looks, goals. Ridden on ML1.
+3. [x] In the game: ground, rails, looks, goals. Ridden on ML1, on
+   Windows and Linux (WSL).
 4. [x] A GitHub form to send one in; the installers build what is in
    `content/mountains`.
-5. [ ] Ridden on the other nine levels, on Linux and on Android.
+5. [ ] Ridden on the other nine levels, and on Android.
 
 **MVP2:** Event mountains, a start point, picking a mountain in the menus,
 walls that stop the rider, clearing trees off a line, more materials.

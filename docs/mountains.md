@@ -46,8 +46,8 @@ rider to keep a career as it is.
      "proScores": {"low": 10000, "medium": 20000, "high": 40000},
      "photoScores": {"low": 4000, "medium": 10000, "high": 20000},
      "items": [
-      {"kind": "jump", "x": 1130, "z": 16, "rotation": -88,
-       "length": 12, "width": 10, "height": 2.5}
+      {"kind": "jump", "x": 1154, "z": 10.4, "rotation": -81,
+       "length": 11, "width": 8, "height": 2.2}
      ]
     }
 
