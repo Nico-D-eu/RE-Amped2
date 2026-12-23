@@ -500,6 +500,93 @@ static void fill_hit(const Mountain *m, int t, float u, float w, uint32_t hit, i
     MEM32(hit + 0x3C) = 0;
 }
 
+/* ---- things that follow the slope ------------------------------------------ */
+
+/* The game's objects only turn round the upright. A vehicle parked on a slope
+ * has the way up there at the end of its name, "REA_7_T-0.1204_0.2210" (x and
+ * z of a unit vector), and its matrix is turned that way the first time the
+ * object is about to be drawn. The object's node is at +0x30 (0x00240850
+ * makes both) and its matrix at +0x70 there, a row a direction, with the
+ * place in the fourth. An upright one hasn't been done, so nothing is kept. */
+void amped2_mountain_tilt(uint32_t obj)
+{
+    uint32_t name = MEM32(obj + 8), node, at;
+    const char *p;
+    float x, y, z, len;
+    int i;
+
+    if (name < 0x10000u || name >= 0x08000000u)
+        return;
+    p = (const char *)XBOX_PTR(name);
+    if (strncmp(p, "REA_", 4) != 0 || !(p = strstr(p + 4, "_T")) || sscanf(p + 2, "%f_%f", &x, &z) != 2)
+        return;
+    node = MEM32(obj + 0x30);
+    if (node < 0x10000u || node >= 0x08000000u || x * x + z * z >= 0.75f || x * x + z * z < 1e-6f)
+        return;
+    at = node + 0x70;
+    len = MEMF(at + 0x14);
+    if (MEMF(at + 0x10) != 0.0f || MEMF(at + 0x18) != 0.0f || !(len > 0.0f))
+        return;
+    y = sqrtf(1.0f - x * x - z * z);
+    for (i = 0; i < 3; i++, at += 0x10) {   /* the shortest turn that takes (0, 1, 0) to (x, y, z) */
+        float a = MEMF(at), b = MEMF(at + 4), c = MEMF(at + 8), k = (a * x + c * z) / (1.0f + y);
+        MEMF(at) = a + b * x - k * x;
+        MEMF(at + 4) = b * y - a * x - c * z;
+        MEMF(at + 8) = c + b * z - k * z;
+    }
+    if (s_trace)
+        fprintf(stderr, "  [MOUNTAIN] %s at %.1f %.1f %.1f follows the slope\n",
+                (const char *)XBOX_PTR(name), MEMF(at), MEMF(at + 4), MEMF(at + 8));
+}
+
+/* On a night level only people are lit by the lamps (DynamicLights.CFG, asked
+ * about their place by 0x001484F0). A model's vertex shader has the moon and
+ * the ambient light alone, as spherical harmonics in constants 0xB3 to 0xB9
+ * (0x003DE518 is what they were last set to): the scenery on the disc has the
+ * lamps painted in. What is placed on a mountain has no such paint, so it is
+ * drawn with constants that have the lamplight at its place too. out: room for
+ * 56 floats, the new ones and those to put back. 0: no lamp there.
+ * [0x003CE440] is the renderer's state: +0x1D0 the lamps, 140 bytes each, and
+ * +0x1D4 how many. */
+int amped2_mountain_lit(uint32_t obj, uint32_t out)
+{
+    uint32_t r = MEM32(0x003CE440), node = MEM32(obj + 0x30);
+    uint32_t lamp, count, i, k;
+    float at[3], sum[3] = { 0, 0, 0 };
+
+    if (r < 0x10000u || r >= 0x08000000u || node < 0x10000u || node >= 0x08000000u)
+        return 0;
+    lamp = MEM32(r + 0x1D0);
+    count = MEM32(r + 0x1D4);
+    if (!count || count > 4096 || lamp < 0x10000u || lamp >= 0x08000000u)
+        return 0;
+    for (k = 0; k < 3; k++)
+        at[k] = MEMF(node + 0xA0 + 4 * k);
+    for (i = 0; i < count; i++, lamp += 140) {
+        float d[3], deep = 0, far2 = 0, edge = MEMF(lamp + 132), range = MEMF(lamp + 136), bright;
+        for (k = 0; k < 3; k++) {
+            d[k] = at[k] - MEMF(lamp + 108 + 4 * k);
+            deep += d[k] * MEMF(lamp + 120 + 4 * k);
+            far2 += d[k] * d[k];
+        }
+        if (!(deep > 0.0f && deep < range && edge < 1.0f))
+            continue;
+        bright = (deep / sqrtf(far2) - edge) / (1.0f - edge);   /* as 0x00147040 */
+        if (bright <= 0.0f)
+            continue;
+        bright *= 1.0f - deep * deep / (range * range);
+        for (k = 0; k < 3; k++)
+            sum[k] += bright * MEMF(lamp + 4 * k);
+    }
+    if (sum[0] + sum[1] + sum[2] <= 0.0f)
+        return 0;
+    for (i = 0; i < 28; i++)
+        MEMF(out + 4 * i) = MEMF(out + 112 + 4 * i) = MEMF(0x003DE518 + 4 * i);
+    for (k = 0; k < 3; k++)                 /* red, green, blue: x, y, z and the even part */
+        MEMF(out + 16 * k + 12) += sum[k];
+    return 1;
+}
+
 /* Around either question (recomp_manual.c has the wrappers, where the
  * recompiler looks for them): the level's answer first, then this one's. */
 void amped2_ground_query(void (*level_query)(void), int nearest)

@@ -641,6 +641,31 @@ own needs (boundary, lifts, photographers). Things that cost time:
 - ML1 and ML2, and BR1 to BR4, have the same level box. The level that is
   loaded is known by the `.gfx` it opened.
 
+### Light on models, and objects on a slope (2026-12-23)
+
+Both are for what a player's mountain places (names that begin with `REA_`),
+in `src/mountain.c`; the wrappers are in `src/recomp_manual.c`.
+
+- **A scripted object** is made by `0x00240850`. Its node is at `+0x30`, the
+  node's matrix at `+0x70`: three rows, the directions, and the place at
+  `+0xA0`. Its script has a `YRotation` and no other turn. The wrapper of the
+  camera test (`0x001B1BC0`) turns the matrix with the slope the first time.
+- **Models are lit in the vertex shader** by the moon or sun and the ambient
+  light together, as spherical harmonics in constants 0xB3 to 0xB9: red, green
+  and blue (x, y, z, even), then the second order. `0x00099260` (eax first, edx
+  how many, one pointer on the stack) sets constants. It keeps what was set at
+  `0x003DD9E8 + 16 * n`, so 0xB3 is at `0x003DE518`: save it before changing it.
+- **Lamps** (`DynamicLights.CFG`) are loaded by `0x00146B20` into the renderer's
+  state `[0x003CE440]`: `+0x1D0` the lamps, `+0x1D4` how many, then the grid.
+  `0x001484F0` asks `0x00147040` for those at `[+0x200]` and mixes them into the
+  constants, but only with `[+0x1FC]` set, which it is for people alone. For any
+  other object the place is (0, 0, 0).
+- So the wrapper of an object's render (`0x0023C450`) adds the lamplight at the
+  object's place to the even part, draws, and puts the constants back.
+- Dead ends: the ambient (`+0x68`, `+0x78`) and moon (`+0x88`) colours of
+  `[0x003CE42C]` and the pixel shader's constants (`0x00324760`) change nothing
+  on such a model.
+
 ### Custom runs in the menus (2026-12-23)
 
 `src/mountain.c` and "Player-made mountains" in `src/recomp_manual.c`. The

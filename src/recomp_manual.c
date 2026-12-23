@@ -1572,6 +1572,8 @@ static void amped2_cmd_devchal(void)
 #define AMPED2_MTN_CHOICE  "XBox_Live_PlayerStatus"
 #define AMPED2_MTN_LIST    "XBox_Live_FriendStatus"
 extern int amped2_mountain_count(void), amped2_mountain_on(void);
+extern void amped2_mountain_tilt(uint32_t obj);
+extern int amped2_mountain_lit(uint32_t obj, uint32_t out);
 enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/mountain.c */
 extern int amped2_mountain_script(int what, uint32_t *va, uint32_t *size);
 extern const char *amped2_mountain_start(const char *id), *amped2_mountain_name(void);
@@ -3182,6 +3184,8 @@ extern void sub_001B1BC0_gen(void);
 void sub_001B1BC0(void)                     /* YetiScriptedObject */
 {
     g_mountain_test = amped2_name_starts(MEM32(g_ecx + 8), "REA_");
+    if (g_mountain_test)
+        amped2_mountain_tilt(g_ecx);
     amped2_marker_vis(sub_001B1BC0_gen,
                       amped2_name_starts(MEM32(g_ecx + 8), "ExplorationItem"));
     g_mountain_test = 0;
@@ -3223,6 +3227,20 @@ static void amped2_pb_nop(uint32_t param)
 }
 
 extern void sub_0023C450_gen(void);
+extern void sub_00099260(void);             /* vertex shader constants: eax first, edx how many */
+
+static void amped2_model_light(uint32_t harmonics)
+{
+    uint32_t saved_eax = g_eax, saved_ecx = g_ecx, saved_edx = g_edx;
+
+    g_eax = 0xB3;
+    g_edx = 7;
+    g_esp -= 4; MEM32(g_esp) = harmonics;
+    g_esp -= 4; MEM32(g_esp) = 0;           /* return address */
+    sub_00099260();
+    g_esp += 4;
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+}
 
 void sub_0023C450(void)                     /* YetiScriptedObject render */
 {
@@ -3230,12 +3248,25 @@ void sub_0023C450(void)                     /* YetiScriptedObject render */
     int snowman = MEM8(obj + 0x9D)
                && amped2_name_starts(MEM32(obj + 8), "ExplorationItem");
     int fogless = snowman && amped2_marker_scale() == 0.0f;
+    uint32_t esp = g_esp, light = (g_esp - 0x100) & ~15u;
+    int lit;
 
     if (fogless)
         amped2_pb_nop(0x52460001u);
     g_marker_test = snowman;                /* its nodes' tests (0x0015EB80) */
     g_mountain_test = amped2_name_starts(MEM32(obj + 8), "REA_");
+    lit = g_mountain_test && amped2_mountain_lit(obj, light);
+    if (lit) {                              /* the return address and the argument stay on top */
+        g_esp = light - 8;
+        MEM32(g_esp) = MEM32(esp);
+        MEM32(g_esp + 4) = MEM32(esp + 4);
+        amped2_model_light(light);
+    }
     sub_0023C450_gen();
+    if (lit) {
+        amped2_model_light(light + 112);
+        g_esp += esp + 8 - light;
+    }
     g_marker_test = g_mountain_test = 0;
     if (fogless)
         amped2_pb_nop(0x52460000u);         /* keeps the result in g_eax */
