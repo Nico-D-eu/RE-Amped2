@@ -19,11 +19,13 @@ import zlib
 from array import array
 
 import ground as G
+import trees as T
 
-LEVELS = ["NZ1"]                # slopes that lend their snow and sky: the ones without trees
+# Slopes that lend their snow and sky: all that a mountain can be on.
+LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1"]
 STEP = (2.5, 6)                 # metres between two heights
 TILES, MAX_TILES = (2, 13), 39  # along a side, and all together: NZ1's room
-UNIT, FLOOR = 0.02, 1000.0      # a height's unit in the file; where 0 is in the game
+UNIT, FLOOR = 0.02, 1000.0      # a height's unit in the file; where 0 is in the game, on NZ1
 SURFACES = [G.SNOW, G.PACKED, G.HARD, G.ROCK]           # in the file: 0 to 3
 POWDER = 0.25                   # metres of loose snow on surface 0
 EDGE = 6.0                      # metres from the grid's end to the game's hard edge
@@ -33,15 +35,15 @@ MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS = 4, 8, 100, 30
 
 # ---- the file ----------------------------------------------------------------------
 
-def unpack(text, size):
+def unpack(text, size, what="the ground"):
     """Base64 of zlib data that has to come out as size bytes."""
     try:
         z = zlib.decompressobj()
         out = z.decompress(base64.b64decode(text, validate=True), size + 1)
     except (binascii.Error, ValueError, zlib.error):
-        raise ValueError("the ground can't be read")
+        raise ValueError(what + " can't be read")
     if len(out) != size or not z.eof:
-        raise ValueError("the ground isn't complete")
+        raise ValueError(what + " isn't complete")
     return out
 
 
@@ -80,9 +82,35 @@ def decode(g):
     return [v * UNIT for v in h], kinds
 
 
+def forest(t):
+    """The trees' records (trees.RECORD) in a mountain's file."""
+    data = unpack(t["places"], T.RECORD.size * t["count"], "the forest")
+    if any(k >= len(T.FORESTS[t["forest"]]) for k in data[::T.RECORD.size]):
+        raise ValueError("the forest has an unknown kind of tree")
+    return data
+
+
+def tree_problems(t, only, bad):
+    if not isinstance(t, dict):
+        return bad("the forest is not a forest")
+    only(t, ("forest", "count", "places"), "the forest")
+    if not isinstance(t.get("forest"), str) or t["forest"] not in T.FORESTS:
+        return bad("the forest has to be one of " + ", ".join(T.FORESTS))
+    if type(t.get("count")) is not int or not 1 <= t["count"] <= T.MAX_TREES:
+        return bad("the forest has to have 1 to %d trees" % T.MAX_TREES)
+    if not isinstance(t.get("places"), str):
+        return bad("the forest's places are missing")
+    try:
+        forest(t)
+    except ValueError as e:
+        bad(str(e))
+
+
 def problems(m, number, only, bad):
     """What is wrong with the parts only a blank mountain has."""
     g = m["ground"]
+    if "trees" in m:
+        tree_problems(m["trees"], only, bad)
     if not isinstance(g, dict):
         return bad("the ground is missing")
     only(g, ("tilesX", "tilesZ", "step", "heights", "surfaces"), "the ground")
@@ -160,11 +188,11 @@ def problems(m, number, only, bad):
 class Slope:
     """The ground of a blank mountain, as mountain.py asks a level for its."""
 
-    def __init__(self, g):
+    def __init__(self, g, floor=FLOOR):
         self.heights, self.kinds = decode(g)
         self.cols, self.rows, self.step = g["tilesX"] * G.TILE, g["tilesZ"] * G.TILE, g["step"]
         self.wide, self.long = self.cols * self.step, self.rows * self.step
-        self.heights = [h + FLOOR for h in self.heights]
+        self.heights = [h + floor for h in self.heights]
         self.lo, self.hi = min(self.heights), max(self.heights)
 
     def height(self, x, z):
@@ -258,9 +286,40 @@ def starts(script, m, slope, tools):
     return tools.keep_tables(script, lambda _: next(left, None)), ids
 
 
-def level_info(script, slope):
+def floor_of(level, box):
+    """Where the lowest snow goes: about as high as the level's own runs end,
+    so that the mountains around fit."""
+    return FLOOR if level == "NZ1" else float(round(box[1] + 0.25 * (box[4] - box[1])))
+
+
+# The light where a level's sky has no sun to go by: clouds, and the moon.
+LIGHT = {"LX1": (12000, 16000, -12000), "ML2": (2000, 9000, 12000), "AU2": (3000, 9000, 12000)}
+
+
+def sun_of(level, script, box):
+    """The direction towards the sun, from the level's flare in the sky."""
+    found = re.search(r"LensFlare = \{([^}]*)\}", script)
+    if not found:
+        return LIGHT[level]
+    return [float(v) - (a + b) / 2 for v, a, b in zip(found.group(1).split(","), box[:3], box[3:])]
+
+
+def without_lifts(script):
+    """The level's list of objects without its lifts: they ran up its own hill."""
+    return re.sub(r'^    \{\r?\n      Type = "LiftChairManager",.*?^    \},?\r?\n', "", script, flags=re.S | re.M)
+
+
+def level_info(script, slope, box):
     lo, hi = slope.extent()
-    for key, v in (("MinLevelExt", lo), ("MaxLevelExt", hi)):
+    # The light of the mountains around is laid over them by their place too.
+    dx, dz = G.moved(box, slope.wide / 2, slope.long / 2)
+    put = [("MinLevelExt", lo), ("MaxLevelExt", hi)]
+    for key in ("MinPanoExt", "MaxPanoExt"):
+        found = re.search(r"\b%s = \{([^}]*)\}" % key, script)
+        if found:
+            x, y, z = (float(v) for v in found.group(1).split(","))
+            put.append((key, (x + dx, y, z + dz)))
+    for key, v in put:
         script, n = re.subn(r"\b%s = \{[^}]*\}" % key, "%s = {%.3f, %.3f, %.3f}" % (key, *v), script)
         if n != 1:
             raise ValueError("the level's extent was not found")
@@ -302,6 +361,29 @@ def photographers(script, m, slope):
     if lists or n != 2:
         raise ValueError("the level's photographers were not found")
     return script
+
+
+# ---- trees -------------------------------------------------------------------------
+
+def tree_files(m, slope, read):
+    """<L>.trees and <L>.treehit for this mountain, and its trees as their
+    shadows need them (ground.shade); None where the level has no trees and
+    needs none. read(level): that level's two files, None where it has none."""
+    own, t = read(m["level"]), m.get("trees")
+    if not own and not t:
+        return None
+    home = T.Forest(*own) if own else None
+    if not t:                                   # the level's own have to go: one bush is left, out of sight
+        return home.write([(0, 0.0, 1.0, 0.0, slope.lo - 400, 0.0)]) + ([],)
+    kind = t["forest"] if t["forest"] != m["level"] else None
+    wood = T.Forest(*read(kind)) if kind else home
+    clear = [(s["x"], s["z"]) for s in m["starts"]]
+    stand = [p for p in T.places(t, forest(t), slope) if all(math.dist((p[3], p[5]), c) > 4 for c in clear)]
+    if not stand:
+        stand = [(0, 0.0, 1.0, 0.0, slope.lo - 400, 0.0)]
+    shadows = [(x, y, z) + tuple(v * size * wood.usual[model] for v in wood.shape[model])
+               for model, _, size, x, y, z in stand]
+    return wood.write(stand, home.rest if home else None) + (shadows,)
 
 
 # ---- lifts -------------------------------------------------------------------------

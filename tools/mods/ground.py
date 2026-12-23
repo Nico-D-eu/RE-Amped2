@@ -294,12 +294,20 @@ def tile(ground, tc, tr, present):
     n = TILE + 1
     points = [(tc * TILE + c, tr * TILE + r) for r in range(n) for c in range(n)]
     xyz = [ground.point(*p) for p in points]
-    normals, verts = [pack_normal(ground.normal(*p)) for p in points], b""
+    normals, verts, used = [pack_normal(ground.normal(*p)) for p in points], [], []
     deep = [ground.powder[r * (ground.cols + 1) + c] for c, r in points]
     index, draws, tris = array("H", (0, 0, 0, 0)), [], []
     of = lambda c, r: ground.surface[(tr * TILE + r) * ground.cols + tc * TILE + c]
-    for first, surface in zip(range(0, n * n * len(present), n * n), present):
-        verts += b"".join(struct.pack("<3fI2fI", *v, q, *laid(surface, v[0], v[2]), 0) for v, q in zip(xyz, normals))
+    for surface in present:
+        place = {}                                  # the corners this surface has, by their place in the tile
+
+        def corner(k):
+            if k not in place:
+                place[k] = len(used)
+                used.append(k)
+                verts.append(struct.pack("<3fI2fI", *xyz[k], normals[k], *laid(surface, xyz[k][0], xyz[k][2]), 0))
+            return place[k]
+
         start = len(index) if draws else 0
         for r in range(TILE):
             c = 0
@@ -310,7 +318,7 @@ def tile(ground, tc, tr, present):
                 if e == c:
                     c += 1
                     continue
-                run = [q for k in range(c, e + 1) for q in (first + (r + 1) * n + k, first + r * n + k)]
+                run = [q for k in range(c, e + 1) for q in (corner((r + 1) * n + k), corner(r * n + k))]
                 if len(index) > start:              # joined with triangles that have no area
                     index.extend((index[-1], run[0]))
                 index.extend(run)
@@ -319,10 +327,10 @@ def tile(ground, tc, tr, present):
         for t in range(start, len(index) - 2):
             i = index[t:t + 3]
             if len(set(i)) == 3:
-                p = [xyz[q % (n * n)] for q in i]
+                p = [xyz[used[q]] for q in i]
                 tris.append(([min(v[k] for v in p) for k in range(3)] + [max(v[k] for v in p) for k in range(3)],
                              t, surface))
-    return xyz * len(present), verts, index, draws, tris, deep * len(present)
+    return [xyz[k] for k in used], b"".join(verts), index, draws, tris, [deep[k] for k in used]
 
 
 def sphere(points):
@@ -334,6 +342,24 @@ def sphere(points):
 REACH = 900             # metres from the edge to where the mountains around are the level's own again
 
 
+def moved(old, x, z):
+    """How far the mountains around a level with the box `old` go, for a
+    ground with its middle at x, z."""
+    return x - (old[0] + old[3]) / 2, z - (old[2] + old[5]) / 2
+
+
+def hide(m, b, spot):
+    """What is left of buffer b is a triangle without an area at spot. The game
+    loads a level into 20 MB, and the level's own trees and the new ground
+    don't fit in it with what can't be seen any more. Returns the sphere."""
+    w = m.records[b]
+    at = struct.pack("<3f", *spot)
+    m.verts[b] = b"".join(at + m.verts[b][k * w[9] + 12:(k + 1) * w[9]] for k in range(3))
+    m.index[b], w[10], w[6] = struct.pack("<4H", 0, 1, 2, 2), 3, 1
+    m.draws[w[7] // 48][1:3] = 0, 1
+    return struct.pack("<2B4f", 0x42, 0x0F, *spot, 0.1)
+
+
 def surround(m, ground, hit, known, spheres):
     """The mountains around, one mesh that goes on under the level: moved so
     that the new ground is in their middle, under it out of sight, and beside
@@ -341,8 +367,9 @@ def surround(m, ground, hit, known, spheres):
     in the lookup go out of sight."""
     old = hit.node(0)[:6]
     wide, long = ground.cols * ground.step, ground.rows * ground.step
-    dx = ground.x0 + wide / 2 - (old[0] + old[3]) / 2
-    dz = ground.z0 + long / 2 - (old[2] + old[5]) / 2
+    dx, dz = moved(old, ground.x0 + wide / 2, ground.z0 + long / 2)
+
+    below = min(ground.height) - 500
 
     def under(x, z):            # a little below the lowest snow near here
         c, r = (x - ground.x0) / ground.step, (z - ground.z0) / ground.step
@@ -359,16 +386,16 @@ def surround(m, ground, hit, known, spheres):
         inside = sum(old[0] < p[0] < old[3] and old[2] < p[2] < old[5] for p in points)
         if not inside or (size > 60 and inside < 100):
             continue            # the sky, clouds
+        if size <= 60:
+            spheres[b] = hide(m, b, (ground.x0, below, ground.z0))
+            continue
         new, out = [], bytearray(v)
         for k, (x, y, z) in enumerate(points):
-            if size <= 60:
-                x, y, z = ground.x0, min(ground.height) - 500, ground.z0
-            else:
-                x, z = x + dx, z + dz
-                off = math.hypot(max(ground.x0 - x, 0, x - ground.x0 - wide), max(ground.z0 - z, 0, z - ground.z0 - long))
-                t = min(1, max(0, off - 40) / REACH)
-                low = under(x, z)
-                y = low - (4 if off <= 0 else 0) if t == 0 else low + (y - low) * t * t * (3 - 2 * t)
+            x, z = x + dx, z + dz
+            off = math.hypot(max(ground.x0 - x, 0, x - ground.x0 - wide), max(ground.z0 - z, 0, z - ground.z0 - long))
+            t = min(1, max(0, off - 40) / REACH)
+            low = under(x, z)
+            y = low - (4 if off <= 0 else 0) if t == 0 else low + (y - low) * t * t * (3 - 2 * t)
             struct.pack_into("<3f", out, k * stride, x, y, z)
             new.append((x, y, z))
         m.verts[b], spheres[b] = bytes(out), sphere(new)[0]
@@ -378,8 +405,9 @@ def replace(data, ground, sky=()):
     """The model with this ground in place of the level's own."""
     m = Model(data)
     hit, look = Hit(m.hit), looks(m)
-    if SNOW not in look:
+    if SNOW not in look or PACKED not in look:
         raise ValueError("the level has no snow to draw with")
+    look.setdefault(HARD, look[PACKED])             # not every level has ice of its own
     cells = [hit.cell(i) for i in range(hit.count)]
     own = [c for c in cells if c[13] & 1 and c[7] == 28]
     want = [(tc, tr) for tr in range(ground.rows // TILE) for tc in range(ground.cols // TILE)]
@@ -404,17 +432,13 @@ def replace(data, ground, sky=()):
         spheres[b], box = sphere(xyz)
         box[1], box[4] = box[1] - 0.1, box[4] + 0.1     # a flat tile's box isn't flat
         new.append((box, b, c[14], present[0] if len(present) == 1 else None, tris, deep))
-    # Everything else that stood on the level's ground goes to one point.
+    # Everything else that stood on the level's ground goes out of sight.
     kept = {n[1] for n in new}
     for c in cells:
         b = c[6]
         if b in kept or b in sky:
             continue
-        stride, v = c[7], bytearray(m.verts[b])
-        spot = ground.x0, below, ground.z0
-        for at in range(0, len(v) - 11, stride):
-            struct.pack_into("<3f", v, at, *spot)
-        m.verts[b], spheres[b] = bytes(v), struct.pack("<2B4f", 0x42, 0x0F, *spot, 0.1)
+        spheres[b] = hide(m, b, (ground.x0, below, ground.z0))
     surround(m, ground, hit, {c[6] for c in cells}, spheres)
     m.spheres = b"".join(spheres) + m.spheres[18 * len(spheres):]     # AU2 has a few more
     m.hit = make_hit(sorted(new, key=lambda n: n[1]))
@@ -479,17 +503,20 @@ def check(data, whole=True):
 
 # ---- sun and shadow ------------------------------------------------------------------
 
-def shade(xpr, ground, box, sun, size=2048):
+def shade(xpr, ground, box, sun, trees=()):
     """Lightmap.xpr for this ground: white where the sun gets to. box: the
-    level's (x0, z0, x1, z1); sun: the direction towards it. The picture's u
-    runs against x, its v with z."""
-    head = xpr[:32]
-    if len(xpr) != 32 + size * size // 2:
-        raise ValueError("this level's light picture has another size")
-    n = size // 4                                   # one colour a block of 4 x 4
+    level's (x0, z0, x1, z1); sun: the direction towards it; trees: (x, foot,
+    z, height, width). The picture's u runs against x, its v with z. A level
+    by night has the moon's light in the picture's alpha, and that of its
+    lamps, which aren't here, in the colours."""
+    form = struct.unpack_from("<I", xpr, 24)[0]
+    kind, mips, wide, high = form >> 8 & 255, form >> 16 & 15, 1 << (form >> 20 & 15), 1 << (form >> 24 & 15)
+    if xpr[:4] != b"XPR0" or kind not in (0x0C, 0x0E) or min(wide, high) < 256:
+        raise ValueError("this level's light picture is not as expected")
+    nx, nz = wide // 4, high // 4                   # one colour a block of 4 x 4
     x0, z0, x1, z1 = box
     long = math.hypot(sun[0], sun[2])
-    dx, dz, up = sun[0] / long, sun[2] / long, sun[1] / long
+    dx, dz, up = sun[0] / long, sun[2] / long, max(sun[1] / long, 0.3)
     h, w, step = ground.height, ground.cols + 1, ground.step
 
     def height(x, z):
@@ -501,12 +528,12 @@ def shade(xpr, ground, box, sun, size=2048):
         i = b * w + a
         return (h[i] * (1 - c) + h[i + 1] * c) * (1 - r) + (h[i + w] * (1 - c) + h[i + w + 1] * c) * r
 
-    out = bytearray(head)
-    for j in range(n):
-        z = z0 + (j + 0.5) / n * (z1 - z0)
-        for i in range(n):
-            x = x1 - (i + 0.5) / n * (x1 - x0)
-            y, lit = height(x, z), 31
+    light = bytearray(b"\x01" * (nx * nz))
+    for j in range(nz):
+        z = z0 + (j + 0.5) / nz * (z1 - z0)
+        for i in range(nx):
+            x = x1 - (i + 0.5) / nx * (x1 - x0)
+            y = height(x, z)
             if y is not None:
                 t = step
                 while t < 40 * step:
@@ -514,9 +541,55 @@ def shade(xpr, ground, box, sun, size=2048):
                     if over is None:
                         break
                     if over > y + up * t + 0.3:
-                        lit = 0
+                        light[j * nx + i] = 0
                         break
                     t *= 1.35
-            c = lit << 11 | lit * 2 << 5 | lit
-            out += struct.pack("<2HI", c, c, 0)
+    # Trees are finer, a point at a time: lines across their shadow.
+    dark, px, pz = bytearray(wide * high), wide / (x1 - x0), high / (z1 - z0)
+    near = 0.8 / max(px, pz)
+    for x, foot, z, tall, broad in trees:
+        t = 0.0
+        while t * up < tall:
+            sx, sz = x - dx * t, z - dz * t
+            y = height(sx, sz)
+            left = 1 - (t * up + (y or foot) - foot) / tall     # of the tree, over this point of its shadow
+            if y is None or left <= 0:
+                break
+            half = max(0.4, broad * min(1, 1.3 * left) * (1 if t * up > 0.12 * tall else 0.25))
+            u, v = (x1 - sx) * px, (sz - z0) * pz
+            for k in range(-int(half / near), int(half / near) + 1):
+                p, q = int(u + dz * k * near * px), int(v + dx * k * near * pz)
+                if 0 <= p < wide and 0 <= q < high:
+                    dark[q * wide + p] = 1
+            t += near
+
+    out, full, none = bytearray(xpr[:32]), (31 << 11 | 63 << 5 | 31), 0
+    parts = array("B", bytes(nx * nz))              # how much of a block is lit, of 16, for the smaller pictures
+    bits = {bytes(b >> k & 1 for k in range(4)): b for b in range(16)}
+    for k, lit in enumerate(light):
+        mask, at = 0 if lit else 0xFFFF, k // nx * 4 * wide + k % nx * 4
+        if lit:
+            for q in range(4):
+                mask |= bits[bytes(dark[at + q * wide:at + q * wide + 4])] << 4 * q
+        parts[k] = 16 - bin(mask).count("1")
+        if kind == 0x0C:
+            pick = sum(1 << 2 * b for b in range(16) if mask >> b & 1) if mask not in (0, 0xFFFF) else 0
+            c = none if mask == 0xFFFF else full
+            out += struct.pack("<2HI", c, none if pick else c, pick)
+        else:
+            out += sum(15 << 4 * b for b in range(16) if not mask >> b & 1).to_bytes(8, "little") + bytes(8)
+    for _ in range(1, mips):
+        wide, high = max(1, wide // 2), max(1, high // 2)
+        a, b = max(1, wide // 4), max(1, high // 4)
+        fx, fz = nx // a, nz // b
+        parts = array("B", (sum(parts[(j * fz + q) * nx + i * fx + p] for q in range(fz) for p in range(fx)) // (fx * fz)
+                            for j in range(b) for i in range(a)))
+        nx, nz = a, b
+        for lit in parts:
+            c = lit * 31 // 16
+            out += (min(15, lit) * 0x1111111111111111).to_bytes(8, "little") + bytes(8) if kind == 0x0E \
+                else struct.pack("<2HI", c << 11 | c << 6 | c, c << 11 | c << 6 | c, 0)
+    out += bytes(max(0, len(xpr) - len(out)))
+    if len(out) != len(xpr):
+        raise ValueError("this level's light picture has another size")
     return bytes(out)

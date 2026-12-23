@@ -124,7 +124,7 @@ def problems(m):
                 % (str(m.get("version"))[:10], VERSION)]
     own = "ground" in m             # a blank mountain, with a ground of its own
     only(m, ("format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items")
-         + (("ground", "starts", "finish", "runs", "photos") if own else ()), "the mountain")
+         + (("ground", "trees", "starts", "finish", "runs", "photos") if own else ()), "the mountain")
     text(m.get("name"), 40, "the mountain name")
     text(m.get("creator"), 40, "the creator")
     if m.get("type") == "event":
@@ -605,14 +605,20 @@ SNOW_COLOUR = {
     "ML1": (252, 252, 248), "ML2": (147, 150, 135), "LX1": (178, 172, 178), "LX2": (225, 222, 216),
     "BR2": (241, 211, 158), "BR4": (194, 196, 200), "BK1": (255, 228, 178), "AU2": (136, 121, 128),
     "HD2": (180, 183, 165), "NZ1": (182, 206, 203),
-    "own": (225, 235, 235),         # ground of its own, which ground.py lights
+}
+# The same on a mountain with ground of its own, which ground.py lights: beside
+# a jump in the sun, or in the moon's light.
+OWN_SNOW = {
+    "ML1": (255, 255, 252), "ML2": (177, 168, 152), "LX1": (183, 172, 175), "LX2": (219, 215, 207),
+    "BR2": (173, 162, 166), "BR4": (162, 160, 169), "BK1": (255, 255, 244), "AU2": (175, 150, 154),
+    "HD2": (161, 161, 151), "NZ1": (235, 255, 255),
 }
 
 
 def texture(tile, snow):
     """256x256 DXT1 with 9 levels, drawn here, repeating every 4 m: packed
     snow, planks, steel, or the orange and white of course markers. snow is
-    the level's SNOW_COLOUR."""
+    the colour of the snow around."""
     def colour(x, y):
         grain = ((x * 7919 + y * 104729 + x * y * 31) % 97) / 96.0
         if tile == SNOW:
@@ -653,14 +659,14 @@ def texture(tile, snow):
     return out
 
 
-def model(template, shapes, centre, tile, level):
+def model(template, shapes, centre, tile, level, own=False):
     """All that is of one material as a model: the template's records (a
     one-mesh, one-texture model from the player's Objects.gfx) round this
     mountain's own vertices. One texture a model, repeating, because the game
     shifts this one's texture a little: tiles of a shared one would show."""
     mark = struct.pack("<I", 0x0FFF0001)
     head = list(struct.unpack_from("<8I", template, 0))
-    tex = texture(tile, SNOW_COLOUR[level])
+    tex = texture(tile, (OWN_SNOW if own else SNOW_COLOUR)[level])
     if head[5] != 1 or head[4] != len(tex):
         raise ValueError("the template model is not the one this tool knows")
     geom = template[52 + head[4]:]
@@ -881,6 +887,15 @@ def entry(z, wanted):
     raise ValueError("the level has no %s" % wanted)
 
 
+def trees_of(project, level):
+    """A level's trees and their trunks, from the player's copy."""
+    with zipfile.ZipFile(project / "game" / "Levels" / level / (level + ".res")) as z:
+        try:
+            return z.read(entry(z, level + ".trees")), z.read(entry(z, level + ".treehit"))
+        except ValueError:
+            return None
+
+
 def packs_in_use(project):
     """The other mod packs, as the game reads them (mods.json), and the
     developer challenges, which an install lists only later."""
@@ -995,7 +1010,8 @@ def build(project, m):
         name = entry(z, level + ".pgf")
         data = z.read(name)
         if own:
-            snow = blank.Slope(m["ground"])
+            box = ground.Hit(ground.Model(data).hit).node(0)[:6]        # the level's own, before
+            snow = blank.Slope(m["ground"], blank.floor_of(level, box))
             made = snow.ground()
             new[gfx + name] = ground.replace(data, made)
             snow.box = ground.Hit(ground.Model(new[gfx + name]).hit).node(0)[:6]
@@ -1015,14 +1031,18 @@ def build(project, m):
         if own:
             info = decompile(z.read(entry(z, "LevelInfo.lua")))
             lo, hi = snow.extent()
-            sun = [float(v) for v in re.search(r"LensFlare = \{\s*(%s),\s*(%s),\s*(%s)" % ((FLOAT,) * 3), info).groups()]
-            new[gfx + light[0]] = ground.shade(light[1], made, (lo[0], lo[2], hi[0], hi[2]), sun)
+            script, wood = blank.without_lifts(script), blank.tree_files(m, snow, lambda name: trees_of(project, name))
+            if wood:
+                new[res + level + ".trees"], new[res + level + ".treehit"] = wood[:2]
+            new[gfx + light[0]] = ground.shade(light[1], made, (lo[0], lo[2], hi[0], hi[2]),
+                                               blank.sun_of(level, info, box), wood[2] if wood else ())
             media = entry(z, "MediaObjectsMap.scm.lua")
-            new.update({res + entry(z, "LevelInfo.lua"): blank.level_info(info, snow).encode("latin-1"),
+            new.update({res + entry(z, "LevelInfo.lua"): blank.level_info(info, snow, box).encode("latin-1"),
                         res + entry(z, level + ".bnd"): blank.boundary(m, snow),
                         res + entry(z, level + ".hp"): struct.pack("<3I", 1, 0, 12),
-                        res + entry(z, "BlowingSnow.lua"): b"BlowingSnow = {\n  Emitters = {}\n}\n",
                         res + media: blank.photographers(decompile(z.read(media)), m, snow).encode("latin-1")})
+            if any(n.lower() == "blowingsnow.lua" for n in z.namelist()):       # it blows only in some levels
+                new[res + entry(z, "BlowingSnow.lua")] = b"BlowingSnow = {\n  Emitters = {}\n}\n"
         goals = keep_tables(goals, lambda b: own_goal(b, starts) if KEPT_GOALS.match(field(b, "ID")) else None)
         new_career = progress(decompile(z.read(entry(z, level + "_Progress.lua"))), starts)
     with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
@@ -1037,7 +1057,7 @@ def build(project, m):
             points = [p for tri, _ in part for p in tri]
             centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
             name = "REA_%s_%s" % (tile, level)
-            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, "own" if own else level)
+            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, level, own)
             script = place_object(script, name, centre)
     for n, (name, at, turn, scale) in enumerate(shapes.objects, 1):
         script = place_object(script, "REA_%d" % n, at, name, turn, scale)

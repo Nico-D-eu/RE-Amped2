@@ -632,6 +632,9 @@ own needs (boundary, lifts, photographers). Things that cost time:
 - Blowing snow with no ground under it crashes the game as a ride starts, an
   access violation without a crash report. A blank mountain on NZ1 did, until
   its `<L>_BlowingSnow.lua` was emptied.
+- A level that doesn't fit the game's 20 MB graphics heap ends the game with a
+  launch of `Boom.xbe` right after `objects.gfx`: exit code 0, no crash. The
+  heap's name (`HEAP_SESSION_GRAPHICS`) is in the object the log dumps.
 - To test a locked level, set the byte at `+0x1C` of its Level Select entry
   (see "Starting a level and a drop point natively") in the test process:
   the list then opens it, and no save is changed.
