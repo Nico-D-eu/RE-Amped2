@@ -2684,6 +2684,27 @@ crash handler's Apple register names. It has never run on a Mac.
    sound, pad, saves. GL tops out at 4.1 there, which the back end
    handles; MoltenVK through Phase 22 is the long-term path.
 
+### Phase 37: player-made mountains (2026-12-23)
+
+**Status:** the first version works on Windows; branch `mountain-editor`.
+[docs/mountains.md](docs/mountains.md) has the format, the guide and how the
+game's ground works.
+
+1. [x] An editor page: a level from the player's own copy, seven kinds of
+   things to place, goals, save and submit.
+2. [x] A JSON file with names, goals and placements only, checked by the
+   same rules on the page and in `tools/mods/mountain.py`.
+3. [x] In the game: ground, rails, looks, goals. Ridden on ML1.
+4. [x] A GitHub form to send one in; the installers build what is in
+   `content/mountains`.
+5. [ ] Ridden on the other nine levels, on Linux and on Android.
+
+**MVP2:** Event mountains, a start point, picking a mountain in the menus,
+walls that stop the rider, clearing trees off a line, more materials.
+
+**Exit:** a mountain sent in by a player is ridden on Windows and Linux and
+ships.
+
 ## Risks
 
 | Risk | Impact | Mitigation |
@@ -2701,6 +2722,7 @@ crash handler's Apple register names. It has never run on a Mac.
 | Undone gaps and snowmen don't come back cleanly (freed objects, HUD drift) | A challenge can't be finished after a restore | Map the progress state fully in Phase 23; per-type fallback to "found stays found" |
 | Recorded runs contain game data (`.ActionMap`) | Can't ship developer challenges | Check the format; copy game-derived parts from the player's disc at install time |
 | Online scores: cheating, privacy, a service to keep running | Fake records, broken "no network" promise, cost | Honor system with the replay as proof on every entry, report and moderator delete; opt-in and off by default, minimal data; free-tier hosting the maintainer owns, replays kept only while on a board |
+| Something of the game's is sent in with a mountain | Can't be published | The format refuses unknown fields; only the JSON text is taken from an issue, checked by `mountain.py check` |
 | A downloaded replay doesn't play back as recorded (version or mod differences) | Records can't be verified | Store the game version and mod list with each entry; play back only with a matching version; Phase 23 maps the replay format first |
 
 ## Working agreements

@@ -611,6 +611,21 @@ Record addresses, identified functions and overrides here as they are found.
 - `0x002838DC` / `0x0025B8FC` — CRT `setjmp` / `longjmp`
 - Guest stack at `0x00780000` (8 MB) sits well above the image end `0x003F9520`; no layout conflict.
 
+### The ground, rails and placed objects (2026-12-23)
+
+How the game finds the ground (`0x00040A40`, `0x00040B20` and the hit
+record), the `.rl` and `.pgf` formats, a level's terrain and its list of
+objects are in [mountains.md](mountains.md). Three things that cost time:
+
+- A level's list of objects is `ScriptedObjects.Objects` in
+  `<L>_ScriptedObjectsMap.scm.lua`. An entry one table further out is read
+  and ignored.
+- The size test (`0x001412B0`, below) divides by the depth of an object's
+  centre. A large object whose centre is behind the camera fails it and is
+  not drawn, however much of it is in view.
+- ML1 and ML2, and BR1 to BR4, have the same level box. The level that is
+  loaded is known by the `.gfx` it opened.
+
 ### Marker distance: snowmen and gaps (2026-11-06)
 
 Scripted objects are not culled by distance but by size on screen.
