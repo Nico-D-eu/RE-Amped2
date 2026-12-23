@@ -32,10 +32,11 @@
 # menu mod, finish (with the look). Saves in INSTALL_DIR/game/UDATA survive a reinstall. The work
 # happens in INSTALL_DIR/_install_temp; the full log is INSTALL_DIR/install.log.
 #
-# On an image-based system (Bazzite, Silverblue, Kinoite: /usr is read-only)
-# the build tools go in a Distrobox container instead: install.sh offers to
-# create one ("re-amped2", Fedora of the host's release) and runs itself
-# again inside it. The container shares the home folder, display, GPU and
+# On a system that keeps itself read-only (Bazzite, Silverblue, Kinoite,
+# SteamOS on the Steam Deck, ChimeraOS, or any read-only /usr) the build
+# tools go in a Distrobox container instead: install.sh offers to create one
+# ("re-amped2", Fedora: the host's release on Fedora images, the newest
+# elsewhere) and runs itself again inside it. The container shares the home folder, display, GPU and
 # sound, and the game starts through it (RE-Amped2.sh).
 set -euo pipefail
 
@@ -163,22 +164,42 @@ done
 if [ "$HD_MOVIES" = 1 ]; then
     command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || missing+=(ffmpeg)
 fi
-if [ ${#missing[@]} -gt 0 ] && [ -e /run/ostree-booted ] && [ -z "$IN_BOX" ]; then
-    # Image-based host: build in a Distrobox container of the same Fedora
-    # release, which sees the host's / at /run/host.
+# A system whose own packages can't (or shouldn't) be installed to:
+# - ostree images (Bazzite, Silverblue, Kinoite): /run/ostree-booted;
+# - SteamOS and ChimeraOS: Arch underneath, but the system is read-only, and
+#   anything pacman puts there anyway is gone after the next system update;
+# - anything else with a read-only /usr (openSUSE Aeon/MicroOS and the like).
+image_based() {
+    [ -e /run/ostree-booted ] && return 0
+    local id opts
+    id=$(. /etc/os-release 2>/dev/null; echo "${ID:-}")
+    case "$id" in steamos|chimeraos) return 0 ;; esac
+    opts=$(findmnt -no OPTIONS -T /usr 2>/dev/null) || return 1
+    [[ ",$opts," == *,ro,* ]]
+}
+if [ ${#missing[@]} -gt 0 ] && [ -z "$IN_BOX" ] && image_based; then
+    # Build in a Distrobox container (Fedora: its packages are the ones this
+    # script lists for containers, below), which sees the host's / at
+    # /run/host.
     . /etc/os-release 2>/dev/null || true
     say "Missing: ${missing[*]}"
-    say "${NAME:-This system} is image-based: build tools are not installed on the system itself,"
-    say "but in a container. The installer can create a Distrobox container \"$BOX\" and build there;"
-    say "the game then starts through it."
+    say "${NAME:-This system} keeps its system read-only, so the build tools go in a container instead."
+    say "The installer can create a Distrobox container \"$BOX\" and build there; the game then"
+    say "starts through it. (Or install RE-Amped2 from RecompLauncher: it downloads its own build"
+    say "tools into the game's folder, with no container.)"
     command -v distrobox >/dev/null ||
-        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it." 3
+        fail "Distrobox is not installed. Install it (or create a Fedora toolbox), enter it and run this again inside it, or use RecompLauncher." 3
     case "$DEST" in
         "$HOME"/*) ;;
         *) fail "with a container, install into a folder in your home directory (it is shared with the container)." 3 ;;
     esac
+    # The host's Fedora release on a Fedora image (Bazzite, Silverblue), so
+    # the container matches it; the newest Fedora anywhere else (SteamOS's
+    # VERSION_ID is SteamOS's own).
     tag=latest
-    [[ "${VERSION_ID:-}" =~ ^[0-9]+$ ]] && tag="$VERSION_ID"
+    case " ${ID:-} ${ID_LIKE:-} " in
+        *" fedora "*) [[ "${VERSION_ID:-}" =~ ^[0-9]+$ ]] && tag="$VERSION_ID" ;;
+    esac
     image="registry.fedoraproject.org/fedora-toolbox:$tag"
     [ -t 0 ] || fail "run this in a terminal to set up the container." 3
     read -r -p "Create the container ($image, about 1 GB download) and continue there? [y/N] " yn

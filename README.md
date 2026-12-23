@@ -1,11 +1,11 @@
 # RE-Amped2
 
-**Amped 2 for Windows and Android, rebuilt from your own disc.**
+**Amped 2 for Windows, Linux and Android, rebuilt from your own disc.**
 
 [![Latest release](https://img.shields.io/github/v/release/Nico-D-eu/RE-Amped2?include_prereleases&label=download)](../../releases)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4)
-[![Linux: preview](https://img.shields.io/badge/Linux-preview-FCC624?logo=linux&logoColor=black)](#on-linux-preview)
+[![Linux and Steam Deck](https://img.shields.io/badge/Linux-Steam%20Deck%20%7C%20AUR-FCC624?logo=linux&logoColor=black)](#on-linux)
 [![Android: new](https://img.shields.io/badge/Android-new%20in%200.5.0-3DDC84?logo=android&logoColor=white)](#on-android-new-in-050)
 [![Discord](https://img.shields.io/discord/1567622487565541478?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/e2SfPrMK)
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-optional-FFDD00?logo=buymeacoffee&logoColor=black)](#support-the-project)
@@ -23,8 +23,9 @@ the original Xbox) to Windows as a native PC game. It isn't an emulator. The
 game's own code is translated to C and compiled into a Windows program, on
 your PC, from your own disc. It runs at a steady 60 fps, in widescreen, at
 up to 4K and beyond, with controller and keyboard support. The same
-installer can also build it for your Android phone, and there is a Linux
-preview.
+installer can also build it for your Android phone. On Linux and the Steam
+Deck, an install script, the AppImage or RecompLauncher builds it the same
+way.
 
 > **Early access.** RE-Amped2 is a work in progress. The whole game is
 > playable, but expect bugs and rough edges. Reports help a lot; see
@@ -109,9 +110,9 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | **Mods** | Mod packs, single-file replacements, script mods | ✅ |
 | | New characters and remixed levels | ⬜ planned |
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
-| | Linux | 🟡 preview: an install script that builds the game from your disc, and the AUR package `re-amped2` (new in 0.6.0) for Arch, CachyOS and the like. Tested only under WSL2 (Ubuntu 24.04) so far, not yet on a real Linux PC |
+| | Linux (x86-64; arm64 through the install script) | ✅ an install script that builds the game from your disc, the AppImage, RecompLauncher, and a community-maintained AUR package `re-amped2` for Arch, CachyOS and the like. Tested under WSL2 and in clean Ubuntu and Arch containers; reports from more distros welcome |
 | | Android phones and tablets (on-screen controls or a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
-| | Steam Deck | 🟡 through RecompLauncher, new in 0.6.1 (it downloads its own build tools; not yet tried on a Deck) |
+| | Steam Deck | 🟡 through RecompLauncher (new in 0.6.1), which downloads its own build tools, or the install script in a Distrobox container, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck). Not yet tried on a Deck |
 | | macOS | ⬜ planned (builds, untested) |
 | **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows); Linux and Steam Deck new in 0.6.1, with the build tools downloaded into the game's folder (no administrator rights, no `sudo`) |
 | | RecompLauncher achievements and leaderboards: own the mountains, pro, photo and legendary challenges, event wins, rank #1; high and photo scores per mountain | ✅ new in 0.6.1 |
@@ -171,9 +172,8 @@ frame rate):
 
 The higher frame rates hold best in the menus; busy stretches of a level
 dip first. Whatever the frame rate, the game plays at its normal speed.
-On Linux you need OpenGL 3.3 (4.2 for the RE-Amped2 look); Linux is still
-a preview and has only been measured under WSL2, where it holds 60 fps on
-the laptop above.
+On Linux you need OpenGL 3.3 (4.2 for the RE-Amped2 look). Linux has only
+been measured under WSL2 so far, where it holds 60 fps on the laptop above.
 
 ### Install
 
@@ -205,11 +205,12 @@ settings are kept.
 then delete the folder. The build tools are normal programs you can remove in
 Settings › Apps if you don't need them.
 
-### On Linux (preview)
+### On Linux
 
-Linux support is new in 0.3.0 and has **only been tested under WSL2**
-(Ubuntu 24.04 on Windows), not on a real Linux PC yet. Expect rough edges,
-and please report how it goes.
+RE-Amped2 has run on Linux since 0.3.0 (x86-64, and arm64 through the
+install script). It has been tested under WSL2 (Ubuntu 24.04 on Windows)
+and in clean Ubuntu and Arch containers, with GCC and Clang.
+Reports from your distro, working or not, help a lot.
 
 1. Download **`RE-Amped2-<version>-linux-source.tar.gz`** and its `.sha256` from
    the [Releases page](../../releases), and check it with
@@ -225,8 +226,9 @@ and please report how it goes.
    It installs to `~/Games/RE-Amped2` unless you give a folder after the
    disc image. Like the Windows installer, it compiles the game on your PC.
    If build tools are missing, it shows the `apt`, `dnf` or `pacman` command
-   for them and runs it only if you agree. On Bazzite, Silverblue and other
-   image-based distros it offers a Distrobox container instead.
+   for them and runs it only if you agree. On Bazzite, Silverblue, SteamOS
+   and other systems that keep themselves read-only, it offers a Distrobox
+   container instead.
 3. Start **RE-Amped2** from your applications menu, or `./RE-Amped2` in the
    install folder.
 
@@ -249,21 +251,54 @@ are kept either way.
 You need OpenGL 3.3 or newer, and 4.2 for the RE-Amped2 look. Java is only
 needed for the RE-Amped2 menus; without it they are left out.
 
-#### On Arch, CachyOS, EndeavourOS, Manjaro, Omarchy: the AUR (new in 0.6.0)
+#### On Arch, CachyOS, EndeavourOS, Manjaro, Omarchy: the AUR
 
 The [AUR](https://aur.archlinux.org/packages/re-amped2) package
-`re-amped2` holds the same sources as the tarball, with the build tools as
-dependencies, so pacman installs them:
+`re-amped2` is **maintained by a community member** (n0yd), not by this
+project; thank you! It installs the release's Linux files, unchanged, in
+`/usr/lib/re-amped2`, with the build tools as dependencies, so pacman
+installs them:
 
 ```bash
 yay -S re-amped2                       # or paru -S re-amped2
-re-amped2-install "/path/to/Amped 2.iso"
+re-amped2-setup "/path/to/Amped 2.iso"
 ```
 
-`re-amped2-install` takes the same options as `install.sh` (`--help`) and
-builds into `~/Games/RE-Amped2`. Run it as your user, not with sudo. Start
-the game from the applications menu or with `re-amped2`. When the package
-is upgraded, build the game again with `re-amped2-install --rebuild`.
+`re-amped2-setup` is the release's `install.sh`: same options (`--help`),
+and it builds into `~/Games/RE-Amped2`. Run it as your user, not with sudo.
+Start the game from the applications menu or with
+`~/Games/RE-Amped2/RE-Amped2`. When the package is upgraded, build the game
+again with `re-amped2-setup --rebuild`. For the RE-Amped2 menus, also
+install Java (`java-runtime-headless`); without it they are left out.
+
+Problems with the game go to this project's [issues](../../issues);
+problems with the package itself (dependencies, updates) to its AUR page.
+
+#### On the Steam Deck
+
+The Steam Deck runs the Linux version. SteamOS keeps its system read-only,
+so the AUR package doesn't apply there. The easiest way is
+**RecompLauncher**, which needs no system packages:
+
+1. In Desktop Mode, install RecompLauncher for Linux, add RE-Amped2 and
+   tick "Download the free build tools". The compiler and libraries go into
+   the game's own folder (about 300 MB download), with no `sudo`, and the
+   build takes a while on the Deck's CPU.
+2. Copy your disc image to the Deck (or an SD card) and give it to the
+   setup screen.
+3. To play in Gaming Mode, add RecompLauncher to Steam as a non-Steam game
+   and start RE-Amped2 from its Big Picture mode. The Deck's controls reach
+   the game as an Xbox-style pad.
+
+The install script works too, in Desktop Mode's terminal: it sees that the
+system is read-only and offers to build in a Distrobox container (recent
+SteamOS versions include Distrobox; about 1 GB download), and the game then
+starts through that container.
+
+The Deck's screen is 16:10, so the default 16:9 picture has thin bars at
+the top and bottom; keep `AspectRatio` at `16:9` (the screen shapes are
+made for screens wider than 16:9). The Steam Deck hasn't been tried yet, so
+frame rates there are unknown; reports are very welcome.
 
 ### In RecompLauncher (new in 0.5.0)
 
@@ -431,11 +466,10 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 In the current release (0.6.4):
 
-- **Linux is a preview.** It has only been tested under WSL2 (Ubuntu 24.04
-  on Windows): install, menus and riding a level. It has not been run on a
-  real Linux PC yet, and a controller has not been tried on Linux. Reports
-  from Ubuntu, Fedora, Arch, Bazzite and others are very welcome, working
-  or not.
+- **Linux has been tested under WSL2 and in containers**: install, menus
+  and riding a level. A controller hasn't been tried on Linux yet. Reports
+  from Ubuntu, Fedora, Arch, Bazzite, the Steam Deck and others are very
+  welcome, working or not.
 - **HD movies on Linux** (`./install.sh --hd-movies`) are made with a plain
   resize, not the AI upscaler, unless you add Real-ESRGAN yourself, and have
   only been tried under WSL2.
@@ -511,9 +545,9 @@ Pre-release and dev-kit builds of the game don't: the installer says so.
 
 **Online play?** No. Xbox Live for the original Xbox shut down long ago.
 
-**Linux?** A preview since 0.3.0: see [On Linux (preview)](#on-linux-preview).
-So far it has only been tested under WSL2 on Windows, not on a real Linux
-PC. Steam Deck and macOS come after it.
+**Linux?** Yes, since 0.3.0: see [On Linux](#on-linux). Arch-based distros
+can use the community AUR package, and the Steam Deck goes through
+RecompLauncher ([On the Steam Deck](#on-the-steam-deck)). macOS is planned.
 
 **Android?** Yes, with on-screen controls or a gamepad: see
 [On Android](#on-android-new-in-050). The Windows installer builds the game
@@ -538,11 +572,11 @@ tool that rips original Xbox discs to `.iso` or `.xiso` works.
 
 - **What you download:** `RE-Amped2-Setup.exe` (Windows) and
   `RE-Amped2-<version>-linux-source.tar.gz` or the AppImage (Linux), from the
-  [Releases page](../../releases) only. Neither is code-signed. The AUR
-  package `re-amped2` downloads that same tarball from the release and
-  checks its SHA-256 (made by the
-  [Linux workflow](.github/workflows/linux.yml), which also builds and
-  installs the package on Arch Linux).
+  [Releases page](../../releases) only. Neither is code-signed. The
+  community AUR package `re-amped2` downloads the release's
+  `RE-Amped2-v<version>-Linux-x64.tar.gz` and checks its SHA-256 (all
+  Linux files are made by the [Linux workflow](.github/workflows/linux.yml),
+  which also builds and installs an Arch package of its own as a test).
   `RE-Amped2-v<version>-Windows-x64.zip` is the same installer with
   [installer/recomplauncher.json](installer/recomplauncher.json), for
   RecompLauncher. The game
