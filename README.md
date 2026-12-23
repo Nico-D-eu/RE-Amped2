@@ -491,9 +491,10 @@ In the current release (0.6.4):
   next track starts. Sound effects keep working. Your `amped2.log` from such
   a session helps.
 - **An occasional 1–2 second hitch** in a level, about once an hour.
-- **The on-screen controls on Android are new** and have not been tried on a
-  real phone yet. Tell us how they feel. Older phones are slow: a 2017 Mate
-  10 Pro runs levels at about 19 fps.
+- **The on-screen controls on Android are new.** They play well on a Galaxy
+  S25; no other phone or tablet has been tried with them. Tell us how they
+  feel on yours. Older phones are slow: a 2017 Mate 10 Pro runs levels at
+  about 19 fps.
 - **RecompLauncher on Linux** is new and has been tested in a clean Ubuntu
   container and under WSL2, not yet on a Steam Deck or another real Linux
   PC; x86-64 only (on arm64, use the install script).

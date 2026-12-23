@@ -2535,7 +2535,7 @@ waitlist, 2026-12).
    starts it.
 4. **Touch controls** (Phase 27 open item). **Built (2026-12-22):** left
    stick, A/B/X/Y and a trigger above each; in the air the four buttons are
-   the right stick. Still to try on a phone.
+   the right stick. Played on a Galaxy S25 on 2026-12-23: plays well.
    The original note: A phone launcher's players
    will expect them. An on-screen pad drawn by the host over the game,
    feeding the emulated Duke pad; layout and opacity in amped2.ini.
@@ -2620,8 +2620,9 @@ manages about 19 fps for the same reason.
    is a memory barrier (`docs/DEVELOPING.md`, "Exact fences"). ML1
    uncapped, same build with it off and on: RTX about 73 to 100 fps, Intel
    UHD 630 70 to 92 at 720p and 63 to 81 at 1440p; 4K is limited by the
-   Intel chip and unchanged. arm64 boots under qemu as before; still to
-   try on a phone.
+   Intel chip and unchanged. arm64 boots under qemu as before, and
+   the game plays well on a Galaxy S25 (2026-12-23, by feel: no frame
+   rates taken).
    The game's main thread now spends 87% in game code, no function above
    7%, so items 9, 6 and 5 are what is left there.
    **OpenGL has the lean shaders too (2026-12-22, toolkit "OpenGL: lean
@@ -2700,7 +2701,8 @@ game's ground works.
    `content/mountains`.
 5. [x] Picked in the menus: *Ride!* asks for original or custom runs. A
    custom run has its own name, start and goals, and leaves the career alone.
-6. [ ] Ridden on Android.
+6. [x] Ridden on Android: a custom run with the on-screen controls on a
+   Galaxy S25.
 
 **MVP2:** Event mountains, a start point of its own, kept scores,
 walls that stop the rider, clearing trees off a line, more materials.
