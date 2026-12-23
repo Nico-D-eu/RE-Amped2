@@ -8,7 +8,9 @@ body:
       value: |
         Made with the mountain editor (`tools/mountain-editor/index.html`)? Its **Copy and submit** button fills in this form and copies the mountain. All that's left is to paste it below.
 
-        A mountain is only names, goals and placements. **Never attach game files, mods, code or your disc image.** They will be removed.
+        A blank mountain can be too long to paste. Save it, attach the `.json` file, and write "attached" in the box.
+
+        A mountain is only names, goals, heights and placements. **Never attach game files, mods, code or your disc image.** They will be removed.
   - type: input
     id: name
     attributes:
@@ -36,7 +38,7 @@ body:
     id: level
     attributes:
       label: Level
-      description: The slope it is on.
+      description: The slope it is on, NZ1 for a blank mountain.
       placeholder: "ML1"
     validations:
       required: true

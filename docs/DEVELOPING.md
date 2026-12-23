@@ -614,7 +614,8 @@ Record addresses, identified functions and overrides here as they are found.
 
 How the game finds the ground (`0x00040A40`, `0x00040B20` and the hit
 record), the `.rl` and `.pgf` formats, a level's terrain and its list of
-objects are in [mountains.md](mountains.md). Three things that cost time:
+objects are in [mountains.md](mountains.md), and so are the files a level of one's
+own needs (boundary, lifts, photographers). Things that cost time:
 
 - A level's list of objects is `ScriptedObjects.Objects` in
   `<L>_ScriptedObjectsMap.scm.lua`. An entry one table further out is read
@@ -628,6 +629,9 @@ objects are in [mountains.md](mountains.md). Three things that cost time:
   that light, measured with a flat strip in grey (99, 97, 99) beside the
   rider on each level. The light turns with the surface, so a tilted side
   can still be a shade off (NZ1 and LX1 a little lilac).
+- Blowing snow with no ground under it crashes the game as a ride starts, an
+  access violation without a crash report. A blank mountain on NZ1 did, until
+  its `<L>_BlowingSnow.lua` was emptied.
 - To test a locked level, set the byte at `+0x1C` of its Level Select entry
   (see "Starting a level and a drop point natively") in the test process:
   the list then opens it, and no save is changed.

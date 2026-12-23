@@ -2705,13 +2705,16 @@ game's ground works.
    Galaxy S25.
 7. [x] Proof that a mountain can have ground of its own instead of a level's
    (`tools/mods/ground.py`, ridden on Windows 2026-12-23).
-8. [ ] The editor for it: a blank mountain, brushes to shape it, a tool that
-   carves a run along a line, start and finish, surfaces, props, wheel
-   controls, a preview of speed and jumps. The boundary file, trees, and a
-   file format with the heights in it.
+8. [x] The editor for it: a blank mountain in four sizes and six shapes,
+   brushes to shape and paint it, a tool that carves a run along a line,
+   starts, finish, photographers, lifts and other scenery, wheel controls, a
+   preview of speed and jumps, autosave. The file has the heights in it, and
+   `tools/mods/blank.py` writes the boundary, lifts and the rest.
+9. [ ] Trees on a blank mountain, saved groups of things, other skies and
+   times of day, vehicles that follow the slope.
 
-**MVP2:** Event mountains, a start point of its own, kept scores,
-walls that stop the rider, clearing trees off a line, more materials.
+**MVP2:** Event mountains, kept scores, walls that stop the rider, clearing
+trees off a level's line, more materials.
 
 **Exit:** a mountain sent in by a player is ridden on Windows and Linux and
 ships.

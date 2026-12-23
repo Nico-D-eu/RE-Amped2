@@ -1,21 +1,52 @@
 # Player-made mountains
 
-A mountain is a set of things placed on one of the game's own slopes: jumps,
-half-pipe pieces, rails and obstacles, with a name, a creator and score
-goals. It is a JSON file with placements and names in it and nothing else,
-so it can be shared, checked and shipped. Everything of the game's comes
+A mountain is either a set of things placed on one of the game's own slopes
+(jumps, half-pipe pieces, rails, scenery), or a **blank mountain**: ground
+you shape yourself, with a start, a finish, runs and the same things on it.
+It has a name, a creator and score goals. It is a JSON file with heights,
+placements and names in it and nothing else, so it can be shared, checked and
+shipped. Everything of the game's comes
 from the player's own copy when the mountain is built into a mod pack.
 
 ## Making one
 
 1. Open `tools/mountain-editor/index.html` in a browser (Chrome, Edge or
    Firefox; it needs no server and sends nothing anywhere).
-2. *Open level…*: `game\Levels\ML1\ML1.gfx` from your own copy, or any
+2. *New blank mountain…* asks for a size, a shape and a steepness, and needs
+   nothing from the game. See "A blank mountain" below. Or build on one of
+   the game's slopes: *Open level…*: `game\Levels\ML1\ML1.gfx` from your own copy, or any
    other level. Add `ML1.res` to see the level's own rails in blue.
 3. Pick a thing, click on the slope, drag it, turn it with R. The side view
    shows how it sits on the snow.
 4. Give it a name, a creator and its goals, and save it.
-5. *Copy and submit…* opens the *Submit a mountain* form on GitHub.
+5. *Copy and submit…* opens the *Submit a mountain* form on GitHub. A blank
+   mountain can be too long to paste there; the page says so, and then you
+   attach the saved file.
+
+The page keeps your last mountain in the browser. *Go on with…* on the first
+screen brings it back. Save it to a file all the same.
+
+### A blank mountain
+
+- **Shape:** raise, lower, smooth, flatten (to the height where you press),
+  even slope (to the slope where you press), widen, narrow, roughen. Hold the
+  left button and move. Ctrl and wheel sets the size, Shift and wheel the
+  strength; Shift while pressing does the opposite of raise and widen. The
+  right button turns the view.
+- **Paint:** powder, groomed, ice, rock. *Rock where it's steep* does every
+  face over 38 degrees.
+- **Draw a run:** click a line down the hill and double-click at its end. It
+  is carved in: level from side to side, always downhill, groomed, and the
+  start and the finish go to its ends.
+- **Marks:** up to four starts, one finish (a ride ends inside its frame), and
+  photographers. If you place fewer than eight, the rest stand along the
+  runs.
+- **Steepness** (G) colours the mountain by how steep it is. **Ride preview**
+  (P) works out a ride down the first run: speed, time, jumps, how far and
+  how high they go.
+
+With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and
+wheel pitches it, Ctrl+Shift and wheel raises it, the arrow keys nudge it.
 
 ## Trying one
 
@@ -36,8 +67,9 @@ and snowmen are left out. The run uses a copy of the career that is thrown
 away, so nothing reached on it counts, and the career's own progress stays
 as it is. All goals are open from the start of each visit.
 
-The start is the slope's own start point that is closest uphill of the first
-thing placed. With several lines down the slope there is one start for each.
+On one of the game's slopes, the start is the slope's own start point that is
+closest uphill of the first thing placed. With several lines down the slope
+there is one start for each. A blank mountain has the starts you put on it.
 
 ## The file
 
@@ -60,20 +92,45 @@ thing placed. With several lines down the slope there is one start for each.
   `BK2`, `AU1`) and lessons (`HD1`), which have no Pro and Photo scores.
 - `rotation` is the riding direction in degrees, clockwise from +z.
 - Kinds: `jump` (`curve`), `tabletop` (`top`), `roller`, `quarter`,
-  `halfpipe`, `box` and `rail` (`endHeight`). Their sizes and limits are in
+  `halfpipe`, `box` and `rail` (`endHeight`), which can have a `pitch`; and
+  the scenery `gate`, `fence`, `lift` (it runs; chairs or gondolas; on a blank
+  mountain only), `banner`,
+  `snowcat`, `snowmobile`, `bus`, `helicopter`, `snowman`. Their sizes and limits are in
   `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
-- At most 300 things and 256 KB. Anything the format doesn't know, an
+- At most 300 things, 6 lifts and 1 MB. Anything the format doesn't know, an
   unknown field included, is refused: a mountain can't carry anything else.
 
 The page and the tool share these rules. `python
 tools/mountain-editor/test.py` checks that they agree, and that every
 mountain in `content/mountains` is good.
 
+A blank mountain has these too:
+
+     "level": "NZ1",
+     "ground": {"tilesX": 5, "tilesZ": 5, "step": 5,
+                "heights": "eJy...", "surfaces": "eJz..."},
+     "starts": [{"x": 960, "z": 500, "rotation": -90}],
+     "finish": {"x": 80, "z": 500, "rotation": -90, "width": 80, "length": 40},
+     "runs": [[[960, 500], [700, 520], [80, 500]]],
+     "photos": [{"x": 500, "z": 515}]
+
+- `level` is the slope whose sky, scenery and materials it borrows. Only
+  `NZ1` for now: it has no trees.
+- The ground is a grid of `tilesX` x `tilesZ` tiles of 40 x 40 squares, each
+  `step` metres (2.5 to 6). A tile count is 2 to 13 each way and 39 in all.
+- `heights` is one number for each corner, in steps of 2 cm, row by row (x
+  first): u16, little-endian, each stored as what it adds to the corners
+  before it (left + above - above left), then zlib and base64. `surfaces` is a
+  byte a square: 0 powder, 1 groomed, 2 ice, 3 rock.
+- All points are metres from the grid's corner and at least 6 m inside it.
+- `runs` are lines downhill, at most 8 of 100 points. The first is the one the
+  photographers and the preview follow.
+
 ## Taking a submission in
 
 1. Copy the JSON from the issue into `content/mountains/<id>.json`, where
-   `<id>` is the name in small letters with dashes. Take the text only,
-   never an attached file.
+   `<id>` is the name in small letters with dashes. Take text only: pasted,
+   or an attached `.json` file. Never an archive or anything else.
 2. `python tools/mods/mountain.py check content/mountains/<id>.json`. This
    refuses anything that isn't names, goals and placements.
 3. Read the name and the creator; they are shown to players.
@@ -86,14 +143,11 @@ mountain in `content/mountains` is good.
 
 - Event mountains (`"type": "event"`): a start, gates, a time or a score to
   beat, on one line of the slope. With them, the game's event slopes.
-- A start point of the mountain's own.
 - Names for the start points, and scores kept from one visit to the next.
 - Walls: an element's sides are drawn, and a rider goes through them.
-- Trees and rocks on the line can't be taken away; place around them.
-- A mountain with ground of its own, made from nothing in the editor. The
-  game's side of it works (2026-12-23): `tools/mods/ground.py` puts a grid of
-  heights in the place of a level's ground, and a custom run on it is ridden,
-  jumped and fallen on like any other. See "A ground of one's own" below.
+- Trees and rocks on a level's line can't be taken away; place around them.
+- Trees on a blank mountain, other times of day and skies.
+- Vehicles stand level whatever the slope, and are ridden through.
 - Obstacles to ride into, more materials and colours, shadows.
 
 ## How the game finds the ground
@@ -201,12 +255,50 @@ the new tiles in the buffers of the old ones and moves the level's buildings,
 lifts and rocks out of sight. NZ1 suits it: no trees. A tile is 40 x 40
 quads, and NZ1 has room for 39 (36 of 210 m were used).
 
+The largest there is has been ridden too: 3.1 x 0.7 km, 39 tiles with all four
+surfaces in each, a lift 2.4 km long.
+
 Ridden on 2026-12-23 on NZ1, 1.26 x 1.26 km, 115,200 triangles: the rider
 follows the ground within 1 cm, flies off a kicker made in the ground, falls
 on a bad landing, is stopped by a rock wall; a jump placed by `mountain.py`,
-photographers, goals and the results screen work.
+photographers, goals and the results screen work. The draws are written anew
+(a record has their number and place), so a tile can have any mix of surfaces.
 
-Still the level's own: its boundary (`<L>.bnd`; below it the run ends, so
-that is where a finish belongs), other riders' lines, sounds, the view from
-the start screen's camera, trees. More materials in a tile than the level's
-buffer has draws for takes writing the draws and records anew.
+`tools/mods/blank.py` makes the rest of the level fit:
+
+- **`.bnd`, the boundary.** Three polygons, `{u32 n, n x (x, y, z)}`: the
+  finish (inside it the run ends), the edge that warns, the hard edge. Then
+  `{u32 n, n x (from xyz, to xyz)}`: the lines of the runs, downhill.
+- **The mountains around** are one mesh that goes on under the level, a
+  corner every 30 m or so. `ground.py` moves it round the new ground, hides
+  what is under it and bends the rest to meet its edge within 900 m.
+- **Textures:** snow repeats every 5 to 7 m, ice every 12, rock every 20 to 60.
+  Rock laid like snow turns into rows of dots.
+- **`.hp`** (half-pipes) and **`.rl`** with nothing in them: `{1, 0, 12}`.
+- **Photographers:** two lists `ScriptedObjectData` of one length in
+  `<L>_MediaObjectsMap`: the icons, about 10 m up, and the people.
+- **Lifts:** a `LiftChairManager` in the level's objects names a chair model,
+  how far apart, a speed and a path; `<L>_Lifts.pth` has the paths as closed
+  loops of nodes. Plain Lua text is read as well as compiled.
+- **The start screen's camera** is `CamLoc` and `CamDir` in the drop points.
+- **`<L>_BlowingSnow.lua` has to be empty.** Its emitters are placed on the
+  ground, and one with no ground under it crashes the game as a ride starts,
+  without a crash report.
+- A level with nothing in the extra ground to ride (`src/mountain.c`) is fine.
+
+Still the level's own: sounds, the sky, the mountains far away.
+
+### How fast a rider goes
+
+Measured on 2026-12-23 in the running game (position 30 times a second,
+straight down, no input). The preview in the editor uses these.
+
+- On a slope the rider speeds up by 12 m/s2 times its sine, less 0.17 (flat
+  snow takes 14.4 m/s down to 12.3 in 12 s; a 20 % climb stops a rider in 35 m).
+- Each surface has a top speed, the same from 6 to 31 degrees: powder (404)
+  13.5 m/s, groomed (403) 14.4, ice (400) 19.3, rock (151) 11.7.
+- On groomed snow, the stick forward gives 17.1 and A held 20.3. Letting go
+  brings it back to 14.4 in about 2 s. The stick back brakes to a stop.
+- In the air a rider falls with 15.5 m/s2, so jumps are shorter than one would
+  think: the default jump on a 17 degree slope gives about 10 m.
+

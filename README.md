@@ -402,14 +402,15 @@ challenges from your own game files.
 ### Player-made mountains
 
 A mountain is a set of jumps, pipes, rails and boxes on one of the game's
-slopes, with its own Pro and Photo scores. *First Tracks*, on Millicent 1,
+slopes, or a whole mountain of its own, with its own Pro and Photo scores. *First Tracks*, on Millicent 1,
 comes with RE-Amped2. To ride one, pick *Ride!* in Career or Free Ride, then
 *Custom created runs*. *Original runs* takes you to the game's own mountains.
 Your career stays as it is: what you do on a custom run isn't saved.
 
 To make your own, open
 [`tools/mountain-editor/index.html`](tools/mountain-editor/index.html) in a
-browser and load a level from your copy of the game. *Copy and submit* sends
+browser. Start with a blank mountain and shape it with brushes, or load a
+slope from your copy of the game and build on that. *Copy and submit* sends
 it to us as an issue, and the good ones ship in later releases.
 [docs/mountains.md](docs/mountains.md) has the details.
 
