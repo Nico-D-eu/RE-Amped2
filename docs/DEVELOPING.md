@@ -623,6 +623,12 @@ objects are in [mountains.md](mountains.md). Three things that cost time:
 - The size test (`0x001412B0`, below) divides by the depth of an object's
   centre. A large object whose centre is behind the camera fails it and is
   not drawn, however much of it is in view.
+- The game lights a model apart from the terrain: shown colour = texture x
+  light, the light capped at 1 for each corner. White snow so stood out on
+  most levels. `SNOW_COLOUR` in `mountain.py` is the slope's colour over
+  that light, measured with a flat strip in grey (99, 97, 99) beside the
+  rider on each level. The light turns with the surface, so a tilted side
+  can still be a shade off (NZ1 and LX1 a little lilac).
 - To test a locked level, set the byte at `+0x1C` of its Level Select entry
   (see "Starting a level and a drop point natively") in the test process:
   the list then opens it, and no save is changed.

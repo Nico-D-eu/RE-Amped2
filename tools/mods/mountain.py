@@ -471,21 +471,33 @@ def add_rails(data, rails, material=300):
     return struct.pack("<3I", 1, len(head), 12 + len(out)) + out
 
 
-def texture(tile):
+# The colour placed snow is drawn in, by level. The game lights models apart
+# from the slope: white snow stands out on it, and its light stops at white.
+# Each is the slope's colour beside a grey strip over the strip's light, both
+# measured in pictures of the running game (docs/DEVELOPING.md).
+SNOW_COLOUR = {
+    "ML1": (252, 252, 248), "ML2": (147, 150, 135), "LX1": (178, 172, 178), "LX2": (225, 222, 216),
+    "BR2": (241, 211, 158), "BR4": (194, 196, 200), "BK1": (255, 228, 178), "AU2": (136, 121, 128),
+    "HD2": (180, 183, 165), "NZ1": (182, 206, 203),
+}
+
+
+def texture(tile, snow):
     """256x256 DXT1 with 9 levels, drawn here, repeating every 4 m: packed
-    snow, planks, steel, or the orange and white of course markers."""
+    snow, planks, steel, or the orange and white of course markers. snow is
+    the level's SNOW_COLOUR."""
     def colour(x, y):
         grain = ((x * 7919 + y * 104729 + x * y * 31) % 97) / 96.0
         if tile == SNOW:
-            v = 232 + 12 * grain - (6 if y % 32 < 2 else 0)
-            return v - 6, v - 2, v + 8
+            v = 0.98 + 0.05 * grain - (0.03 if y % 32 < 2 else 0)
+            return [c * v for c in snow]
         if tile == WOOD:
             v = (0.8 + 0.15 * grain) * (0.5 if x % 32 < 2 else 1.0)
             return 186 * v, 134 * v, 84 * v
         if tile == METAL:
             v = 140 + 25 * grain
             return v, v, v + 8
-        return (232, 96, 24) if y % 64 < 32 else (240, 240, 240)
+        return (232, 96, 24) if y % 64 < 32 else snow
 
     def to565(c):
         r, g, b = (min(255, max(0, int(v))) for v in c)
@@ -514,14 +526,14 @@ def texture(tile):
     return out
 
 
-def model(template, shapes, centre, tile):
+def model(template, shapes, centre, tile, level):
     """All that is of one material as a model: the template's records (a
     one-mesh, one-texture model from the player's Objects.gfx) round this
     mountain's own vertices. One texture a model, repeating, because the game
     shifts this one's texture a little: tiles of a shared one would show."""
     mark = struct.pack("<I", 0x0FFF0001)
     head = list(struct.unpack_from("<8I", template, 0))
-    tex = texture(tile)
+    tex = texture(tile, SNOW_COLOUR[level])
     if head[5] != 1 or head[4] != len(tex):
         raise ValueError("the template model is not the one this tool knows")
     geom = template[52 + head[4]:]
@@ -711,7 +723,7 @@ def build(project, m, on=True):
             points = [p for tri, _ in part for p in tri]
             centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
             name = "REA_%s_%s" % (tile, level)
-            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile)
+            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, level)
             script = place_object(script, name, centre)
     new = {
         "Levels/%s/%s.res/%s" % (level, level, rails_name): add_rails(rails, shapes.rails),

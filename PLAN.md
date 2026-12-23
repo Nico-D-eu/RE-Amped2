@@ -2701,8 +2701,7 @@ game's ground works.
 5. [ ] Ridden on Android.
 
 **MVP2:** Event mountains, a start point, picking a mountain in the menus,
-walls that stop the rider, clearing trees off a line, more materials, snow
-in the level's own colour.
+walls that stop the rider, clearing trees off a line, more materials.
 
 **Exit:** a mountain sent in by a player is ridden on Windows and Linux and
 ships.

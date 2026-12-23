@@ -88,8 +88,6 @@ mountain in `content/mountains` is good.
 - Picking a mountain in the game's menus.
 - Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on the line can't be taken away; place around them.
-- Snow in the level's own colour: it is the same white everywhere, which
-  stands out on Laax 1 and Mt. Hood.
 - Obstacles to ride into, more materials and colours, shadows.
 
 ## How the game finds the ground
