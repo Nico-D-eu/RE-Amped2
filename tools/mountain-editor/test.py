@@ -87,7 +87,7 @@ def main():
         items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[2] * 1.2 for k, v in sizes.items() if k != "curve"}}]
     wrong = list(bad())
     levels = []
-    for name in M.LEVELS:
+    for name in M.LEVELS + M.LATER:
         p = ROOT / "game" / "Levels" / name / (name + ".gfx")
         if p.exists():
             with zipfile.ZipFile(p) as z:
@@ -128,6 +128,11 @@ def main():
         for p, js in zip(pts, heights):
             py = t.height(*p)
             check((py is None) == (js is None) and (py is None or abs(py - js) < 0.01), "%s: heights differ at %s" % (name, p))
+    for f in sorted((ROOT / "content" / "mountains").glob("*.json")):       # the ones that ship
+        try:
+            check(f.stem == M.mountain_id(M.load(f)), "%s: the file has to be named %s.json" % (f.name, M.mountain_id(M.load(f))))
+        except ValueError as e:
+            check(False, "%s: %s" % (f.name, e))
     for f in failed[:20]:
         print("FAILED", f)
     print("%d bad mountains, %d shapes (%d corners), %d levels: %s"

@@ -255,6 +255,7 @@
   async function openLevel(files) {
     for (const f of [...files].sort((a, b) => a.name.toLowerCase().endsWith(".gfx") ? -1 : 1)) {
       const base = f.name.replace(/\.[^.]*$/, "").toUpperCase(), ext = f.name.split(".").pop().toLowerCase();
+      if (M.LATER.includes(base)) throw new Error(`${base} is a slope for events or lessons, which mountains can't use yet`);
       if (!M.LEVELS.includes(base)) throw new Error(`${f.name} isn't one of the game's levels`);
       if (ext === "gfx") {
         const next = new M.Terrain(await M.unzip(await f.arrayBuffer(), base + ".pgf"));
@@ -303,7 +304,9 @@
   };
   $("submit").onclick = async () => {
     try { await navigator.clipboard.writeText(written()); } catch { alert("The mountain couldn't be copied. Save it, and paste the file's text into the form."); }
-    const q = new URLSearchParams({ template: "mountain.yml", title: `[Mountain] ${doc.name}` });
+    const goals = s => `${s.low} / ${s.medium} / ${s.high}`;     // the form's fields, by their ids
+    const q = new URLSearchParams({ template: "mountain.yml", title: `[Mountain] ${doc.name}`, name: doc.name,
+      creator: doc.creator, level: doc.level, pro: goals(doc.proScores), photo: goals(doc.photoScores) });
     window.open(`${REPO}/issues/new?${q}`, "_blank", "noopener");
   };
 

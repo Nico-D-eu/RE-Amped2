@@ -8,7 +8,8 @@
 "use strict";
 const Mountain = (() => {
   const FORMAT = "re-amped2-mountain", VERSION = 1;
-  const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR1", "BR2", "BR3", "BR4", "BK1", "BK2", "AU1", "AU2", "HD1", "HD2", "NZ1"];
+  const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1"];
+  const LATER = ["BR1", "BR3", "BK2", "AU1", "HD1"];       // events and lessons: no pro and photo scores
   const RANKS = ["low", "medium", "high"];
   const MAX_ITEMS = 300, MAX_BYTES = 256 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
   const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.25;
@@ -48,7 +49,8 @@ const Mountain = (() => {
     text(m.creator, 40, "the creator");
     if (m.type === "event") out.push("events can't be built yet, only regular mountains");
     else if (m.type !== "regular") out.push('the type has to be "regular"');
-    if (!LEVELS.includes(m.level)) out.push("the level has to be one of " + LEVELS.join(", "));
+    if (LATER.includes(m.level)) out.push(`${m.level} is a slope for events or lessons, which mountains can't use yet`);
+    else if (!LEVELS.includes(m.level)) out.push("the level has to be one of " + LEVELS.join(", "));
     for (const [key, what] of [["proScores", "pro score"], ["photoScores", "photo score"]]) {
       const s = m[key];
       if (!table(s)) { out.push(`the ${what}s are missing`); continue; }
@@ -306,6 +308,6 @@ const Mountain = (() => {
       }
     }
   }
-  return { FORMAT, VERSION, LEVELS, RANKS, KINDS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;

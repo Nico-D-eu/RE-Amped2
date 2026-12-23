@@ -1,7 +1,7 @@
 r"""Player-made mountains: from a mountain's JSON file to a mod pack.
 
     python tools/mods/mountain.py check FILE...
-    python tools/mods/mountain.py build FILE [--project DIR]
+    python tools/mods/mountain.py build FILE... [--project DIR] [--off]
     python tools/mods/mountain.py remove ID   [--project DIR]
 
 A mountain (tools/mountain-editor makes them, docs/mountains.md describes
@@ -19,6 +19,10 @@ the things on it and writes the pack mods\packs\mountain-<id>\:
 - <L>_Challenges.lua: the mountain's goals in the place of the level's pro
   and photo scores.
 
+DIR is a folder with game\ and mods\ in it: this checkout, or an installed
+copy of RE-Amped2. The level's scripts are decompiled on the way, which takes
+Java and tools/bin/unluac.jar (tools/assets/README.md).
+
 Nothing made here from the game's files goes into git or into a mountain.
 """
 import argparse
@@ -27,14 +31,17 @@ import math
 import re
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT, VERSION = "re-amped2-mountain", 1
-LEVELS = ("ML1", "ML2", "LX1", "LX2", "BR1", "BR2", "BR3", "BR4", "BK1", "BK2",
-          "AU1", "AU2", "HD1", "HD2", "NZ1")
+LEVELS = ("ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1")
+# The slopes of the game's events and lessons have no pro and photo scores.
+LATER = ("BR1", "BR3", "BK2", "AU1", "HD1")
 RANKS = ("low", "medium", "high")
 MAX_ITEMS, MAX_BYTES = 300, 256 * 1024
 SUNK = 0.04             # metres an element's edge sits under the snow
@@ -95,7 +102,9 @@ def problems(m):
         bad("events can't be built yet, only regular mountains")
     elif m.get("type") != "regular":
         bad('the type has to be "regular"')
-    if m.get("level") not in LEVELS:
+    if m.get("level") in LATER:
+        bad("%s is a slope for events or lessons, which mountains can't use yet" % m["level"])
+    elif m.get("level") not in LEVELS:
         bad("the level has to be one of " + ", ".join(LEVELS))
     for key, what in (("proScores", "pro score"), ("photoScores", "photo score")):
         s = m.get(key)
@@ -634,13 +643,48 @@ def entry(z, wanted):
 def enable(project, pack, on=True):
     p = project / "mods" / "mods.json"
     data = json.loads(p.read_text("utf-8")) if p.exists() else {}
-    data["packs"] = [q for q in data.get("packs", []) if q != pack] + ([pack] if on else [])
+    # First, before the packs whose goals it was written over (below).
+    data["packs"] = ([pack] if on else []) + [q for q in data.get("packs", []) if q != pack]
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
 
 
-def build(project, m):
-    from dev_challenge import Project, read
+def decompile(data):
+    """A level's script as text. The game ships them compiled."""
+    sys.path.insert(0, str(ROOT / "tools" / "assets"))
+    import lua50beta
+    if not lua50beta.is_beta_chunk(data):
+        return data.decode("latin-1")
+    jar = ROOT / "tools" / "bin" / "unluac.jar"
+    if not jar.exists():
+        raise ValueError("tools/bin/unluac.jar is missing (tools/assets/README.md says where to get it)")
+    with tempfile.TemporaryDirectory() as folder:
+        chunk = Path(folder) / "script.luac"
+        chunk.write_bytes(lua50beta.beta_to_final(data))
+        r = subprocess.run(["java", "-jar", str(jar), str(chunk)],
+                           capture_output=True, text=True, encoding="latin-1")
+    if r.returncode or not r.stdout.strip():
+        raise ValueError("a script of the level couldn't be decompiled: " + (r.stderr.strip() or "no output"))
+    return lua50beta.restore_wide_literals(r.stdout)
+
+
+def script_of(project, archive, z, name):
+    """The script `name`, from the first pack in use that brings its own (the
+    developer challenges add theirs to a level's list), else the game's."""
+    listed = project / "mods" / "mods.json"
+    packs = json.loads(listed.read_text("utf-8")).get("packs", []) if listed.exists() else []
+    if "dev-challenges" not in packs:           # built, and not listed yet, during an install
+        packs.append("dev-challenges")
+    for pack in packs:
+        folder = project / "mods" / "packs" / pack / "loose" / archive
+        if not pack.startswith("mountain-") and folder.is_dir():
+            for p in folder.iterdir():
+                if p.name.lower() == name.lower():
+                    return decompile(p.read_bytes())
+    return decompile(z.read(name))
+
+
+def build(project, m, on=True):
     level, ident = m["level"], mountain_id(m)
     pack = "mountain-" + ident
     out = project / "mods" / "packs" / pack
@@ -652,14 +696,15 @@ def build(project, m):
         rails = z.read(rails_name)
         map_name = entry(z, level + "_ScriptedObjectsMap.scm.lua")
         goals_name = entry(z, level + "_Challenges.lua")
+        where = "Levels/%s/%s.res" % (level, level)
+        script = script_of(project, where, z, map_name)
+        goals = set_goals(script_of(project, where, z, goals_name), m)
     with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
         template = z.read(entry(z, "CapitaArt.pgf"))
     shapes = Shapes(snow)
     for n, it in enumerate(m["items"], 1):
         shapes.add(n, it)
     models = {}
-    scripts = Project(project, pack)
-    script = read(scripts.level_source(level, "ScriptedObjectsMap.scm"))
     for tile in (SNOW, WOOD, METAL, MARK):
         part = [(tri, angle) for tri, of, angle in shapes.show if of == tile]
         if part:
@@ -672,7 +717,7 @@ def build(project, m):
         "Levels/%s/%s.res/%s" % (level, level, rails_name): add_rails(rails, shapes.rails),
         "Levels/%s/%s.res/%s" % (level, level, map_name): script.encode("latin-1"),
         "Levels/%s/%s.res/%s" % (level, level, goals_name):
-            set_goals(read(scripts.level_source(level, "Challenges")), m).encode("latin-1"),
+            goals.encode("latin-1"),
         **models,
     }
     shutil.rmtree(out, ignore_errors=True)
@@ -684,11 +729,14 @@ def build(project, m):
         b"A2MT" + struct.pack("<I4s6fI", 1, level.encode(), *snow.box, len(shapes.ride))
         + b"".join(struct.pack("<9f", *a, *b, *c) for a, b, c in shapes.ride))
     (out / "mountain.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", "utf-8")
+    if not on:
+        enable(project, pack, False)
     # One mountain a level: another one for the same level goes off.
     for other in sorted((project / "mods" / "packs").glob("mountain-*/mountain.json")):
-        if other.parent.name != pack and json.loads(other.read_text("utf-8")).get("level") == level:
+        if on and other.parent.name != pack and json.loads(other.read_text("utf-8")).get("level") == level:
             enable(project, other.parent.name, False)
-    enable(project, pack)
+    if on:
+        enable(project, pack)
     print("%s by %s on %s: %d things, %d surfaces to ride, %d rails -> mods/packs/%s"
           % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.rails), pack))
 
@@ -699,8 +747,9 @@ def main():
     p = sub.add_parser("check", help="is the file a good mountain?")
     p.add_argument("files", nargs="+")
     p = sub.add_parser("build", help="make the mod pack from the player's own game files")
-    p.add_argument("file")
+    p.add_argument("files", nargs="+")
     p.add_argument("--project", type=Path, default=ROOT)
+    p.add_argument("--off", action="store_true", help="don't turn it on in mods.json")
     p = sub.add_parser("remove", help="take a mountain out again")
     p.add_argument("id")
     p.add_argument("--project", type=Path, default=ROOT)
@@ -721,11 +770,14 @@ def main():
         enable(a.project, "mountain-" + a.id, False)
         shutil.rmtree(a.project / "mods" / "packs" / ("mountain-" + a.id), ignore_errors=True)
         return 0
-    try:
-        build(a.project, load(a.file))
-    except (OSError, ValueError, KeyError) as e:
-        sys.exit("%s: %s" % (a.file, e))
-    return 0
+    failed = 0
+    for f in a.files:
+        try:
+            build(a.project, load(f), not a.off)
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            failed += 1
+            print("%s: %s" % (f, e), file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

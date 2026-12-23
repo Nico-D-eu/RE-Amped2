@@ -1216,6 +1216,9 @@ static const char k_ini_default[] =
     "; Use the mod packs (mods\\mods.json) and loose entries (mods\\loose):\r\n"
     "; 1 on, 0 off. Options and Mods -> Mods switches it as well.\r\n"
     ";ModPacks=1\r\n"
+    "; Player-made mountains to ride, by their folder in mods\\packs without\r\n"
+    "; \"mountain-\", with commas between; one for each of the game's levels.\r\n"
+    ";Mountains=\r\n"
     "; Use the texture pack in mods\\texture_pack (the asset toolkit's\r\n"
     "; tex-pack) when it is there: 1 on, 0 shows the original textures.\r\n"
     ";TexturePack=1\r\n"
@@ -1588,6 +1591,7 @@ static void load_settings(void)
         { "Game",    "PlayMovies",     "AMPED2_PLAY_MOVIES" },
         { "Game",    "Mods",           "AMPED2_MODS" },
         { "Game",    "ModPacks",       "AMPED2_MOD_PACKS" },
+        { "Game",    "Mountains",      "AMPED2_MOUNTAINS" },
         { "Game",    "TexturePack",    "AMPED2_TEXTURE_PACK" },
         { "Game",    "MoviePack",      "AMPED2_MOVIE_PACK" },
         { "Game",    "MarkerDistance", "AMPED2_MARKER_DISTANCE" },
@@ -2162,6 +2166,19 @@ static void mod_packs(void)
 
     if (mods && *mods == '0')
         return;
+    /* [Game] Mountains=<id>,<id>: before the other packs, because a mountain's
+     * goals are written over the ones they bring (tools/mods/mountain.py). */
+    if (use_packs) {
+        const char *m = getenv("AMPED2_MOUNTAINS");
+        while (m && *m && n < 16) {
+            size_t len;
+            m += strspn(m, ", ");
+            len = strcspn(m, ", ");
+            if (len && len < 50 && strspn(m, "abcdefghijklmnopqrstuvwxyz0123456789-") >= len)
+                snprintf(names[n++], sizeof names[0], "mountain-%.*s", (int)len, m);
+            m += len;
+        }
+    }
     f = use_packs ? fopen("mods" HOST_SEPS "mods.json", "rb") : NULL;
     if (!use_packs)
         fprintf(stderr, "  mod packs and loose entries off (ModPacks=0)\n");
@@ -2182,11 +2199,13 @@ static void mod_packs(void)
             if (r - q - 1 > 0 && r - q - 1 < 64) {
                 memcpy(names[n], q + 1, (size_t)(r - q - 1));
                 names[n][r - q - 1] = 0;
-                n++;
+                for (i = 0; i < n && strcmp(names[i], names[n]); i++)
+                    ;
+                n += i == n;                /* once each */
             }
             p = r;
         }
-        fprintf(stderr, "  mods.json: %d pack(s)\n", n);
+        fprintf(stderr, "  mods.json: %d pack(s), the mountains included\n", n);
     }
     for (i = 0; i < n; i++) {
         char one[160];
