@@ -88,24 +88,20 @@ class Model:
         self.names, at = g[at:at + h[9]], at + h[9]
         self.draws = [list(struct.unpack_from("<12I", g, at + 48 * k)) for k in range(h[14])]
         self.rest = g[at + 48 * h[14]:]
-        # Each buffer has its draws one after the other, the first from index 0.
-        self.of = []
-        for k, w in enumerate(self.draws):
-            if w[1] == 0:
-                self.of.append([])
-            self.of[-1].append(k)
         # Then a record a buffer, 12 words: its place in the list of vertex
-        # buffers, 3 words, in the list of index buffers, 1 word, draws, their
-        # place, its sphere's place, bytes a vertex, vertices, 0.
+        # buffers, 3 words, in the list of index buffers, 1 word, draws, the
+        # first one's place, its sphere's place, bytes a vertex, vertices, 0.
         self.records = [list(struct.unpack_from("<12I", self.rest, 4 + 48 * k)) for k in range(n)]
-        if len(self.of) != n or any(
-                (w[0], w[4], w[6], w[7], w[8], w[9] * w[10]) != (12 * k, 12 * k, len(o), 48 * o[0], 18 * k, len(v))
-                for k, (w, o, v) in enumerate(zip(self.records, self.of, self.verts))):
+        self.of = [range(w[7] // 48, w[7] // 48 + w[6]) for w in self.records]
+        if any((w[0], w[4], w[8], w[9] * w[10]) != (12 * k, 12 * k, 18 * k, len(v)) or not o
+               or o[-1] >= len(self.draws) or self.draws[o[0]][1]
+               for k, (w, o, v) in enumerate(zip(self.records, self.of, self.verts))):
             raise ValueError("a level model's draws are not as expected")
 
     def write(self):
         h, out, off = self.header, [], []
         h[1], h[2], h[8] = sum(map(len, self.verts)), sum(map(len, self.index)), len(self.hit)
+        h[14] = len(self.draws)
         for parts, tag in ((self.verts, 0x00800001), (self.index, 0x00010001)):
             at, heads = 0, b""
             for p in parts:
@@ -276,22 +272,34 @@ def surfaces(ground, tc, tr):
     return set().union(*(ground.surface[k:k + TILE] for k in first))
 
 
-def tile(ground, tc, tr, order):
+# How often a surface's texture repeats, in a metre, about as the levels have
+# it. Rock laid as close as snow turns into rows of dots from afar.
+REPEAT = {SNOW: 0.15, 403: 0.15, 400: 0.08, ROCK: 0.03}
+
+
+def laid(surface, x, z):
+    """Where in its texture a surface is at x, z. Rock's is turned and bent a
+    little, or its patches stand in rows."""
+    k = REPEAT.get(surface, 0.08)
+    if surface != ROCK:
+        return x * k, z * k
+    return (k * (0.8 * x + 0.6 * z) + 0.45 * math.sin(z / 41) + 0.2 * math.sin(x / 17),
+            k * (0.8 * z - 0.6 * x) + 0.45 * math.sin(x / 53) + 0.2 * math.sin(z / 19))
+
+
+def tile(ground, tc, tr, present):
     """One tile: its vertices, indices, triangles, and a draw (start, count)
-    for each entry of order, a surface or None for a draw with nothing in it.
-    The first draw starts at index 0 and no other does, as in the levels."""
-    n, step = TILE + 1, ground.step
+    for each of the surfaces `present`. Each has corners of its own, because
+    each has its own size of texture."""
+    n = TILE + 1
     points = [(tc * TILE + c, tr * TILE + r) for r in range(n) for c in range(n)]
     xyz = [ground.point(*p) for p in points]
-    verts = b"".join(struct.pack("<3fI2fI", *v, pack_normal(ground.normal(*p)), v[0] * 0.15, v[2] * 0.15, 0)
-                     for p, v in zip(points, xyz))
+    normals, verts = [pack_normal(ground.normal(*p)) for p in points], b""
     deep = [ground.powder[r * (ground.cols + 1) + c] for c, r in points]
     index, draws, tris = array("H", (0, 0, 0, 0)), [], []
     of = lambda c, r: ground.surface[(tr * TILE + r) * ground.cols + tc * TILE + c]
-    for surface in order:
-        if surface is None:                     # a triangle without area
-            draws.append([1 if draws else 0, 1])
-            continue
+    for first, surface in zip(range(0, n * n * len(present), n * n), present):
+        verts += b"".join(struct.pack("<3fI2fI", *v, q, *laid(surface, v[0], v[2]), 0) for v, q in zip(xyz, normals))
         start = len(index) if draws else 0
         for r in range(TILE):
             c = 0
@@ -302,7 +310,7 @@ def tile(ground, tc, tr, order):
                 if e == c:
                     c += 1
                     continue
-                run = [q for k in range(c, e + 1) for q in ((r + 1) * n + k, r * n + k)]
+                run = [q for k in range(c, e + 1) for q in (first + (r + 1) * n + k, first + r * n + k)]
                 if len(index) > start:              # joined with triangles that have no area
                     index.extend((index[-1], run[0]))
                 index.extend(run)
@@ -311,16 +319,59 @@ def tile(ground, tc, tr, order):
         for t in range(start, len(index) - 2):
             i = index[t:t + 3]
             if len(set(i)) == 3:
-                p = [xyz[q] for q in i]
+                p = [xyz[q % (n * n)] for q in i]
                 tris.append(([min(v[k] for v in p) for k in range(3)] + [max(v[k] for v in p) for k in range(3)],
                              t, surface))
-    return xyz, verts, index, draws, tris, deep
+    return xyz * len(present), verts, index, draws, tris, deep * len(present)
 
 
 def sphere(points):
     lo, hi = [min(p[k] for p in points) for k in range(3)], [max(p[k] for p in points) for k in range(3)]
     mid = [(a + b) / 2 for a, b in zip(lo, hi)]
     return struct.pack("<2B4f", 0x42, 0x0F, *mid, max(math.dist(mid, p) for p in points) + 0.1), lo + hi
+
+
+REACH = 900             # metres from the edge to where the mountains around are the level's own again
+
+
+def surround(m, ground, hit, known, spheres):
+    """The mountains around, one mesh that goes on under the level: moved so
+    that the new ground is in their middle, under it out of sight, and beside
+    it bent to meet its edge. Small things that stand in the level but aren't
+    in the lookup go out of sight."""
+    old = hit.node(0)[:6]
+    wide, long = ground.cols * ground.step, ground.rows * ground.step
+    dx = ground.x0 + wide / 2 - (old[0] + old[3]) / 2
+    dz = ground.z0 + long / 2 - (old[2] + old[5]) / 2
+
+    def under(x, z):            # a little below the lowest snow near here
+        c, r = (x - ground.x0) / ground.step, (z - ground.z0) / ground.step
+        some = [ground.height[min(ground.rows, max(0, int(r + b))) * (ground.cols + 1) + min(ground.cols, max(0, int(c + a)))]
+                for a in (-7, -3, 0, 3, 7) for b in (-7, -3, 0, 3, 7)]
+        return min(some) - 3
+
+    for b, v in enumerate(m.verts):
+        if b in known:
+            continue
+        stride = m.records[b][9]
+        points = [struct.unpack_from("<3f", v, at) for at in range(0, len(v) - 11, stride)]
+        size = max(max(p[k] for p in points) - min(p[k] for p in points) for k in range(3))
+        inside = sum(old[0] < p[0] < old[3] and old[2] < p[2] < old[5] for p in points)
+        if not inside or (size > 60 and inside < 100):
+            continue            # the sky, clouds
+        new, out = [], bytearray(v)
+        for k, (x, y, z) in enumerate(points):
+            if size <= 60:
+                x, y, z = ground.x0, min(ground.height) - 500, ground.z0
+            else:
+                x, z = x + dx, z + dz
+                off = math.hypot(max(ground.x0 - x, 0, x - ground.x0 - wide), max(ground.z0 - z, 0, z - ground.z0 - long))
+                t = min(1, max(0, off - 40) / REACH)
+                low = under(x, z)
+                y = low - (4 if off <= 0 else 0) if t == 0 else low + (y - low) * t * t * (3 - 2 * t)
+            struct.pack_into("<3f", out, k * stride, x, y, z)
+            new.append((x, y, z))
+        m.verts[b], spheres[b] = bytes(out), sphere(new)[0]
 
 
 def replace(data, ground, sky=()):
@@ -331,45 +382,28 @@ def replace(data, ground, sky=()):
         raise ValueError("the level has no snow to draw with")
     cells = [hit.cell(i) for i in range(hit.count)]
     own = [c for c in cells if c[13] & 1 and c[7] == 28]
-    # The surfaces fewest of the level's buffers draw choose first.
-    drawn = [{tuple(m.draws[q][4:6]) for q in m.of[c[6]]} for c in own]
-    room = lambda present: sum(all(d & set(look.get(s, ())) for s in present) for d in drawn)
-    want = sorted(((surfaces(ground, tc, tr), tc, tr) for tr in range(ground.rows // TILE)
-                   for tc in range(ground.cols // TILE)), key=lambda w: (room(w[0]), w[1:]))
+    want = [(tc, tr) for tr in range(ground.rows // TILE) for tc in range(ground.cols // TILE)]
     if len(want) > len(own):
         raise ValueError("%d tiles, and this level has room for %d" % (len(want), len(own)))
+    # A draw of the level's with each surface's usual look, to make ours from.
+    like = {}
+    for s in set(ground.surface):
+        if s not in look:
+            raise ValueError("this level has nothing to draw surface %d with" % s)
+        like[s] = next(w for w in m.draws if tuple(w[4:6]) == look[s][0])
     spheres = [m.spheres[18 * k:18 * k + 18] for k in range(len(m.verts))]
     below = min(ground.height) - 500
     new = []
-    for present, tc, tr in want:
-        # A draw's materials are its own, so a tile goes in a buffer that
-        # draws all its surfaces. The one with the usual looks, then the one
-        # with the fewest draws to spare.
-        best = None
-        for c in own:
-            draws, order, odd = m.of[c[6]], [None] * len(m.of[c[6]]), 0
-            for s in present:
-                at = [(n, k) for n, pair in enumerate(look.get(s, ())) for k, q in enumerate(draws)
-                      if tuple(m.draws[q][4:6]) == pair]
-                if not at:
-                    break
-                odd += min(at)[0]
-                order[min(at)[1]] = s
-            else:
-                if best is None or (odd, len(draws)) < best[0]:
-                    best = (odd, len(draws)), c, order
-        if best is None:
-            raise ValueError("no room left for a tile of %s" % ", ".join(map(str, sorted(present))))
-        _, c, order = best
-        own.remove(c)
-        b = c[6]
-        xyz, verts, index, draws, tris, deep = tile(ground, tc, tr, order)
-        for q, (start, count) in zip(m.of[b], draws):
-            m.draws[q][1:3] = start, count
+    for (tc, tr), c in zip(want, own):
+        present, b = sorted(surfaces(ground, tc, tr), reverse=True), c[6]
+        xyz, verts, index, draws, tris, deep = tile(ground, tc, tr, present)
+        m.records[b][6:8] = len(draws), 48 * len(m.draws)
+        for s, (start, count) in zip(present, draws):
+            m.draws.append(like[s][:1] + [start, count] + like[s][3:])
         m.verts[b], m.index[b], m.records[b][10] = verts, index.tobytes(), len(xyz)
         spheres[b], box = sphere(xyz)
         box[1], box[4] = box[1] - 0.1, box[4] + 0.1     # a flat tile's box isn't flat
-        new.append((box, b, c[14], min(present) if len(present) == 1 else None, tris, deep))
+        new.append((box, b, c[14], present[0] if len(present) == 1 else None, tris, deep))
     # Everything else that stood on the level's ground goes to one point.
     kept = {n[1] for n in new}
     for c in cells:
@@ -381,6 +415,7 @@ def replace(data, ground, sky=()):
         for at in range(0, len(v) - 11, stride):
             struct.pack_into("<3f", v, at, *spot)
         m.verts[b], spheres[b] = bytes(v), struct.pack("<2B4f", 0x42, 0x0F, *spot, 0.1)
+    surround(m, ground, hit, {c[6] for c in cells}, spheres)
     m.spheres = b"".join(spheres) + m.spheres[18 * len(spheres):]     # AU2 has a few more
     m.hit = make_hit(sorted(new, key=lambda n: n[1]))
     return m.write()

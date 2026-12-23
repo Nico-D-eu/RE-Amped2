@@ -45,13 +45,17 @@ import unicodedata
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blank  # noqa: E402
+import ground  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT, VERSION = "re-amped2-mountain", 1
 LEVELS = ("ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1")
 # The slopes of the game's events and lessons have no pro and photo scores.
 LATER = ("BR1", "BR3", "BK2", "AU1", "HD1")
 RANKS = ("low", "medium", "high")
-MAX_ITEMS, MAX_BYTES = 300, 256 * 1024
+MAX_ITEMS, MAX_BYTES = 300, 1024 * 1024
 SUNK = 0.04             # metres an element's edge sits under the snow
 
 # Per kind: the sizes it takes, as (smallest, largest, default) in metres
@@ -64,7 +68,23 @@ KINDS = {
     "halfpipe":  {"length": (10, 200, 60), "width": (8, 40, 16), "height": (1, 8, 4)},
     "box":       {"length": (1, 60, 10), "width": (0.5, 20, 1.5), "height": (0.2, 6, 0.8)},
     "rail":      {"length": (2, 80, 12), "height": (0.2, 6, 0.8), "endHeight": (0.2, 10, 0.8)},
+    "gate":      {"width": (4, 40, 12), "height": (3, 10, 5)},
+    "fence":     {"length": (2, 200, 20), "height": (0.5, 3, 1.2)},
+    "lift":      {"length": (60, 2500, 400), "height": (6, 20, 9), "style": (1, 2, 1)},
+    "banner":    {"style": (1, 3, 1), "colour": (1, 4, 1), "scale": (0.5, 4, 1.5)},
+    "snowcat":   {"scale": (0.5, 3, 1)},
+    "snowmobile": {"scale": (0.5, 3, 1)},
+    "bus":       {"scale": (0.5, 3, 1)},
+    "helicopter": {"scale": (0.5, 3, 1)},
+    "snowman":   {"scale": (0.5, 5, 1)},
 }
+TILTED = ("jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail")     # can have a pitch
+WHOLE = ("style", "colour")             # a choice, not a size
+MAX_LIFTS = 6
+# Things that are models of the game's, by name: the player's copy has them.
+MODELS = {"snowcat": "Snow_Cat", "snowmobile": "Snowmobile", "bus": "Bus_Lower", "helicopter": "Helicopter",
+          "snowman": "Snowman"}
+BANNERS, BANNER_COLOURS = {1: ("A", 2.6), 2: ("B", 3.9), 3: ("C", 6.0)}, ("Red", "Blue", "Green", "Yellow")
 
 
 # ---- the file ----------------------------------------------------------------
@@ -102,8 +122,9 @@ def problems(m):
     if m.get("version") != VERSION:
         return ["made for version %s of the format; this tool reads version %d"
                 % (str(m.get("version"))[:10], VERSION)]
-    only(m, ("format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items"),
-         "the mountain")
+    own = "ground" in m             # a blank mountain, with a ground of its own
+    only(m, ("format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items")
+         + (("ground", "starts", "finish", "runs", "photos") if own else ()), "the mountain")
     text(m.get("name"), 40, "the mountain name")
     text(m.get("creator"), 40, "the creator")
     if m.get("type") == "event":
@@ -114,6 +135,10 @@ def problems(m):
         bad("%s is a slope for events or lessons, which mountains can't use yet" % m["level"])
     elif m.get("level") not in LEVELS:
         bad("the level has to be one of " + ", ".join(LEVELS))
+    elif own and m["level"] not in blank.LEVELS:
+        bad("a mountain with its own ground has to be on " + ", ".join(blank.LEVELS))
+    if own:
+        blank.problems(m, number, only, bad)
     for key, what in (("proScores", "pro score"), ("photoScores", "photo score")):
         s = m.get(key)
         if not isinstance(s, dict):
@@ -128,7 +153,7 @@ def problems(m):
         if len(out) == n and not s["low"] < s["medium"] < s["high"]:
             bad("the %ss have to rise from low to high" % what)
     items = m.get("items")
-    if not isinstance(items, list) or not items:
+    if not isinstance(items, list) or not (items or own):
         bad("nothing is placed on it")
         return out
     if len(items) > MAX_ITEMS:
@@ -140,18 +165,25 @@ def problems(m):
             continue
         what = "item %d (%s)" % (i, it["kind"])
         sizes = KINDS[it["kind"]]
-        only(it, ["kind", "x", "z", "rotation", "lift"] + list(sizes), what)
+        only(it, ["kind", "x", "z", "rotation", "lift"] + ["pitch"] * (it["kind"] in TILTED) + list(sizes), what)
         number(it.get("x"), -10000, 10000, what + ": x")
         number(it.get("z"), -10000, 10000, what + ": z")
         number(it.get("rotation", 0), -360, 360, what + ": rotation")
         number(it.get("lift", 0), -5, 10, what + ": lift")
+        number(it.get("pitch", 0), -30, 30, what + ": pitch")
         for k, (lo, hi, _) in sizes.items():
             if k in it:
                 number(it[k], lo, hi, what + ": " + k)
+                if k in WHOLE and isinstance(it[k], float) and it[k] % 1:
+                    bad("%s: %s has to be a whole number" % (what, k))
         if it["kind"] == "tabletop" and not out and size(it, "top") > size(it, "length") - 4:
             bad(what + ": the top has to leave 4 m for the way up and down")
         if it["kind"] == "halfpipe" and not out and size(it, "width") < 2 * size(it, "height") + 1:
             bad(what + ": too narrow for walls that high")
+    if sum(isinstance(it, dict) and it.get("kind") == "lift" for it in items) > MAX_LIFTS:
+        bad("there are more than %d lifts" % MAX_LIFTS)
+    if not own and any(isinstance(it, dict) and it.get("kind") == "lift" for it in items):
+        bad("a lift needs a mountain with its own ground")       # it takes the place of the level's own lifts
     return out
 
 
@@ -288,6 +320,7 @@ class Shapes:
     def __init__(self, snow):
         self.snow = snow
         self.ride, self.show, self.rails = [], [], []
+        self.objects, self.lifts = [], []       # the game's models: (name, place, turn, scale); lines of lifts
         self.angle = 0.0        # of the element being made: its texture lies along it
 
     def quad(self, a, b, c, d, tile, ride, out=(0, 1, 0)):
@@ -307,7 +340,7 @@ class Shapes:
         fx, fz, rx, rz = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
         self.angle, self.ahead, self.right = r, (fx, 0, fz), (rx, 0, rz)
         kind = it["kind"]
-        length = size(it, "length") if "length" in KINDS[kind] else size(it, "height") * 1.3
+        length = size(it, "length") if "length" in KINDS[kind] else size(it, "height") * 1.3 if kind == "quarter" else 0.5
         half = size(it, "width") / 2 if "width" in KINDS[kind] else 0.1
         pt = lambda s, t: (x + s * fx + t * rx, z + s * fz + t * rz)
         y = {}
@@ -317,7 +350,7 @@ class Shapes:
                 if h is None:
                     raise ValueError("item %d (%s) stands outside the slope" % (n, kind))
                 y[s, t] = h
-        along = (y[length, 0] - y[0, 0]) / length
+        along = (y[length, 0] - y[0, 0]) / length + math.tan(math.radians(it.get("pitch", 0)))
         across = (y[0, half] - y[0, -half] + y[length, half] - y[length, -half]) / (4 * half)
         base = y[0, 0] - SUNK + it.get("lift", 0)
 
@@ -380,7 +413,7 @@ class Shapes:
     def add(self, n, it):
         kind = it["kind"]
         at, ground, length, half = self.place(n, it)
-        h = size(it, "height")
+        h = size(it, "height") if "height" in KINDS[kind] else 0
         if kind == "jump":
             c = size(it, "curve")
             pts = [(length * u, h * ((1 - c) * u + c * u * u)) for u in (k / 8 for k in range(9))]
@@ -443,6 +476,91 @@ class Shapes:
                               (a[0] + x1, a[1] - 0.1, a[2] + z1), (a[0] + x0, a[1] - 0.1, a[2] + z0),
                               METAL, False, (nx, 0, nz))
 
+        elif kind == "gate":
+            tops = []
+            for t in (-half, half):
+                g = ground(0, t)
+                tops.append(g[1])
+                self.bar(g, (g[0], g[1] + 0.5 + h, g[2]), 0.2, 0.2, METAL)
+            y = max(tops) + 0.5 + h
+            a, b = ground(0, -half), ground(0, half)
+            self.bar((a[0], y, a[2]), (b[0], y, b[2]), 0.12, 0.5, MARK)
+        elif kind == "fence":
+            steps = max(1, math.ceil(length / 4))
+            last = None
+            for k in range(steps + 1):
+                g = ground(length * k / steps, 0)
+                self.bar(g, (g[0], g[1] + 0.5 + h, g[2]), 0.04, 0.04, METAL)
+                mid = (g[0], g[1] + 0.5 + h * 0.6, g[2])
+                if last:
+                    self.bar(last, mid, 0.01, h * 0.35, MARK)
+                last = mid
+        elif kind == "lift":
+            self.lift(it, ground, length, h)
+        elif kind == "banner":
+            letter, wide = BANNERS[int(size(it, "style"))]
+            k = size(it, "scale")
+            for t in (-1, 1):
+                g = ground(0, t * (wide / 2 + 0.06) * k)
+                self.bar(g, (g[0], g[1] + 0.5 + 2.4 * k, g[2]), 0.05 * k, 0.05 * k, METAL)
+            g = ground(0, 0)
+            self.objects.append(("Banner_%s_%s" % (letter, BANNER_COLOURS[int(size(it, "colour")) - 1]),
+                                 (g[0], g[1] + 0.5 + 1.6 * k + it.get("lift", 0), g[2]), it.get("rotation", 0), k))
+        else:
+            g = ground(0, 0)
+            self.objects.append((MODELS[kind], (g[0], g[1] + 0.5 + it.get("lift", 0), g[2]),
+                                 it.get("rotation", 0), size(it, "scale")))
+
+    def bar(self, a, b, wide, high, tile):
+        """A straight bar from a to b, with a rectangle for its section."""
+        n = math.dist(a, b)
+        d = [(q - p) / n for p, q in zip(a, b)]
+        flat = math.hypot(d[0], d[2])
+        side = (d[2] / flat, 0, -d[0] / flat) if flat > 1e-6 else self.right
+        up = (-d[1] * d[0] / flat, flat, -d[1] * d[2] / flat) if flat > 1e-6 else self.ahead
+        at = lambda p, u, v: tuple(p[k] + side[k] * u * wide + up[k] * v * high for k in range(3))
+        less = lambda v: [-q for q in v]
+        for (u0, v0), (u1, v1), out in (((-1, 1), (1, 1), up), ((1, 1), (1, -1), side),
+                                        ((1, -1), (-1, -1), less(up)), ((-1, -1), (-1, 1), less(side))):
+            self.quad(at(a, u0, v0), at(b, u0, v0), at(b, u1, v1), at(a, u1, v1), tile, False, out)
+        for p, out in ((a, less(d)), (b, d)):
+            self.quad(at(p, -1, -1), at(p, 1, -1), at(p, 1, 1), at(p, -1, 1), tile, False, out)
+
+    def lift(self, it, ground, length, h):
+        """A lift: masts, a cable each way 3 m to the side, a station at both
+        ends. Its chairs follow the line, once round."""
+        n, side = max(1, math.ceil(length / 60)), 3.0
+        snow = lambda s: ground(s, 0)[1] + 0.5
+        tops = [snow(length * k / n) + (h if 0 < k < n else 5.5) for k in range(n + 1)]
+        for _ in range(12):                     # nowhere closer to the snow than this
+            for k in range(n):
+                for q in range(1, 10):
+                    need = snow(length * (k + q / 10) / n) + 5.5 - (tops[k] + (tops[k + 1] - tops[k]) * q / 10)
+                    if need > 0:
+                        if k or n == 1:
+                            tops[k] += need
+                        if k + 1 < n or n == 1:
+                            tops[k + 1] += need
+        at = lambda s, t, y: (*(p := ground(s, t))[:1], y, p[2])
+        for k, y in enumerate(tops):
+            s = length * k / n
+            low = ground(s, 0)
+            self.bar(low, (low[0], y + 0.4, low[2]), 0.3, 0.3, METAL)
+            if 0 < k < n:
+                self.bar(at(s, -side - 0.4, y + 0.3), at(s, side + 0.4, y + 0.3), 0.15, 0.15, METAL)
+            else:                               # the station: a roof over the wheel
+                self.bar(at(s, -side - 1, y + 1.2), at(s, side + 1, y + 1.2), side + 1, 0.5, MARK)
+        for t in (-side, side):
+            for k in range(n):
+                self.bar(at(length * k / n, t, tops[k]), at(length * (k + 1) / n, t, tops[k + 1]), 0.03, 0.03, METAL)
+        line = [at(length * k / n, side, y) for k, y in enumerate(tops)]
+        turn = lambda s, y, way: [at(s + way * side * math.sin(a), way * side * math.cos(a), y)
+                                  for a in (math.pi * k / 8 for k in range(1, 8))]
+        line += turn(length, tops[n], 1)
+        line += [at(length * k / n, -side, tops[k]) for k in range(n, -1, -1)]
+        line += turn(0, tops[0], -1)
+        self.lifts.append((line, int(size(it, "style"))))
+
     def rail(self, points):
         self.rails.append(points)
 
@@ -487,6 +605,7 @@ SNOW_COLOUR = {
     "ML1": (252, 252, 248), "ML2": (147, 150, 135), "LX1": (178, 172, 178), "LX2": (225, 222, 216),
     "BR2": (241, 211, 158), "BR4": (194, 196, 200), "BK1": (255, 228, 178), "AU2": (136, 121, 128),
     "HD2": (180, 183, 165), "NZ1": (182, 206, 203),
+    "own": (225, 235, 235),         # ground of its own, which ground.py lights
 }
 
 
@@ -609,11 +728,11 @@ OBJECT = """{
       Type = "ScriptedObjectInstance",
       Name = "%(name)s",
       TypeSpecificData = {
-        PGFName = "%(name)s",
+        PGFName = "%(model)s",
         MainAniName = "",
         Pos = {%(x).3f, %(y).3f, %(z).3f},
-        YRotation = 0,
-        ObjectScale = 1,
+        YRotation = %(turn).2f,
+        ObjectScale = %(scale).3f,
         AlwaysUpdate = 0,
         ResetOnReset = 0,
         ScriptName = "DoNothing",
@@ -628,14 +747,15 @@ OBJECT = """{
     }"""
 
 
-def place_object(script, name, centre):
+def place_object(script, name, centre, model=None, turn=0, scale=1):
     found = re.search(r"ScriptedObjects = \{.*?\bObjects = \{", script, re.S)
     if not found:
         raise ValueError("the level's script has no list of objects")
     at = found.end()
     rest = script[at:]
     comma = "" if re.match(r"\s*\}", rest) else ","
-    return script[:at] + "\n    " + OBJECT % {"name": name, "x": centre[0], "y": centre[1], "z": centre[2]} \
+    return script[:at] + "\n    " + OBJECT % {
+        "name": name, "x": centre[0], "y": centre[1], "z": centre[2], "model": model or name, "turn": turn, "scale": scale} \
         + comma + rest
 
 
@@ -869,17 +989,40 @@ def build(project, m):
     pack = "mountain-" + ident
     out = project / "mods" / "packs" / pack
     folder = project / "game" / "Levels" / level
+    own, new = "ground" in m, {}
+    gfx, res = ("Levels/%s/%s.%s/" % (level, level, kind) for kind in ("gfx", "res"))
     with zipfile.ZipFile(folder / (level + ".gfx")) as z:
-        snow = Terrain(z.read(entry(z, level + ".pgf")))
+        name = entry(z, level + ".pgf")
+        data = z.read(name)
+        if own:
+            snow = blank.Slope(m["ground"])
+            made = snow.ground()
+            new[gfx + name] = ground.replace(data, made)
+            snow.box = ground.Hit(ground.Model(new[gfx + name]).hit).node(0)[:6]
+            light = entry(z, "Lightmap.xpr"), z.read(entry(z, "Lightmap.xpr"))
+        else:
+            snow = Terrain(data)
     with zipfile.ZipFile(folder / (level + ".res")) as z:
         rails_name = entry(z, level + ".rl")
-        rails = z.read(rails_name)
+        rails = struct.pack("<3I", 1, 0, 12) if own else z.read(rails_name)
         map_name = entry(z, level + "_ScriptedObjectsMap.scm.lua")
         goals_name = entry(z, level + "_Challenges.lua")
         where = "Levels/%s/%s.res" % (level, level)
         script = script_of(project, where, z, map_name)
         goals = set_goals(script_of(project, where, z, goals_name), m)
-        runs, starts = set_runs(decompile(z.read(entry(z, level + "_DropPoints.lua"))), m, snow.height)
+        points = decompile(z.read(entry(z, level + "_DropPoints.lua")))
+        runs, starts = blank.starts(points, m, snow, sys.modules[__name__]) if own else set_runs(points, m, snow.height)
+        if own:
+            info = decompile(z.read(entry(z, "LevelInfo.lua")))
+            lo, hi = snow.extent()
+            sun = [float(v) for v in re.search(r"LensFlare = \{\s*(%s),\s*(%s),\s*(%s)" % ((FLOAT,) * 3), info).groups()]
+            new[gfx + light[0]] = ground.shade(light[1], made, (lo[0], lo[2], hi[0], hi[2]), sun)
+            media = entry(z, "MediaObjectsMap.scm.lua")
+            new.update({res + entry(z, "LevelInfo.lua"): blank.level_info(info, snow).encode("latin-1"),
+                        res + entry(z, level + ".bnd"): blank.boundary(m, snow),
+                        res + entry(z, level + ".hp"): struct.pack("<3I", 1, 0, 12),
+                        res + entry(z, "BlowingSnow.lua"): b"BlowingSnow = {\n  Emitters = {}\n}\n",
+                        res + media: blank.photographers(decompile(z.read(media)), m, snow).encode("latin-1")})
         goals = keep_tables(goals, lambda b: own_goal(b, starts) if KEPT_GOALS.match(field(b, "ID")) else None)
         new_career = progress(decompile(z.read(entry(z, level + "_Progress.lua"))), starts)
     with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
@@ -894,20 +1037,19 @@ def build(project, m):
             points = [p for tri, _ in part for p in tri]
             centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
             name = "REA_%s_%s" % (tile, level)
-            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, level)
+            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, "own" if own else level)
             script = place_object(script, name, centre)
-    new = {
-        "Levels/%s/%s.res/%s" % (level, level, rails_name): add_rails(rails, shapes.rails),
-        "Levels/%s/%s.res/%s" % (level, level, map_name): script.encode("latin-1"),
-        "Levels/%s/%s.res/%s" % (level, level, goals_name):
-            goals.encode("latin-1"),
-        **models,
-    }
+    for n, (name, at, turn, scale) in enumerate(shapes.objects, 1):
+        script = place_object(script, "REA_%d" % n, at, name, turn, scale)
+    if shapes.lifts:
+        script, new[res + level + "_Lifts.pth"] = blank.lift_files(script, level, shapes.lifts)
+    new.update({res + rails_name: add_rails(rails, shapes.rails), res + map_name: script.encode("latin-1"),
+                res + goals_name: goals.encode("latin-1"), **models})
     shutil.rmtree(out, ignore_errors=True)
     for path, data in new.items():
         p = out / "loose" / path
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(data)
+        p.write_bytes(data.encode("latin-1") if isinstance(data, str) else data)
     (out / "starts.lua").write_bytes(runs.encode("latin-1"))
     (out / "progress.lua").write_bytes(new_career.encode("latin-1"))
     (out / "mountain.bin").write_bytes(
