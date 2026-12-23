@@ -528,9 +528,10 @@ namespace Amped2Installer
         /// The players' mountains that ship with the release (content\mountains,
         /// placements only), built on the player's own levels by
         /// tools\mods\mountain.py into mods\packs\mountain-&lt;id&gt;. After the
-        /// developer challenges, whose lists of a level's goals they keep. They
-        /// change a level, so each stays off until the player names it in
-        /// amped2.ini ([Game] Mountains).
+        /// developer challenges, whose menus and strings they keep. The player
+        /// picks one in the game, under RIDE! and CUSTOM CREATED RUNS; that
+        /// list is made last, from every mountain in the install folder, so
+        /// the player's own stay in it.
         /// </summary>
         void BuildMountains(InstallResult r)
         {
@@ -542,7 +543,7 @@ namespace Amped2Installer
             var env = PythonEnv();
             env["PATH"] = Path.GetDirectoryName(_tools.JavaExe) + ";" + Environment.GetEnvironmentVariable("PATH");
             int code = ProcessRunner.Run(VenvPython,
-                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " build --off " +
+                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " build " +
                 string.Join(" ", files.Select(ProcessRunner.Quote)), Amped2, Log, Ct, env);
             if (code != 0)
                 r.Warnings.Add("Some of the players' mountains couldn't be added (the install log has the details).");
@@ -556,6 +557,11 @@ namespace Amped2Installer
                     Directory.Delete(pack, true);
                 CopyDirectory(built, pack);
             }
+            code = ProcessRunner.Run(VenvPython,
+                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " menu --project " +
+                ProcessRunner.Quote(Dest), Amped2, Log, Ct, env);
+            if (code != 0)
+                r.Warnings.Add("The players' mountains couldn't be put in the menus (the install log has the details).");
         }
 
         /// <summary>

@@ -391,12 +391,13 @@ if [ "$MENUS_OK" = 1 ]; then
 fi
 # The players' mountains that ship with the release (content/mountains,
 # placements only), built on the player's own levels. After the developer
-# challenges, whose lists of a level's goals they keep. Each stays off until
-# the player names it in amped2.ini ([Game] Mountains).
+# challenges, whose menus and strings they keep. The player picks one in the
+# game, under RIDE! and CUSTOM CREATED RUNS; that list is made last, from every
+# mountain in the install folder, so the player's own stay in it.
 if [ "$MENUS_OK" = 1 ] && ls "$WORK"/src/amped2/content/mountains/*.json >/dev/null 2>&1; then
     stage "Players' mountains"
     (cd "$WORK/src/amped2" && logged "$WORK/venv/bin/python" tools/mods/mountain.py \
-            build --off content/mountains/*.json) ||
+            build content/mountains/*.json) ||
         say "Some of the players' mountains could not be built and are left out (details in $LOG)."
     for pack in "$WORK"/src/amped2/mods/packs/mountain-*; do
         [ -f "$pack/mountain.bin" ] || continue
@@ -405,6 +406,8 @@ if [ "$MENUS_OK" = 1 ] && ls "$WORK"/src/amped2/content/mountains/*.json >/dev/n
         cp -r "$pack" "$DEST/mods/packs/"
         say "Added the mountain $(basename "$pack" | sed 's/^mountain-//')."
     done
+    (cd "$WORK/src/amped2" && logged "$WORK/venv/bin/python" tools/mods/mountain.py menu --project "$DEST") ||
+        say "The players' mountains could not be put in the menus (details in $LOG)."
 fi
 
 # ── Finish ────────────────────────────────────────────────────────────
