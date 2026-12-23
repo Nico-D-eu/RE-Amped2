@@ -38,7 +38,7 @@ body:
     id: level
     attributes:
       label: Level
-      description: The slope it is on, NZ1 for a blank mountain.
+      description: The slope it is on. For a blank mountain, the one whose sky it has.
       placeholder: "ML1"
     validations:
       required: true

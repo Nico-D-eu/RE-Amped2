@@ -38,6 +38,15 @@ screen brings it back. Save it to a file all the same.
 - **Draw a run:** click a line down the hill and double-click at its end. It
   is carved in: level from side to side, always downhill, groomed, and the
   start and the finish go to its ends.
+- **Trees:** plant them with a brush, mixed or one kind at a time, or *Plant
+  the whole mountain* at once, with denser and thinner patches and none on
+  rock or cliffs. There are six forests: firs, spruces and pines, gum trees
+  and so on. Runs, marks and what you place stay clear; a run you draw, or a
+  thing you place, takes away the trees in its way, and *Clear the way* does it
+  for all of them. T hides the trees while you work. At most 5000.
+- **Sky and mountains around:** any of the game's ten slopes lends its own,
+  with its time of day, light and weather. Millicent 2 and Mt. Buller 2 are
+  nights.
 - **Marks:** up to four starts, one finish (a ride ends inside its frame), and
   photographers. If you place fewer than eight, the rest stand along the
   runs.
@@ -47,6 +56,15 @@ screen brings it back. Save it to a file all the same.
 
 With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and
 wheel pitches it, Ctrl+Shift and wheel raises it, the arrow keys nudge it.
+
+### Saved groups
+
+Pick several things with Ctrl and click, or with *Pick an area*, and drag, turn
+or copy them together. Shift and wheel spreads them. *Save as a group* keeps
+them under a name, to be placed again on this mountain or on another one; a
+group turns to face downhill where you put it. Groups stay in the browser;
+*Save to a file* and *Open file…* take them to another one or to a friend.
+Trees and marks aren't part of a group. The page comes with three to start with.
 
 ## Trying one
 
@@ -112,10 +130,17 @@ A blank mountain has these too:
      "starts": [{"x": 960, "z": 500, "rotation": -90}],
      "finish": {"x": 80, "z": 500, "rotation": -90, "width": 80, "length": 40},
      "runs": [[[960, 500], [700, 520], [80, 500]]],
-     "photos": [{"x": 500, "z": 515}]
+     "photos": [{"x": 500, "z": 515}],
+     "trees": {"forest": "ML1", "count": 2300, "places": "eJx..."}
 
-- `level` is the slope whose sky, scenery and materials it borrows. Only
-  `NZ1` for now: it has no trees.
+- `level` is the slope whose sky, mountains around, light and snow it borrows:
+  any of the ten above.
+- `trees` can be left out. `forest` is the level whose trees they are: `ML1`,
+  `LX1`, `BR2`, `BK1`, `AU2` or `HD2`, on any sky. `places` has 6 bytes a tree,
+  then zlib and base64: its kind (u8, the place in the forest's list in
+  `FORESTS` in `tools/mods/trees.py`), its size (u8, 0 to 255 for 0.5 to 1.5
+  times the usual), x and z (u16, 0 to 65535 over the ground). Which model of
+  its kind it is and how it is turned follow from the place.
 - The ground is a grid of `tilesX` x `tilesZ` tiles of 40 x 40 squares, each
   `step` metres (2.5 to 6). A tile count is 2 to 13 each way and 39 in all.
 - `heights` is one number for each corner, in steps of 2 cm, row by row (x
@@ -146,7 +171,7 @@ A blank mountain has these too:
 - Names for the start points, and scores kept from one visit to the next.
 - Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on a level's line can't be taken away; place around them.
-- Trees on a blank mountain, other times of day and skies.
+- Lamps on the runs of a night mountain; the light is the moon's.
 - Vehicles stand level whatever the slope, and are ridden through.
 - Obstacles to ride into, more materials and colours, shadows.
 
@@ -251,9 +276,15 @@ on the ten levels. What the image and the parts after it are:
 ### A ground of one's own
 
 `ground.replace(model, Ground(...))` keeps a level's materials and sky, sets
-the new tiles in the buffers of the old ones and moves the level's buildings,
-lifts and rocks out of sight. NZ1 suits it: no trees. A tile is 40 x 40
-quads, and NZ1 has room for 39 (36 of 210 m were used).
+the new tiles in the buffers of the old ones and leaves one triangle without
+an area of the level's buildings, lifts and rocks. A tile is 40 x 40 quads.
+NZ1 has room for 39, the others for more.
+
+**Memory:** the game loads a level into a heap of 20 MB. It holds the `.pgf`,
+the light pictures and the trees, and when it is full the game ends as if you
+had quit (the log says `Boom.xbe`). What is hidden has to go from the file,
+and a tile only has the corners its surfaces use: 25 tiles on ML1 with 2500
+trees make a `.pgf` of 7 MB, against the level's own 12.
 
 The largest there is has been ridden too: 3.1 x 0.7 km, 39 tiles with all four
 surfaces in each, a lift 2.4 km long.
@@ -280,13 +311,50 @@ photographers, goals and the results screen work. The draws are written anew
 - **Lifts:** a `LiftChairManager` in the level's objects names a chair model,
   how far apart, a speed and a path; `<L>_Lifts.pth` has the paths as closed
   loops of nodes. Plain Lua text is read as well as compiled.
+  On another sky the level's own `LiftChairManager`s are taken out.
+- **Where it is:** each level's box is in another place and at another height,
+  and the mountains around are made for it. The lowest snow goes a quarter up
+  that box. `MinPanoExt` and `MaxPanoExt` in `LevelInfo.lua` say what the light
+  picture of the mountains around covers, and move with them.
+- **Light:** `Lightmap.xpr` is DXT1 or, on the two night slopes, DXT3: there the
+  moon's light is the alpha, and the colours are the lamps, black without any.
+  ML2's has smaller copies too. The shadows of the hill and of the trees are
+  drawn into it. The sun is where `LensFlare` says; LX1, ML2 and AU2 have none.
+- **Ice** (400) has no look of its own on LX1, LX2 and BK1: it is drawn as
+  packed snow there, and rides as ice.
 - **The start screen's camera** is `CamLoc` and `CamDir` in the drop points.
 - **`<L>_BlowingSnow.lua` has to be empty.** Its emitters are placed on the
   ground, and one with no ground under it crashes the game as a ride starts,
   without a crash report.
 - A level with nothing in the extra ground to ride (`src/mountain.c`) is fine.
 
-Still the level's own: sounds, the sky, the mountains far away.
+Still the level's own: sounds, the sky, the mountains far away, the weather.
+
+### Trees
+
+`tools/mods/trees.py` reads and writes them; `trees_test.py` checks it for all
+six forests. Every level but NZ1 has two files in its `.res`. NZ1 has none, but
+its `.LVL` names them, and with them in place it shows them.
+
+**`<L>.trees`**, what is drawn: version 2.3 (f32), number of models, groups and
+textures, a mark `0xFF000000`, a texture pack (XPR0), a mark, then vertices for
+the flat pictures (count, 20 bytes each, a declaration), a mark, the models, a
+mark, the groups, a mark, and the trees' own light picture.
+
+- A group: 7 floats (middle and top, middle and bottom, radius), u16 trees,
+  22 bytes a tree (u16 model, turn, size, place), u32 first vertex, u32
+  triangles, u8 1. The largest on the disc has 60 trees and is 93 m wide.
+- The flat pictures are what is seen beyond 200 m, where the models aren't
+  drawn, up to 1200 m. A tree has the same number of triangles as every other
+  of its model, in the order of the group's trees. A corner has its place, two
+  i16 that go with the light and the tree's turn, and its place in the picture
+  (u16 / 65535). A new tree takes those of the tree that is turned most like it.
+
+**`<L>.treehit`**, the trunks: `{4, size, nodes, 24, items, where}`; nodes of 40
+bytes: box, then axis, where it splits and two nodes, or a count and the first
+item; items of 24 bytes: place, radius, what it is made of (200 to 202), height.
+Each item is in one leaf, on the side of its near edge. HD2 has version 3, with
+a turn in place of the material; version 4 works there. BK1's count is too low.
 
 ### How fast a rider goes
 

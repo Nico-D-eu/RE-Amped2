@@ -409,7 +409,8 @@ Your career stays as it is: what you do on a custom run isn't saved.
 
 To make your own, open
 [`tools/mountain-editor/index.html`](tools/mountain-editor/index.html) in a
-browser. Start with a blank mountain and shape it with brushes, or load a
+browser. Start with a blank mountain, pick a sky, shape it with brushes and
+plant a forest, or load a
 slope from your copy of the game and build on that. *Copy and submit* sends
 it to us as an issue, and the good ones ship in later releases.
 [docs/mountains.md](docs/mountains.md) has the details.

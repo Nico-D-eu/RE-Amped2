@@ -23,11 +23,11 @@ const Ground = (() => {
     for (let i = 0; i < d.length; i += 8192) s += String.fromCharCode(...d.subarray(i, i + 8192));
     return btoa(s);
   }
-  async function unpack(text, size) {
+  async function unpack(text, size, what = "the ground") {
     let out;
     try { out = await through(Uint8Array.from(atob(text), c => c.charCodeAt(0)), new DecompressionStream("deflate")); }
-    catch { throw new Error("the ground can't be read"); }
-    if (out.length !== size) throw new Error("the ground isn't complete");
+    catch { throw new Error(what + " can't be read"); }
+    if (out.length !== size) throw new Error(what + " isn't complete");
     return out;
   }
 
@@ -270,6 +270,6 @@ const Ground = (() => {
     for (let k = 1; k <= N; k++) if (!out.speed[k]) out.speed[k] = out.stops !== null && k * d > out.stops ? 0 : out.speed[k - 1];
     return out;
   }
-  return { TILE, STEP, TILES, MAX_TILES, EDGE, TOP, SURFACES, SIZES, SHAPES, BRUSHES, TOP_SPEED, Land, begin, brush, rockSteep, curve, carve, ride };
+  return { pack, unpack, rough, TILE, STEP, TILES, MAX_TILES, EDGE, TOP, SURFACES, SIZES, SHAPES, BRUSHES, TOP_SPEED, Land, begin, brush, rockSteep, curve, carve, ride };
 })();
 if (typeof module !== "undefined") module.exports = Ground;

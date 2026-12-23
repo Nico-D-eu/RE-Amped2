@@ -18,7 +18,7 @@ header .gap { flex:1; }
 aside { background:var(--panel); overflow:auto; padding:14px; min-height:0; }
 #left { border-right:1px solid var(--line); } #right { border-left:1px solid var(--line); }
 h2 { font-size:13px; margin:0 0 8px; font-weight:650; } section { margin-bottom:20px; }
-button, .file { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; padding:5px 11px; cursor:pointer; display:inline-block; }
+button, .file { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; padding:5px 11px; cursor:pointer; display:inline-block; position:relative; }
 button:hover:not(:disabled), .file:hover { border-color:var(--accent); } button:disabled { opacity:.45; cursor:default; }
 button:focus-visible, input:focus-visible, select:focus-visible, .file:focus-within, #view:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 button.on, button.main { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
@@ -37,7 +37,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 #stage { position:relative; min-width:0; min-height:0; }
 #view { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
 #hello { position:absolute; inset:0; display:grid; place-items:center; padding:24px; }
-#hello div { max-width:470px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 24px; }
+#hello > div { max-width:470px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 24px; }
 #hello p { margin:0 0 12px; } #hello p:last-child { margin:0; color:var(--soft); }
 #where { position:absolute; left:10px; bottom:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font-variant-numeric:tabular-nums; font-size:12.5px; }
 #where:empty { display:none; }
@@ -45,6 +45,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 #list { list-style:none; margin:0; padding:0; max-height:210px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
 #list button { width:100%; border:0; border-radius:0; text-align:left; background:none; } #list button.on { background:var(--accent); }
 #list li:empty { display:none; }
+#groups { list-style:none; margin:0; padding:0; } #groups li { display:flex; gap:4px; margin-bottom:4px; } #groups button:first-child { flex:1; text-align:left; }
 #check { margin:0; padding-left:18px; color:var(--bad); } .ok { color:var(--good); } .hint { color:var(--soft); font-size:12.5px; margin:6px 0 0; }
 .row { display:flex; flex-wrap:wrap; gap:6px; }
 @media (max-width:900px) { body { grid-template-columns:1fr; grid-template-rows:auto 60vh auto auto; } html, body { height:auto; } #stage { grid-row:2; } #left, #right { border:0; border-top:1px solid var(--line); } }
@@ -59,26 +60,32 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   <button id="save" class="main">Save mountain</button>
   <span class="gap"></span>
   <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
-  <button id="steep" class="forBlank" title="G">Steepness</button><button id="rideOn" class="forBlank" title="P">Ride preview</button>
+  <button id="noTrees" class="forBlank" title="T">Hide trees</button> <button id="steep" class="forBlank" title="G">Steepness</button><button id="rideOn" class="forBlank" title="P">Ride preview</button>
   <button id="mode" title="M">3D view</button>
 </header>
 <aside id="left">
   <section class="forBlank"><h2>Shape the mountain</h2><div id="brushes" class="tools"></div>
     <h2 style="margin-top:12px">Paint</h2><div id="surfaces" class="tools"></div>
     <div id="brushBox" class="off" style="margin-top:10px"><label>Size <output id="radiusText"></output><input id="radius" type="range" min="3" max="200" step="1"></label>
-      <label id="strengthBox">Strength <output id="strengthText"></output><input id="strength" type="range" min="0.05" max="1" step="0.05"></label></div>
+      <label id="strengthBox"><span id="strengthName">Strength</span> <output id="strengthText"></output><input id="strength" type="range" min="0.05" max="1" step="0.05"></label></div>
     <p class="hint" id="toolHint"></p>
     <button id="rockSteep" title="Everything steeper than 38 degrees">Rock where it's steep</button></section>
+  <section class="forBlank"><h2>Trees</h2><label>Forest<select id="forest"></select></label><div id="trees" class="tools"></div>
+    <div id="treeBox" hidden style="margin-top:10px"><label>Tree size <output id="treeSizeText"></output><input id="treeSize" type="range" min="0.6" max="1.3" step="0.05"></label>
+      <label class="tick"><input id="keepClear" type="checkbox" checked> Keep runs and placed things clear</label></div>
+    <p class="hint" id="treeCount"></p><div class="row"><button id="grow" title="Takes the place of the trees that are there">Plant the whole mountain</button><button id="clearWay" title="Takes the trees off runs, marks and what is placed">Clear the way</button><button id="cut">Remove all trees</button></div></section>
   <section class="forBlank"><h2>Runs and marks</h2><div id="markers" class="tools"></div>
     <div id="runBox" hidden style="margin-top:10px"><div class="two"><label>Width (m)<input id="runWidth" type="number" min="4" max="120" value="24"></label><label>Depth (m)<input id="runDepth" type="number" min="0" max="20" step="0.5" value="1"></label></div>
       <label class="tick"><input id="groomed" type="checkbox" checked> Groom it</label><label class="tick"><input id="ends" type="checkbox" checked> Put the start and the finish at its ends</label></div>
     <p class="hint" id="marksList"></p><button id="dropRun">Remove the last run line</button></section>
   <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
     <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
+  <section><h2>Saved groups</h2><ul id="groups"></ul><p class="hint">Pick several things with Ctrl and click, or with Pick an area, and save them under a name. Then place them again here or on another mountain.</p>
+    <div class="row" style="margin-top:8px"><button id="area">Pick an area</button><button id="groupsOut">Save to a file</button><label class="file" style="margin:0;font-size:14px">Open file…<input id="groupsIn" type="file" accept=".json"></label></div></section>
   <section><h2>Placed</h2><ul id="list"></ul><p class="hint" id="budget"></p></section>
   <section><h2>Moving around</h2>
     <p class="hint">Drag: move the map, or turn in 3D (right button or Shift: move). Wheel: zoom. Drag a thing to move it. R and Shift+R turn it, Delete removes it, F goes to it, the arrow keys nudge it.</p>
-    <p class="hint">With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and wheel pitches it, Ctrl+Shift and wheel raises it. Ctrl+D copies it.</p></section>
+    <p class="hint">With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and wheel pitches it, Ctrl+Shift and wheel raises it. Ctrl+D copies it. With several picked, all of this goes for them together.</p></section>
 </aside>
 <main id="stage">
   <canvas id="view" tabindex="0" aria-label="The slope"></canvas>
@@ -94,11 +101,15 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   <dialog id="newBox"><form method="dialog"><h2>New blank mountain</h2>
     <label>Size<select id="newSize"></select></label><label>Shape<select id="newShape"></select></label>
     <label>Steepness<select id="newSteep"><option value="12">Gentle, 12°</option><option value="19" selected>Medium, 19°</option><option value="27">Steep, 27°</option></select></label>
-    <label class="tick"><input id="newRough" type="checkbox" checked> Natural bumps</label>
+    <label>Sky and mountains around<select id="newSky"></select></label>
+    <label class="tick"><input id="newRough" type="checkbox" checked> Natural bumps</label><label class="tick"><input id="newTrees" type="checkbox" checked> A forest beside the run</label>
     <div class="row"><button value="make" class="main">Make it</button><button value="no">Cancel</button></div></form></dialog>
 </main>
 <aside id="right">
   <section id="markBox" hidden><h2 id="markTitle"></h2><div id="markFields"></div><p class="hint" id="markHint"></p><div class="row" style="margin-top:8px"><button id="markDel">Remove</button></div></section>
+  <section id="groupBox" hidden><h2 id="groupTitle"></h2><p class="hint" style="margin-bottom:8px">Drag one to move them all.</p>
+    <label>Name<input id="groupName" maxlength="40" placeholder="My jump line"></label>
+    <div class="row"><button id="groupSave" class="main">Save as a group</button><button id="groupCopy">Duplicate</button><button id="groupDel">Remove</button></div></section>
   <section id="itemBox" hidden><h2 id="itemTitle"></h2><canvas id="side" aria-label="Side view"></canvas><p class="hint">From the side: the snow, and what you placed.</p>
     <div id="fields" style="margin-top:10px"></div>
     <div class="row"><button id="copy">Duplicate</button><button id="downhill">Face downhill</button><button id="del">Remove</button></div></section>
@@ -106,14 +117,17 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <label>Mountain name<input id="name" maxlength="40"></label>
     <label>Creator<input id="creator" maxlength="40"></label>
     <label>Type<select id="type"><option value="regular">Regular</option><option value="event" disabled>Event (later)</option></select></label>
-    <label>Level<input id="level" readonly></label></section>
+    <label>Level<input id="level" readonly></label>
+    <label class="forBlank">Sky and mountains around<select id="sky"></select></label></section>
   <section><h2>Pro scores</h2><div class="three" id="pro"></div><h2 style="margin-top:8px">Photo scores</h2><div class="three" id="photo"></div></section>
   <section><h2>Ready to share?</h2><ul id="check"></ul><p id="allGood" class="ok" hidden>Yes, nothing is missing.</p>
     <div class="row" style="margin-top:8px"><button id="submit">Copy and submit…</button></div>
     <p class="hint">Copies the mountain and opens the form on GitHub, mostly filled in. Paste the mountain into it.</p></section>
 </aside>
 <script src="ground.js"></script>
+<script src="trees.js"></script>
 <script src="mountain.js"></script>
+<script src="groups.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

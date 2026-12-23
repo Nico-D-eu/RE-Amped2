@@ -21,13 +21,14 @@ sys.path.insert(0, str(ROOT / "tools" / "mods"))
 import blank as B  # noqa: E402
 import ground as G  # noqa: E402
 import mountain as M  # noqa: E402
+import trees as T  # noqa: E402
 
 NODE = r"""
 const fs = require("fs"), M = require(process.argv[2]), job = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
-const G = require(require("path").join(require("path").dirname(process.argv[2]), "ground.js"));
+const [G, T, R] = ["ground.js", "trees.js", "groups.js"].map(f => require(require("path").join(require("path").dirname(process.argv[2]), f)));
 const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.rails.flat(2),
   ...s.objects.flatMap(([, p, turn, k]) => [...p, turn, k]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
-const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); return 0; } catch { return 1; } };
+const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); if (m.trees) await T.read(m.trees); return 0; } catch { return 1; } };
 const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20) * Math.cos(z / 30) };
 (async () => {
   const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS };
@@ -49,6 +50,20 @@ const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20)
   out.changed = land.h.reduce((n, v, i) => Math.max(n, Math.abs(v - again.h[i])), 0);
   out.begins = [];
   for (const size in G.SIZES) for (const shape in G.SHAPES) { const g = G.begin(size, shape, 28, true); out.begins.push([size + " " + shape, ...g.range(), await g.write()]); }
+  // The forests: the table, a wood written there and read here, one planted here.
+  out.forests = Object.fromEntries(Object.entries(T.FORESTS).map(([f, kinds]) => [f, kinds.map(k => k.slice(0, 2))])); out.skies = T.SKIES;
+  const wood = await T.read(job.trees); out.wood = wood.list; out.woodAt = wood.list.map(t => [...T.at(again, t), T.size(t)]);
+  const list = T.fill(again, "BR2", "mixed", 1, 0.9, () => true, 700); out.planted = [list, await T.write({ forest: "BR2", list })];
+  let least = 1e9; for (const a of list) for (const b of list) if (a !== b) { const [p, q] = [T.at(again, a), T.at(again, b)]; least = Math.min(least, Math.hypot(p[0] - q[0], p[1] - q[1])); }
+  out.least = [list.length, least, T.gap(0.9)];
+  out.others = Object.keys(T.FORESTS).map(f => T.another({ forest: "BR2", list }, f)).map(w => [w.forest, Math.max(...w.list.map(t => t[0]))]);
+  // Groups: taken and put back, they stand as they stood.
+  out.groups = [];
+  for (const g of R.check(JSON.parse(R.file(R.READY)))) {
+    const there = R.put(g, 210, 140, -77), back = R.put(R.take("again", there, 31), ...R.middle(there), 31);
+    out.groups.push([g.name, Math.max(...there.flatMap((it, i) => ["x", "z", "rotation"].map(k => { const d = Math.abs(it[k] - back[i][k]); return k === "rotation" ? Math.min(d, 360 - d) : d; }))), there.map(i => i.rotation)]);
+  }
+  out.badGroups = job.badGroups.map(g => { try { R.check(g); return 0; } catch { return 1; } });
   fs.writeFileSync(process.argv[4], JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
 """
@@ -72,8 +87,22 @@ def ground():
         bytes((k // 9) % 4 for k in range(c * c)))}
 
 
+def forest(n=300, forest="ML1"):
+    return {"forest": forest, "count": n, "places": B.pack(b"".join(
+        T.RECORD.pack(k % 4, k * 7 % 256, k * 211 % 65536, k * 1999 % 65536) for k in range(n)))}
+
+
+def bad_groups():
+    g = {"name": "Mine", "items": [{"kind": "jump", "x": 1, "z": 2}]}
+    for groups in ([{**g, "items": []}], [{**g, "name": "<b>"}], [{**g, "items": [{"kind": "bomb", "x": 0, "z": 0}]}],
+                   [{**g, "items": [{"kind": "jump", "x": "1", "z": 2}]}], [{**g, "items": g["items"] * 61}], [5],
+                   [{**g, "items": [{"kind": "lift", "x": 0, "z": 0, "script": "x"}]}]):
+        yield {"format": "re-amped2-groups", "version": 1, "groups": groups}
+    yield {"format": "x", "version": 1, "groups": [g]}
+
+
 def blank():
-    return {**good(), "level": "NZ1", "items": [], "ground": ground(), "starts": [{"x": 380, "z": 100, "rotation": -90}],
+    return {**good(), "level": "NZ1", "trees": forest(), "items": [], "ground": ground(), "starts": [{"x": 380, "z": 100, "rotation": -90}],
             "finish": {"x": 60, "z": 100}, "runs": [[[380, 100], [60, 100]]], "photos": [{"x": 200, "z": 120}]}
 
 
@@ -81,7 +110,13 @@ def bad_ground():
     def but(what, **new):
         return "blank: " + what, {**blank(), **new}
     g = ground()
-    yield but("on a level with trees", level="ML1")
+    yield but("on a level for events", level="BR1")
+    t = forest()
+    for what, new in (("name", {"forest": "NZ1"}), ("a list for a name", {"forest": ["ML1"]}), ("no trees", {"count": 0}), ("too many", {"count": 5001}), ("half a tree", {"count": 2.5}),
+                      ("count", {"count": 299}), ("not packed", {"places": "AAAA"}), ("not base64", {"places": "<b>"}), ("a number", {"places": 5}),
+                      ("extra", {"model": "x"}), ("kind", {"forest": "AU2"}), ("kind", {"forest": "constructor"})):
+        yield but("trees " + what, trees={**t, **new})
+    yield but("trees a list", trees=[])
     yield but("no ground", ground=None)
     for what, new in (("tiles", {"tilesX": 1}), ("half a tile", {"tilesX": 2.5}), ("too many tiles", {"tilesX": 13, "tilesZ": 13}),
                       ("step", {"step": 1}), ("extra", {"file": "x"}), ("not text", {"heights": 5}), ("not base64", {"heights": "<b>"}),
@@ -100,6 +135,10 @@ def bad_ground():
     yield but("half a style", items=[{"kind": "banner", "x": 90, "z": 90, "style": 1.5}])
     yield but("seven lifts", items=[{"kind": "lift", "x": 90, "z": 90, "length": 60}] * 7)
     yield but("a banner with a pitch", items=[{"kind": "banner", "x": 90, "z": 90, "pitch": 5}])
+
+
+def trees_on_a_level():
+    return {**good(), "trees": forest()}
 
 
 def lift_on_a_level():
@@ -145,7 +184,7 @@ def main():
         base = {"kind": kind, "x": 12.5, "z": -40.25, "rotation": 37, "lift": 0.3}
         items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[1] if k in M.WHOLE else v[2] * 1.2 for k, v in sizes.items() if k != "curve"},
                    **({"pitch": -7} if kind in M.TILTED else {})}]
-    wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level())]
+    wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level()), ("trees on a level", trees_on_a_level())]
     check_points = [[x * 7.3 + 1, z * 6.1 + 2] for x in range(54) for z in range(64)]
     levels = []
     for name in M.LEVELS + M.LATER:
@@ -160,7 +199,7 @@ def main():
         d = Path(d)
         (d / "run.js").write_text(NODE, "utf-8")
         (d / "job.json").write_text(json.dumps({
-            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ground": ground(), "points": check_points,
+            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
             "levels": [[str(p), n + ".pgf", pts] for p, n, _, pts in levels]}), "utf-8")
         subprocess.run(["node", str(d / "run.js"), str(HERE / "mountain.js"), str(d / "job.json"), str(d / "out.json")],
                        check=True)
@@ -194,6 +233,19 @@ def main():
     for name, lo, hi, text in out["begins"]:
         s = B.Slope(text)
         check(lo > 1 and hi < 1300 and abs(s.hi - B.FLOOR - hi) < 0.02, "the first shape %s: %g to %g m" % (name, lo, hi))
+    check({f: [[n, len(models)] for n, models in kinds] for f, kinds in T.FORESTS.items()} == out["forests"], "the tables of trees differ")
+    check(set(out["skies"]) == set(B.LEVELS) == set(M.LEVELS) and all(f in T.FORESTS for _, f in out["skies"].values()), "the skies differ")
+    records = [list(r) for r in T.RECORD.iter_unpack(B.forest(forest()))]
+    check(records == out["wood"], "a forest is read differently")
+    slope = B.Slope(ground())
+    for (_, _, size, x, _, z), js in zip(T.places(forest(), B.forest(forest()), slope), out["woodAt"]):
+        check(max(abs(x - js[0]), abs(z - js[1]), abs(size - js[2])) < 1e-6, "a tree stands elsewhere: %s" % js)
+    check([list(r) for r in T.RECORD.iter_unpack(B.forest(out["planted"][1]))] == out["planted"][0], "a planted forest is written differently")
+    n, least, gap = out["least"]
+    check(n > 200 and least > 0.55 * gap, "%d trees planted, the nearest %g m apart" % (n, least))
+    check(all(k < len(T.FORESTS[f]) for f, k in out["others"]), "another forest's kinds")
+    check(all(off < 0.2 for _, off, _ in out["groups"]), "a group comes back differently: %s" % out["groups"])
+    check(all(out["badGroups"]), "the page takes a bad group: %s" % out["badGroups"])
     for (_, name, t, pts), (count, heights) in zip(levels, out["levels"]):
         check(count == len(t.tris), "%s: %d triangles here, %d on the page" % (name, len(t.tris), count))
         for p, js in zip(pts, heights):

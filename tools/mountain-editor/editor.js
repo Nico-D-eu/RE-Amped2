@@ -1,11 +1,12 @@
 /*
  * editor.js - the mountain editor's page: the view, the mouse, the panels.
  * What a mountain is and how things are shaped is in mountain.js; a blank
- * mountain's ground, its brushes and the worked-out ride are in ground.js.
+ * mountain's ground, its brushes and the worked-out ride are in ground.js, its
+ * trees in trees.js, and things saved to be placed again in groups.js.
  */
 "use strict";
 (() => {
-  const M = Mountain, G = Ground, $ = id => document.getElementById(id);
+  const M = Mountain, G = Ground, T = Trees, R = Groups, $ = id => document.getElementById(id);
   const REPO = "https://github.com/Nico-D-eu/RE-Amped2";
   const NAMES = { jump: "Jump", tabletop: "Tabletop", roller: "Roller", quarter: "Quarter-pipe", halfpipe: "Half-pipe", box: "Box", rail: "Rail",
     gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", snowman: "Snowman" };
@@ -18,12 +19,20 @@
   let doc = blank(), snow = null, levelRails = [], placing = null, selected = -1, saved = true;
   let past = [], future = [], built = { corners: 0, errors: [] };
   // land: a blank mountain's ground (then snow is it too). tool: a brush, a
-  // surface's number, or a mark: "run", "start", "finish", "photo".
+  // surface's number, trees ("tree mixed", "tree 0", "tree out"), "area", or
+  // a mark: "run", "start", "finish", "photo". wood: its trees, see trees.js.
   let land = null, tool = null, line = [], mouse = null, lastRide = null;
-  const brush = { radius: 30, strength: 0.4 }, run = { width: 24, depth: 1 };
+  let wood = { forest: "ML1", list: [] };
+  const brush = { radius: 30, strength: 0.4 }, run = { width: 24, depth: 1 }, tree = { density: 0.5, size: 1 };
   // What is picked: the number of an item, or [list, number] of a mark.
   const isMark = () => Array.isArray(selected);
   const picked = () => isMark() ? (selected[0] === "finish" ? doc.finish : (doc[selected[0]] || [])[selected[1]]) : doc.items[selected];
+  // Things picked together with doc.items[lead]; as soon as something else is
+  // picked they no longer are.
+  let group = { lead: -1, rest: [] }, area = null;
+  const chosen = () => isMark() || selected < 0 ? [] : [selected, ...(group.lead === selected ? group.rest.filter(i => i < doc.items.length && i !== selected) : [])];
+  const several = () => { const c = chosen(); return c.length > 1 ? c.map(i => doc.items[i]) : null; };
+  function choose(list) { selected = list.length ? list[0] : -1; group = { lead: selected, rest: list.slice(1) }; }
 
   // ---- view ----
   const canvas = $("view"), gl = canvas.getContext("webgl2", { antialias: true });
@@ -118,6 +127,42 @@
     gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(prog);
   }
 
+  // Trees: one simple shape a kind, drawn once for each tree.
+  const WOOD_VS = `#version 300 es
+    uniform mat4 m; in vec3 p; in vec3 n; in vec4 at; in float wide; in vec3 c; out vec3 w; out vec3 vn; out vec3 vc;
+    void main() { w = at.xyz + p * vec3(wide, at.w, wide); vn = n / vec3(wide, at.w, wide); vc = c * (0.8 + 0.25 * p.y); gl_Position = m * vec4(w, 1.0); }`;
+  // The ones between you and what you look at are thinned out, not to be in the way.
+  const WOOD_FS = FS.replace("uniform int kind;", "uniform int kind; uniform float nearer;").replace("void main() {", `void main() {
+      if (!flatView && fract(dot(floor(gl_FragCoord.xy), vec2(0.5, 0.25))) > distance(w, eye) / nearer - 0.35) discard;`);
+  let woodProg, woodShape = {}, woods = [], noTrees = false;
+  function showWood() {
+    if (!gl) return;
+    for (const w of woods) { gl.deleteBuffer(w.b); gl.deleteVertexArray(w.a); }
+    woods = [];
+    if (!land) return;
+    const kinds = {};
+    for (const t of wood.list) {
+      const [, , shape, high, wide, c] = T.FORESTS[wood.forest][t[0]], [x, z] = T.at(land, t), k = T.size(t), shade = 0.88 + (t[2] * 7 + t[3] * 3) % 97 / 400;
+      (kinds[shape] ||= []).push(x, land.height(x, z) - 0.3, z, high * k, wide * k, ...c.map(v => v * shade));
+    }
+    for (const [shape, d] of Object.entries(kinds)) {
+      const a = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(a);
+      gl.bindBuffer(gl.ARRAY_BUFFER, woodShape[shape].b); for (const i of [0, 1]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12); }
+      gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
+      for (const [i, n, o] of [[2, 4, 0], [3, 1, 16], [4, 3, 20]]) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 32, o); gl.vertexAttribDivisor(i, 1); }
+      woods.push({ a, b, corners: woodShape[shape].n, count: d.length / 8 });
+    }
+    gl.bindVertexArray(null);
+  }
+  function drawWood() {
+    if (!woods.length || noTrees) return;
+    gl.useProgram(woodProg);
+    const u = n => gl.getUniformLocation(woodProg, n);
+    gl.uniformMatrix4fv(u("m"), false, matrix); gl.uniform3fv(u("eye"), eye); gl.uniform1i(u("flatView"), cam.flat ? 1 : 0); gl.uniform1i(u("kind"), 1); gl.uniform1f(u("nearer"), cam.dist * 0.75);
+    for (const w of woods) { gl.bindVertexArray(w.a); gl.drawArraysInstanced(gl.TRIANGLES, 0, w.corners, w.count); }
+    gl.useProgram(prog);
+  }
+
   function start() {
     if (!gl) { $("helloNote").textContent = "This browser has no WebGL 2, which the editor needs."; return; }
     const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -130,6 +175,16 @@
     gl.attachShader(landProg, make(gl.VERTEX_SHADER, LAND_VS)); gl.attachShader(landProg, make(gl.FRAGMENT_SHADER, LAND_FS));
     gl.linkProgram(landProg);
     if (!gl.getProgramParameter(landProg, gl.LINK_STATUS)) throw new Error("the ground can't be drawn: " + gl.getProgramInfoLog(landProg));
+    woodProg = gl.createProgram();
+    gl.attachShader(woodProg, make(gl.VERTEX_SHADER, WOOD_VS)); gl.attachShader(woodProg, make(gl.FRAGMENT_SHADER, WOOD_FS));
+    ["p", "n", "at", "wide", "c"].forEach((a, i) => gl.bindAttribLocation(woodProg, i, a)); gl.linkProgram(woodProg);
+    if (!gl.getProgramParameter(woodProg, gl.LINK_STATUS)) throw new Error("trees can't be drawn: " + gl.getProgramInfoLog(woodProg));
+    for (const [name, corners] of Object.entries(T.shapes())) {
+      const d = [];
+      corners.forEach((p, i) => { const [a, b, c] = corners.slice(i - i % 3, i - i % 3 + 3), v = [0, 1, 2].map(k => b[k] - a[k]), w = [0, 1, 2].map(k => c[k] - a[k]);
+        const n = [v[1] * w[2] - v[2] * w[1], v[2] * w[0] - v[0] * w[2], v[0] * w[1] - v[1] * w[0]], l = Math.hypot(...n) || 1; d.push(...p, ...n.map(q => q / l)); });
+      const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.STATIC_DRAW); woodShape[name] = { b, n: corners.length };
+    }
     gl.useProgram(prog);
     new ResizeObserver(draw).observe(canvas);
   }
@@ -178,7 +233,7 @@
     gl.viewport(0, 0, w, h); gl.clearColor(0.80, 0.86, 0.92, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!snow || !w || !h) return;
     matrix = camera();
-    if (land) drawLand();
+    if (land) { drawLand(); drawWood(); }
     const u = n => gl.getUniformLocation(prog, n);
     gl.uniformMatrix4fv(u("m"), false, matrix); gl.uniform3fv(u("eye"), eye); gl.uniform1i(u("flatView"), cam.flat ? 1 : 0);
     for (const name of [...(land ? [] : ["snow", "things", "levelRails"]), "items", "rails", "marks", "arrow"]) {
@@ -188,13 +243,13 @@
       gl.bindVertexArray(m.a); gl.drawArrays(m.lines ? gl.LINES : gl.TRIANGLES, 0, m.count);
     }
   }
-  function under(ev) {          // the place on the slope under the mouse
+  function under(ev, beside) {  // the place on the slope under the mouse; beside: on the map, off the slope will do
     const b = canvas.getBoundingClientRect(), nx = (ev.clientX - b.left) / b.width * 2 - 1, ny = 1 - (ev.clientY - b.top) / b.height * 2;
     if (!snow) return null;
     if (cam.flat) {
       const { r, u } = across(), p = nx * cam.span * b.width / b.height / 2, q = ny * cam.span / 2;
       const x = cam.x + p * r[0] + q * u[0], z = cam.z + p * r[1] + q * u[1], y = snow.height(x, z);
-      return y === null ? null : { x, y, z };
+      return y === null && !beside ? null : { x, y, z };
     }
     camera();
     const { f, r, u, s, asp } = cam.axes, d = [0, 1, 2].map(i => f[i] + r[i] * nx * asp / s + u[i] * ny / s);
@@ -244,8 +299,9 @@
   const marks = () => [...(doc.starts || []).map((s, i) => ["starts", i, s]), ...(doc.finish ? [["finish", 0, doc.finish]] : []), ...(doc.photos || []).map((p, i) => ["photos", i, p])];
   const turned = (p, s, t) => { const r = (p.rotation || 0) * Math.PI / 180; return [p.x + s * Math.sin(r) + t * Math.cos(r), p.z + s * Math.cos(r) - t * Math.sin(r)]; };
   function drawMarks() {
-    const pos = [], col = [], put = (t, c) => { for (const p of t) pos.push(...p); col.push(c); };
-    const on = (x, z, up = 0.6) => [x, (snow.height(Math.min(land.wide, Math.max(0, x)), Math.min(land.long, Math.max(0, z))) ?? 0) + up, z];
+    if (!snow) return;
+    const some = chosen(), pos = [], col = [], put = (t, c) => { for (const p of t) pos.push(...p); col.push(c); };
+    const on = (x, z, up = 0.6) => [x, (land ? land.height(limit(x, 0, land.wide), limit(z, 0, land.long)) : snow.height(x, z) ?? 0) + up, z];
     const band = (points, wide, c, up = 0.6) => {         // a ribbon on the snow
       for (let i = 0; i + 1 < points.length; i++) {
         const [a, b] = [points[i], points[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8)), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, sx = -(b[1] - a[1]) / l * wide / 2, sz = (b[0] - a[0]) / l * wide / 2;
@@ -257,9 +313,10 @@
     };
     const post = (x, z, h, r, c) => { const g = on(x, z, -1); for (let k = 0; k < 4; k++) { const a = Math.PI / 2 * k + 0.8, b = a + Math.PI / 2, A = [Math.cos(a) * r, Math.sin(a) * r], B = [Math.cos(b) * r, Math.sin(b) * r];
       put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1], z + B[1]], [x + B[0], g[1] + h, z + B[1]]], c); put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1] + h, z + B[1]], [x + A[0], g[1] + h, z + A[1]]], c); } };
+    if (area) band([[area[0], area[1]], [area[2], area[1]], [area[2], area[3]], [area[0], area[3]], [area[0], area[1]]], cam.flat ? cam.span / 300 : cam.dist / 200, PICKED);
     const same = (l, i) => isMark() && selected[0] === l && selected[1] === i, big = Math.max(1, cam.flat ? cam.span / 450 : cam.dist / 280);
     for (const r of doc.runs || []) band(G.curve(r, 8), 1.6 * big, [0.15, 0.45, 0.85]);
-    if (big > 1.5) doc.items.forEach((it, i) => { if (it.kind !== "lift") { post(it.x, it.z, 5 * big, 0.35 * big, i === selected ? PICKED : [0.95, 0.55, 0.2]); } });     // small from here: a pin
+    if (land && big > 1.5) doc.items.forEach((it, i) => { if (it.kind !== "lift") { post(it.x, it.z, 5 * big, 0.35 * big, some.includes(i) ? PICKED : [0.95, 0.55, 0.2]); } });     // small from here: a pin
     if (line.length) band(G.curve(mouse && tool === "run" ? [...line, [mouse.x, mouse.z]] : line, 8), 2 * big, PICKED);
     for (const [l, i, m] of marks()) {
       const c = same(l, i) ? PICKED : l === "starts" ? [0.12, 0.62, 0.28] : l === "finish" ? [0.8, 0.15, 0.15] : [0.55, 0.25, 0.7];
@@ -277,15 +334,15 @@
   function rebuild() {
     built = { corners: 0, errors: [] };
     const each = {};            // corners a material: each is a model of its own in the game
-    const pos = [], colours = [], lines = [];
+    const pos = [], colours = [], lines = [], some = chosen();
     if (snow) doc.items.forEach((it, i) => {
       const s = new M.Shapes(snow);
       try { s.add(i + 1, it); } catch (e) { built.errors.push(e.message); return; }
       for (const [t, tile] of s.show) {
         for (const p of t) pos.push(...p);
-        colours.push(i === selected ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
+        colours.push(some.includes(i) ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
       }
-      standIn(s, it, (t, c) => { for (const p of t) pos.push(...p); colours.push(i === selected ? PICKED.map((v, k) => (v + c[k]) / 2) : c); });
+      standIn(s, it, (t, c) => { for (const p of t) pos.push(...p); colours.push(some.includes(i) ? PICKED.map((v, k) => (v + c[k]) / 2) : c); });
       for (const r of s.rails) for (let k = 0; k + 1 < r.length; k++) lines.push(...r[k].map((v, a) => a === 1 ? v + 0.05 : v), ...r[k + 1].map((v, a) => a === 1 ? v + 0.05 : v));
       for (const [, tile] of s.show) each[tile] = (each[tile] || 0) + 3;
     });
@@ -294,7 +351,7 @@
     if (gl) {
       mesh("items", pos, i => colours[Math.floor(i / 3)]);
       mesh("rails", lines, [0.85, 0.2, 0.1], true);
-      if (land) drawMarks();
+      drawMarks(); showWood();
       const arrow = [], it = isMark() ? null : doc.items[selected];
       if (it && snow) {
         const r = (it.rotation || 0) * Math.PI / 180, put = (s, t) => { const x = it.x + s * Math.sin(r) + t * Math.cos(r), z = it.z + s * Math.cos(r) - t * Math.sin(r); return [x, (snow.height(x, z) ?? 0) + 0.4, z]; };
@@ -306,7 +363,7 @@
   }
   // A step of undo: the mountain as text, and with a brush the piece of
   // ground it changed, as that was.
-  const step = piece => ({ doc: JSON.stringify(doc), piece, land });
+  const step = piece => ({ doc: JSON.stringify(doc), piece, land, wood });
   function remember(piece) { past.push(step(piece)); if (past.length > 120) past.shift(); future = []; saved = false; keep(); }
   function change(edit, joined) {     // joined: goes with the last step of undo (dragging, typing)
     if (!joined) remember(null);
@@ -317,7 +374,7 @@
     if (!s) return;
     const other = s.land !== land;
     to.push(step(s.piece ? land.cut(s.piece.rect) : null));
-    doc = JSON.parse(s.doc); land = s.land;
+    doc = JSON.parse(s.doc); land = s.land; wood = s.wood; group.lead = -1;
     if (land) snow = land; else if (other) snow = null;
     if (s.piece) land.paste(s.piece);
     if (land && (other || s.piece)) landPictures(other ? null : s.piece.rect);
@@ -328,13 +385,13 @@
     const it = { kind, x: round(p.x), z: round(p.z), rotation: snow.downhill(p.x, p.z) };
     if (kind === "lift" || kind === "banner") it.rotation = (it.rotation + 360) % 360 - 180;      // a lift goes up; a banner faces who comes down
     for (const [k, v] of Object.entries(M.KINDS[kind])) it[k] = v[2];
-    change(() => { doc.items.push(it); selected = doc.items.length - 1; });
+    change(() => { doc.items.push(it); selected = doc.items.length - 1; fell([it]); });
   }
   const remove = () => {
     if (isMark()) { const [l, i] = selected; if (l !== "finish") change(() => { doc[l].splice(i, 1); selected = -1; }); }
-    else if (selected >= 0) change(() => { doc.items.splice(selected, 1); selected = -1; });
+    else if (selected >= 0) { const out = chosen(); change(() => { doc.items = doc.items.filter((_, i) => !out.includes(i)); selected = -1; }); }
   };
-  const turn = by => { const it = picked(); if (it && !(isMark() && selected[0] === "photos")) change(() => { it.rotation = ((it.rotation || 0) + by + 540) % 360 - 180; }, wheeling("turn")); };
+  const turn = by => { const all = several(); if (all) { change(() => R.rotate(all, by), wheeling("turn")); return; } const it = picked(); if (it && !(isMark() && selected[0] === "photos")) change(() => { it.rotation = ((it.rotation || 0) + by + 540) % 360 - 180; }, wheeling("turn")); };
   // Turns of the wheel that follow each other are one step of undo.
   let wheelTime = 0, wheelDid = ""; const wheeling = what => { const now = performance.now(), same = now - wheelTime < 700 && what === wheelDid; wheelTime = now; wheelDid = what; return same; };
   const limit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -342,11 +399,18 @@
     const it = picked(); if (!it) return;
     if (selected[0] === "finish") change(() => { it.width = round(limit((it.width || 60) * k, 10, 400), 1); it.length = round(limit((it.length || 40) * k, 10, 400), 1); }, wheeling("grow"));
     else if (!isMark()) change(() => {
-      for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
+      const all = several(); if (all) R.spread(all, k);
+      else for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
     }, wheeling("grow"));
   }
-  const tilt = by => { const it = picked(); if (it && !isMark() && M.TILTED.includes(it.kind)) change(() => { it.pitch = limit((it.pitch || 0) + by, -30, 30); }, wheeling("tilt")); };
-  const raise = by => { const it = picked(); if (it && !isMark()) change(() => { it.lift = round(limit((it.lift || 0) + by, -5, 10)); }, wheeling("raise")); };
+  const tilt = by => { const all = chosen().map(i => doc.items[i]).filter(it => M.TILTED.includes(it.kind)); if (all.length) change(() => { for (const it of all) it.pitch = limit((it.pitch || 0) + by, -30, 30); }, wheeling("tilt")); };
+  const raise = by => { const all = chosen().map(i => doc.items[i]); if (all.length) change(() => { for (const it of all) it.lift = round(limit((it.lift || 0) + by, -5, 10)); }, wheeling("raise")); };
+
+  function addGroup(g, p) {
+    const items = R.put(g, p.x, p.z, snow.downhill(p.x, p.z)).filter(it => land || it.kind !== "lift");
+    if (!items.length) { alert("Lifts need a blank mountain."); return; }
+    change(() => { const n = doc.items.length; doc.items.push(...items); choose(items.map((_, i) => n + i)); fell(items); });
+  }
 
   function goTo(it) { if (snow) { cam.x = it.x; cam.z = it.z; cam.y = snow.height(it.x, it.z) ?? cam.y; if (cam.flat) cam.span = Math.min(cam.span, 150); else { cam.dist = 45; cam.yaw = (it.rotation || 0) * Math.PI / 180; } draw(); } }
 
@@ -382,6 +446,8 @@
     if (!land) { $("ride").hidden = true; return; }
     $("marksList").textContent = `${(doc.starts || []).length} start, ${(doc.runs || []).length} run line${(doc.runs || []).length === 1 ? "" : "s"}, ${(doc.photos || []).length} photographers`;
     $("dropRun").disabled = !(doc.runs || []).length;
+    $("sky").value = doc.level; $("forest").value = wood.forest; $("cut").disabled = $("clearWay").disabled = !wood.list.length;
+    $("treeCount").textContent = wood.list.length ? `${wood.list.length} trees${wood.list.length >= T.MAX ? ", the most there can be" : ""}.` : "No trees yet.";
     if (!$("ride").hidden) preview();
   }
   function show() {
@@ -391,16 +457,17 @@
     for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
       $(id).querySelectorAll("input").forEach((i, n) => { if (document.activeElement !== i) i.value = doc[key][M.RANKS[n]]; });
     $("undo").disabled = !past.length; $("redo").disabled = !future.length;
-    const list = $("list"); list.textContent = "";
+    const list = $("list"), some = chosen(); list.textContent = "";
     doc.items.forEach((it, i) => {
       const li = document.createElement("li"), b = document.createElement("button");
-      b.textContent = `${i + 1}. ${NAMES[it.kind]}`; b.className = i === selected ? "on" : "";
-      b.onclick = () => { selected = i; show(); goTo(it); };
+      b.textContent = `${i + 1}. ${NAMES[it.kind]}`; b.className = some.includes(i) ? "on" : "";
+      b.onclick = e => { if (e.ctrlKey || e.metaKey) { both(i); show(); } else { selected = i; group.lead = -1; show(); goTo(it); } };
       li.append(b); list.append(li);
     });
     $("budget").textContent = doc.items.length ? `${doc.items.length} placed, ${Math.ceil(built.corners / M.MAX_CORNERS * 100)}% of what fits.` : "Nothing yet.";
-    const it = isMark() ? null : doc.items[selected];
+    const it = isMark() || some.length > 1 ? null : doc.items[selected];
     showLand();
+    $("groupBox").hidden = some.length < 2; $("groupTitle").textContent = `${some.length} things picked`;
     $("itemBox").hidden = !it;
     if (it) {
       $("itemTitle").textContent = `${selected + 1}. ${NAMES[it.kind]}`;
@@ -420,6 +487,9 @@
     const wrong = [...M.problems(land ? { ...doc, ground: { ...doc.ground, heights: "AAAA", surfaces: "AAAA" } } : doc), ...built.errors], ul = $("check"); ul.textContent = "";
     for (const w of wrong.slice(0, 8)) { const li = document.createElement("li"); li.textContent = w[0].toUpperCase() + w.slice(1) + "."; ul.append(li); }
     $("allGood").hidden = wrong.length > 0; $("submit").disabled = wrong.length > 0;
+  }
+  function both(i) {                 // Ctrl and click: with the others, or no longer
+    const c = chosen(); choose(c.includes(i) ? c.filter(k => k !== i) : [...c, i]);
   }
   function sideView(it) {
     const c = $("side"), k = window.devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext("2d");
@@ -496,6 +566,7 @@
     const m = { ...doc };
     if (land) {
       m.ground = await land.write();
+      if (wood.list.length) m.trees = await T.write(wood);
       for (const k of ["runs", "photos"]) if (!(m[k] || []).length) delete m[k];
       // One line a list of numbers, not one a number.
       return JSON.stringify(m, null, 1).replace(/\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/g, "[$1, $2]") + "\n";
@@ -525,10 +596,12 @@
     if (!snow) return;
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     const p = under(e);
-    if (land && tool !== null && e.button === 0) { mark(p, e); return; }
-    if (placing && e.button === 0) { if (p) { add(placing, p); if (!e.shiftKey) pick(null); } return; }
+    if (land && tool !== null && tool !== "area" && e.button === 0) { mark(p, e); return; }
+    if (placing && e.button === 0) { if (p) { if (placing.items) addGroup(placing, p); else add(placing, p); if (!e.shiftKey) pick(null); } return; }
+    if (tool === "area" && e.button === 0) { const q = under(e, true); if (q) area = [q.x, q.z, q.x, q.z]; return; }
     const hit = p && e.button === 0 && !e.shiftKey ? itemAt(p) : -1, some = Array.isArray(hit) || hit >= 0;
-    if (some && String(hit) !== String(selected)) { selected = hit; show(); }
+    if (some && !Array.isArray(hit) && (e.ctrlKey || e.metaKey)) { both(hit); show(); return; }
+    if (some && String(hit) !== String(selected) && !chosen().includes(hit)) { selected = hit; group.lead = -1; show(); }
     // With a brush in hand the left button paints, so the right one turns.
     drag = { x: e.clientX, y: e.clientY, move: tool !== null ? e.button === 1 || e.shiftKey : e.button !== 0 || e.shiftKey, item: some ? hit : -1, p, first: true, far: 0 };
   });
@@ -537,13 +610,14 @@
     mouse = p;
     $("where").textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  height ${p.y.toFixed(1)} m` + (land ? `  ${Math.round(Math.atan(Math.hypot(...land.slope(p.x, p.z))) * 180 / Math.PI)}°  ${G.SURFACES[land.surface(p.x, p.z)].toLowerCase()}` : "") : "outside the slope";
     canvas.style.cursor = placing || tool !== null ? "crosshair" : p && String(itemAt(p)) !== "-1" ? "move" : "grab";
+    if (area) { const q = under(e, true); if (q) { area[2] = q.x; area[3] = q.z; } drawMarks(); draw(); return; }
     if (land && (painting() || tool === "run")) { if (tool === "run") drawMarks(); draw(); }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.far += Math.abs(dx) + Math.abs(dy);
     if (drag.far < 4) return;
     drag.x = e.clientX; drag.y = e.clientY;
     if (drag.item !== -1) {
-      if (p && drag.p) { const it = picked(); if (!it) return; const a = drag.p; change(() => { it.x = round(it.x + p.x - a.x); it.z = round(it.z + p.z - a.z); }, !drag.first); drag.first = false; }
+      if (p && drag.p) { const it = picked(); if (!it) return; const a = drag.p; change(() => { for (const q of several() || [it]) { q.x = round(q.x + p.x - a.x); q.z = round(q.z + p.z - a.z); } }, !drag.first); drag.first = false; }
       drag.p = p || drag.p;
     } else if (cam.flat) {
       const k = cam.span / canvas.clientHeight, { r, u } = across(); cam.x += (-dx * r[0] + dy * u[0]) * k; cam.z += (-dx * r[1] + dy * u[1]) * k; draw();
@@ -552,14 +626,21 @@
       cam.x += (-dx * c + dy * s) * k; cam.z += (dx * s + dy * c) * k; cam.y = snow.height(cam.x, cam.z) ?? cam.y; draw();
     } else { cam.yaw += dx * 0.006; cam.pitch = Math.min(1.5, Math.max(0.02, cam.pitch + dy * 0.005)); draw(); }
   });
-  canvas.addEventListener("pointerup", () => { if (stroke) { endStroke(); return; } if (drag && drag.far < 4 && drag.item === -1 && !drag.move && selected !== -1) { selected = -1; show(); } drag = null; });
-  canvas.addEventListener("pointercancel", () => { if (stroke) endStroke(); drag = null; });
+  canvas.addEventListener("pointerup", () => {
+    if (area) {
+      const [a, b, c, d] = area, [x0, x1, z0, z1] = [Math.min(a, c), Math.max(a, c), Math.min(b, d), Math.max(b, d)]; area = null;
+      const all = doc.items.flatMap((it, i) => it.x >= x0 && it.x <= x1 && it.z >= z0 && it.z <= z1 ? [i] : []);
+      use(null); choose(all); show(); return;
+    }
+    if (stroke) { endStroke(); return; } if (drag && drag.far < 4 && drag.item === -1 && !drag.move && selected !== -1) { selected = -1; show(); } drag = null; });
+  canvas.addEventListener("pointercancel", () => { area = null; if (stroke) endStroke(); drag = null; });
   canvas.addEventListener("pointerleave", () => { mouse = null; if (land) draw(); });
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
     const by = e.deltaY || e.deltaX, way = by > 0 ? -1 : 1, held = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;     // Shift turns the wheel sideways in some browsers
     if (held && land && painting()) {
-      if (e.shiftKey) brush.strength = round(limit(brush.strength + way * 0.05, 0.05, 1)); else brush.radius = Math.round(limit(brush.radius * (way > 0 ? 1.1 : 1 / 1.1) + way * 0.5, 3, 200));
+      if (e.shiftKey && forTrees()) tree.density = round(limit(tree.density + way * 0.05, 0.05, 1));
+      else if (e.shiftKey) brush.strength = round(limit(brush.strength + way * 0.05, 0.05, 1)); else brush.radius = Math.round(limit(brush.radius * (way > 0 ? 1.1 : 1 / 1.1) + way * 0.5, 3, 200));
       showBrush(); draw(); return;
     }
     if (held && picked()) {
@@ -572,7 +653,7 @@
       const next = Math.min(6000, Math.max(20, cam.span * k)), d = cam.span - next;
       const { r, u } = across(), a = nx * d * b.width / b.height; cam.x += a * r[0] + ny * d * u[0]; cam.z += a * r[1] + ny * d * u[1]; cam.span = next;
     } else cam.dist = Math.min(4000, Math.max(4, cam.dist * k));
-    if (land) drawMarks();          // marks and pins grow with the distance
+    if (snow) drawMarks();          // marks and pins grow with the distance
     draw();
   }, { passive: false });
   function toggle() {
@@ -581,10 +662,12 @@
     if (land) drawMarks();
     draw();
   }
-  function pick(kind) { placing = kind; if (kind) use(null); document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.toggle("on", b.dataset.kind === kind)); }
+  function pick(kind) { placing = kind; if (kind) use(null); document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.toggle("on", b.dataset.kind === kind)); showGroups(); }
   $("mode").onclick = toggle; $("undo").onclick = () => travel(past, future); $("redo").onclick = () => travel(future, past); $("del").onclick = remove;
   $("markDel").onclick = remove;
   $("downhill").onclick = () => { const it = doc.items[selected]; change(() => { it.rotation = snow ? snow.downhill(it.x, it.z) : 0; }); };
+  $("groupDel").onclick = remove;
+  $("groupCopy").onclick = () => { const all = several().map(it => ({ ...it, x: round(it.x + 8), z: round(it.z + 8) })); change(() => { const n = doc.items.length; doc.items.push(...all); choose(all.map((_, i) => n + i)); }); };
   $("copy").onclick = () => { const it = { ...doc.items[selected] }; it.x = round(it.x + 6); it.z = round(it.z + 6); change(() => { doc.items.push(it); selected = doc.items.length - 1; }); };
   addEventListener("keydown", e => {
     const typing = /^(INPUT|SELECT)$/.test(document.activeElement.tagName), k = e.key.toLowerCase();
@@ -593,18 +676,19 @@
     if (e.ctrlKey || e.metaKey) {
       if (k === "z") { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
       else if (k === "y") { e.preventDefault(); travel(future, past); }
-      else if (k === "d") { e.preventDefault(); if (!isMark() && doc.items[selected]) $("copy").click(); }
+      else if (k === "d") { e.preventDefault(); if (several()) $("groupCopy").click(); else if (!isMark() && doc.items[selected]) $("copy").click(); }
       return;
     }
     const it = picked(), arrow = { arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k];
     if (arrow && it) {                  // nudged, as seen on the map
       e.preventDefault(); const { r, u } = across(), d = e.shiftKey ? 5 : 0.5;
-      change(() => { it.x = round(it.x + d * (arrow[0] * u[0] + arrow[1] * r[0])); it.z = round(it.z + d * (arrow[0] * u[1] + arrow[1] * r[1])); }, wheeling("nudge"));
+      change(() => { for (const q of several() || [it]) { q.x = round(q.x + d * (arrow[0] * u[0] + arrow[1] * r[0])); q.z = round(q.z + d * (arrow[0] * u[1] + arrow[1] * r[1])); } }, wheeling("nudge"));
     }
     else if (k === "enter" && line.length > 1) endRun();
     else if (k === "escape") { if (line.length) { line = []; drawMarks(); draw(); } else { pick(null); use(null); } }
     else if (land && (k === "[" || k === "]")) { brush.radius = Math.round(limit(brush.radius * (k === "]" ? 1.15 : 1 / 1.15), 3, 200)); showBrush(); draw(); }
     else if (land && k === "g") $("steep").click();
+    else if (land && k === "t") $("noTrees").click();
     else if (land && k === "p") $("rideOn").click();
     else if (k === "delete" || k === "backspace") remove();
     else if (k === "r") turn(e.shiftKey ? -5 : 5);
@@ -614,21 +698,24 @@
   addEventListener("beforeunload", e => { if (!saved) e.preventDefault(); });
 
   // ---- a blank mountain ----
-  const painting = () => typeof tool === "number" || (tool !== null && tool in G.BRUSHES);
+  const forTrees = () => typeof tool === "string" && tool.startsWith("tree ");
+  const painting = () => typeof tool === "number" || forTrees() || (tool !== null && tool in G.BRUSHES);
   let stroke = null;
   function use(t) {
     tool = t; line = [];
-    if (t !== null) { placing = null; document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.remove("on")); if (selected !== -1) { selected = -1; show(); } }
+    if (t !== null) { placing = null; showGroups(); document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.remove("on")); if (selected !== -1) { selected = -1; show(); } }
     document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === String(t)));
-    $("brushBox").classList.toggle("off", !painting()); $("runBox").hidden = t !== "run"; $("strengthBox").classList.toggle("off", typeof t === "number");
+    $("brushBox").classList.toggle("off", !painting()); $("runBox").hidden = t !== "run"; $("strengthBox").classList.toggle("off", typeof t === "number" || t === "tree out"); $("treeBox").hidden = !forTrees() || t === "tree out"; showBrush();
     $("toolHint").textContent = t === null ? "Pick a tool, then use the left mouse button. The right button turns the view."
       : t === "level" ? "Pulls the snow to the height where you press." : t === "even" ? "Pulls the snow to the slope where you press: for long, clean runs."
-      : t === "widen" ? "Pushes sides outward: a ridge or a gully gets broader." : t === "run" ? "Click a line down the hill. Double-click or Enter makes the run, Escape leaves it."
+      : t === "widen" ? "Pushes sides outward: a ridge or a gully gets broader." : t === "tree out" ? "Takes away the trees you paint over." : forTrees() ? "Hold and move: plants trees where there is room. Ctrl and wheel: size. Shift and wheel: density."
+      : t === "run" ? "Click a line down the hill. Double-click or Enter makes the run, Escape leaves it."
       : painting() ? "Ctrl and wheel: size. Shift and wheel: strength." : "Click where it goes.";
     if (land) drawMarks(); draw();
   }
   function showBrush() {
-    $("radius").value = brush.radius; $("radiusText").textContent = `${brush.radius} m`; $("strength").value = brush.strength; $("strengthText").textContent = `${Math.round(brush.strength * 100)}%`;
+    $("radius").value = brush.radius; $("radiusText").textContent = `${brush.radius} m`; const s = forTrees() ? tree.density : brush.strength; $("strength").value = s; $("strengthText").textContent = `${Math.round(s * 100)}%`;
+    $("strengthName").textContent = forTrees() ? "Density" : "Strength"; $("treeSize").value = tree.size; $("treeSizeText").textContent = `${tree.size.toFixed(2)} x`;
   }
   function mark(p, e) {
     if (!p) return;
@@ -636,6 +723,7 @@
     if (painting()) {
       // Undo takes the whole stroke back: the ground is kept as it was, and
       // cut to what the stroke touched at its end.
+      if (forTrees()) { stroke = { tool, old: wood, last: performance.now(), near: new T.Near(land, wood.list), clear: $("keepClear").checked ? clearOf() : null }; mouse = p; paint(); return; }
       const slope = land.slope(p.x, p.z), shift = e.shiftKey && { raise: "lower", lower: "raise", widen: "narrow", narrow: "widen" }[tool];
       stroke = { tool: shift || tool, h: land.h.slice(), s: land.s.slice(), box: null, from: { x: p.x, y: p.y, z: p.z, slope }, last: performance.now() };
       mouse = p; paint(); return;
@@ -655,19 +743,64 @@
   function paint() {
     if (!stroke) return;
     const now = performance.now(), dt = Math.min(0.05, (now - stroke.last) / 1000 || 0.016); stroke.last = now;
-    if (mouse) {
+    if (mouse && forTrees()) {
+      if (stroke.tool === "tree out") { const out = new Set(stroke.near.around(mouse.x, mouse.z, brush.radius)); if (out.size) { wood = { ...wood, list: wood.list.filter(t => !out.has(t)) }; stroke.near = new T.Near(land, wood.list); showWood(); } }
+      else {
+        const kind = stroke.tool.slice(5), more = T.plant(land, wood.forest, stroke.near, kind === "mixed" ? kind : Number(kind), tree.size, mouse.x, mouse.z, brush.radius, tree.density, stroke.clear, T.MAX - wood.list.length);
+        if (more.length) { wood = { ...wood, list: [...wood.list, ...more] }; showWood(); }
+      }
+      draw();
+    } else if (mouse) {
       const b = G.brush(land, stroke.tool, mouse.x, mouse.z, brush.radius, brush.strength, dt, stroke.from), a = stroke.box;
       stroke.box = a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b;
-      landPictures(b); draw();
+      landPictures(b); if (typeof stroke.tool === "string") showWood(); draw();
     }
     requestAnimationFrame(paint);
   }
   function endStroke() {
     const s = stroke; stroke = null;
+    if (s.old) { if (s.old !== wood) { const now = wood; wood = s.old; remember(null); wood = now; } show(); return; }
     if (!s.box) return;
     const h = land.h, k = land.s; land.h = s.h; land.s = s.s; const piece = land.cut(s.box); land.h = h; land.s = k;
     remember(piece); show();
   }
+  // Trees give way to what is placed among them.
+  function fell(items) {
+    if (!land || !wood.list.length) return;
+    const near = new T.Near(land, wood.list), out = new Set();
+    for (const it of items) for (const [x, z, r] of room(it)) for (const t of near.around(x, z, r)) out.add(t);
+    if (out.size) wood = { ...wood, list: wood.list.filter(t => !out.has(t)) };
+  }
+  // Circles over a thing, with room to get on it and off it.
+  function room(it) {
+    const k = M.KINDS[it.kind], len = k.length ? M.size(it, "length") : 0, r = (k.width ? M.size(it, "width") / 2 : it.kind === "lift" ? 5 : k.scale ? 3 * M.size(it, "scale") : 2) + 4, off = M.TILTED.includes(it.kind) ? 12 : 0, out = [];
+    for (let s = -off; s <= len + off; s += 4) out.push([...turned(it, s, 0), r]);
+    return out;
+  }
+  // Where trees leave room: runs and packed snow, marks, and what is placed.
+  function clearOf() {
+    const near = new Set(), C = 4, s = doc.starts[0], drawn = (doc.runs || []).length, runs = drawn ? doc.runs.flatMap(r => G.curve(r, 4)) : G.curve([[s.x, s.z], [doc.finish.x, doc.finish.z]], 4);
+    const block = (x, z, r) => { for (let a = Math.floor((x - r) / C); a <= Math.floor((x + r) / C); a++) for (let b = Math.floor((z - r) / C); b <= Math.floor((z + r) / C); b++) if (Math.hypot((a + 0.5) * C - x, (b + 0.5) * C - z) < r + 2) near.add(a * 4096 + b); };
+    for (const [x, z] of runs) block(x, z, drawn ? 14 : 28);         // without a run, straight down
+    for (const s of doc.starts || []) block(s.x, s.z, 16);
+    for (const s of doc.photos || []) block(s.x, s.z, 5);
+    const f = doc.finish, w = (f.width || 60) / 2, n = f.length || 40;
+    for (let s = 0; s <= n; s += 6) for (let t = -w; t <= w; t += 6) block(...turned(f, s, t), 6);
+    for (const it of doc.items) for (const c of room(it)) block(...c);
+    return (x, z) => !near.has(Math.floor(x / C) * 4096 + Math.floor(z / C)) && ![1, 2].includes(land.surface(x, z)) && [[4, 0], [-4, 0], [0, 4], [0, -4]].every(([a, b]) => land.surface(x + a, z + b) !== 1);
+  }
+  $("grow").onclick = () => { const kind = forTrees() && tool !== "tree out" ? tool.slice(5) : "mixed", list = T.fill(land, wood.forest, kind === "mixed" ? kind : Number(kind), tree.size, tree.density, clearOf(), T.MAX); change(() => { wood = { ...wood, list }; }); };
+  $("clearWay").onclick = () => { const clear = clearOf(); change(() => { wood = { ...wood, list: wood.list.filter(t => clear(...T.at(land, t))) }; }); };
+  $("noTrees").onclick = () => { noTrees = !noTrees; $("noTrees").classList.toggle("on", noTrees); draw(); };
+  $("cut").onclick = () => change(() => { wood = { ...wood, list: [] }; });
+  $("forest").onchange = () => { change(() => { wood = T.another(wood, $("forest").value); }); treeTools(); };
+  // Another sky brings its own trees along, unless others were picked.
+  $("sky").onchange = () => { const to = $("sky").value, own = T.SKIES[doc.level][1] === wood.forest; change(() => { doc.level = to; if (own) wood = T.another(wood, T.SKIES[to][1]); }); $("level").dataset.open = to; treeTools(); };
+  function treeTools() {
+    if (forTrees()) use(null);
+    $("trees").textContent = ""; button("trees", "Mixed", "tree mixed"); T.FORESTS[wood.forest].forEach(([name], i) => button("trees", name, `tree ${i}`)); button("trees", "Remove trees", "tree out");
+  }
+  $("treeSize").oninput = () => { tree.size = Number($("treeSize").value); showBrush(); };
   function endRun() {
     const points = line.filter((p, i) => !i || Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) > 2); line = [];
     if (points.length < 2) { draw(); return; }
@@ -675,6 +808,8 @@
     if (land.height(...points[0]) < land.height(...points[points.length - 1])) points.reverse();        // drawn from the bottom up
     const piece = G.carve(land, points, { width: run.width, depth: run.depth, surface: $("groomed").checked ? 1 : null });
     remember(piece); (doc.runs ||= []).push(points);
+    const near = new T.Near(land, wood.list), out = new Set(G.curve(points, 4).flatMap(([x, z]) => [...near.around(x, z, run.width / 2 + 4)]));
+    if (out.size) wood = { ...wood, list: wood.list.filter(t => !out.has(t)) };
     if ($("ends").checked) {
       const [a, b] = points, e = points[points.length - 1], c = points[points.length - 2], way = (p, q) => Math.round(Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI);
       doc.starts = [{ x: a[0], z: a[1], rotation: way(a, b) }, ...doc.starts.slice(1)];
@@ -690,7 +825,7 @@
   $("rideOn").onclick = () => { $("ride").hidden = !$("ride").hidden; $("rideOn").classList.toggle("on", !$("ride").hidden); show(); };
   $("crouch").onchange = preview;
   $("radius").oninput = () => { brush.radius = Number($("radius").value); showBrush(); draw(); };
-  $("strength").oninput = () => { brush.strength = Number($("strength").value); showBrush(); };
+  $("strength").oninput = () => { if (forTrees()) tree.density = Number($("strength").value); else brush.strength = Number($("strength").value); showBrush(); };
   $("runWidth").oninput = () => { run.width = limit($("runWidth").valueAsNumber || 24, 4, 120); }; $("runDepth").oninput = () => { run.depth = limit($("runDepth").valueAsNumber || 0, 0, 20); };
 
   // The ride down the first line, with what is placed on it.
@@ -724,23 +859,58 @@
 
   // ---- beginning, opening and keeping one ----
   async function openBlank(next) {
-    const g = await G.Land.read(next.ground);
-    takeLand(g, { ...next, runs: next.runs || [], photos: next.photos || [], ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step } });
+    const g = await G.Land.read(next.ground), w = next.trees ? await T.read(next.trees) : null;
+    delete next.trees;
+    takeLand(g, { ...next, runs: next.runs || [], photos: next.photos || [], ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step } }, w);
   }
-  function takeLand(g, next) {
+  function takeLand(g, next, trees) {
+    wood = trees || { forest: T.SKIES[next.level][1], list: [] };
     land = g; snow = g; levelRails = []; doc = next; past = []; future = []; selected = -1; pick(null); use(null);
     landPictures(null);
-    cam.flat = false; $("mode").textContent = "Map"; cam.x = g.wide * 0.52; cam.z = g.long / 2; cam.y = g.height(cam.x, cam.z); cam.span = g.wide * 1.1; cam.dist = Math.max(g.wide, g.long) * 1.15; cam.yaw = Math.PI / 2; cam.pitch = 0.45;
+    cam.flat = false; $("mode").textContent = "Map"; cam.x = g.wide * 0.52; cam.z = g.long / 2; cam.y = g.height(cam.x, cam.z); cam.span = g.wide * 1.1; cam.dist = Math.max(g.wide, g.long) * 1.15; cam.yaw = Math.PI / 2; cam.pitch = 0.45; treeTools();
     $("level").dataset.open = doc.level; say(""); $("where").hidden = false; show();
   }
   $("newBlank").onclick = $("newBlank2").onclick = () => { $("newBox").showModal(); };
   $("newBox").addEventListener("close", () => {
     if ($("newBox").returnValue !== "make" || (!saved && !confirm("Leave the changes that aren't saved?"))) return;
     const g = G.begin($("newSize").value, $("newShape").value, Number($("newSteep").value), $("newRough").checked), mid = round(g.long / 2, 1);
-    takeLand(g, { ...blank(), level: M.BLANK_LEVELS[0], creator: doc.creator, ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step },
+    takeLand(g, { ...blank(), level: $("newSky").value, creator: doc.creator, ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step },
       starts: [{ x: round(g.wide - 40, 1), z: mid, rotation: -90 }], finish: { x: 80, z: mid, rotation: -90, width: 80, length: 40 }, runs: [], photos: [] });
     saved = false; $("ends").checked = true;
+    if ($("newTrees").checked) { wood = { ...wood, list: T.fill(land, wood.forest, "mixed", 1, 0.5, clearOf(), T.MAX) }; show(); }
   });
+  // ---- saved groups, in this browser and in files ----
+  const GROUPS = "re-amped2-mountain-groups"; let groups = [];
+  try { const g = localStorage.getItem(GROUPS); groups = g ? R.check(JSON.parse(g)) : R.READY.slice(); } catch { groups = R.READY.slice(); }
+  function keepGroups() { try { localStorage.setItem(GROUPS, R.file(groups)); } catch { alert("This browser doesn't keep them. Save the groups to a file."); } showGroups(); }
+  function showGroups() {
+    const list = $("groups"); list.textContent = "";
+    groups.forEach((g, i) => {
+      const li = document.createElement("li"), b = document.createElement("button"), x = document.createElement("button");
+      b.textContent = `${g.name} (${g.items.length})`; b.className = placing === g ? "on" : ""; b.onclick = () => pick(placing === g ? null : g);
+      x.textContent = "×"; x.title = `Forget ${g.name}`; x.setAttribute("aria-label", x.title); x.onclick = () => { if (confirm(`Forget the group ${g.name}?`)) { groups.splice(i, 1); if (placing === g) pick(null); keepGroups(); } };
+      li.append(b, x); list.append(li);
+    });
+    $("groupsOut").disabled = !groups.length;
+  }
+  $("groupSave").onclick = () => {
+    const name = $("groupName").value.trim(), all = several();
+    if (!name) { $("groupName").focus(); return; }
+    if (all.length > R.MAX_ITEMS) { alert(`A group can have ${R.MAX_ITEMS} things.`); return; }
+    const [x, z] = R.middle(all), g = R.take(name, all, snow.downhill(x, z)), same = groups.findIndex(q => q.name === name);
+    try { R.check(JSON.parse(R.file([g]))); } catch (e) { alert(e.message[0].toUpperCase() + e.message.slice(1) + "."); return; }
+    if (same >= 0) { if (!confirm(`Replace the group ${name}?`)) return; groups[same] = g; }
+    else if (groups.length >= R.MAX) { alert(`There can be ${R.MAX} groups. Forget one first.`); return; }
+    else groups.push(g);
+    $("groupName").value = ""; keepGroups();
+  };
+  $("groupsOut").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([R.file(groups)], { type: "application/json" })); a.download = "mountain-groups.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  $("groupsIn").onchange = guard(async files => {
+    if (files[0].size > M.MAX_BYTES) throw new Error("this file is too large");
+    let next; try { next = JSON.parse(await files[0].text()); } catch { throw new Error("this isn't a file of saved groups"); }
+    const more = R.check(next); groups = [...groups.filter(g => !more.some(m => m.name === g.name)), ...more].slice(0, R.MAX); keepGroups();
+  });
+
   const KEPT = "re-amped2-mountain-editor"; let keeping = 0;
   function keep() {             // in this browser, two seconds after the last change
     clearTimeout(keeping);
@@ -756,6 +926,9 @@
 
   for (const id of Object.keys(G.SIZES)) { const o = document.createElement("option"); o.value = id; o.textContent = G.SIZES[id][0]; o.selected = id === "medium"; $("newSize").append(o); }
   for (const [id, name] of Object.entries(G.SHAPES)) { const o = document.createElement("option"); o.value = id; o.textContent = name; o.selected = id === "valley"; $("newShape").append(o); }
+  for (const id of ["sky", "newSky"]) for (const [level, [name]] of Object.entries(T.SKIES)) { const o = document.createElement("option"); o.value = level; o.textContent = name; $(id).append(o); }
+  for (const level of Object.keys(T.FORESTS)) { const o = document.createElement("option"); o.value = level; o.textContent = T.FORESTS[level].slice(0, 2).map(k => k[0].toLowerCase()).join(", ").replace(/^./, c => c.toUpperCase()) + ` (${Object.values(T.SKIES).find(s => s[1] === level && s[0] !== "New Zealand")[0].replace(/ \d$/, "")})`; $("forest").append(o); }
+  $("area").onclick = () => use(tool === "area" ? null : "area"); $("area").dataset.tool = "area";
   const button = (box, text, t) => { const b = document.createElement("button"); b.textContent = text; b.dataset.tool = t; b.onclick = () => use(tool === t ? null : t); $(box).append(b); };
   for (const [t, name] of Object.entries(G.BRUSHES)) button("brushes", name, t);
   G.SURFACES.forEach((name, i) => button("surfaces", name, i));
@@ -767,6 +940,6 @@
   for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
     M.RANKS.forEach(r => field($(id), r[0].toUpperCase() + r.slice(1), doc[key][r], 1, 10000000, 1, v => { doc[key][r] = v; }));
   for (const k of ["name", "creator"]) $(k).addEventListener("input", () => change(() => { doc[k] = $(k).value; }));
-  window.mountainEditor = { openLevel, openJson, written, use, brush, get doc() { return doc; }, get land() { return land; }, get ride() { return lastRide; }, get selected() { return selected; }, cam, draw };      // for the page's own test
-  start(); showBrush(); show();
+  window.mountainEditor = { openLevel, openJson, written, use, brush, get doc() { return doc; }, get land() { return land; }, get wood() { return wood; }, get groups() { return groups; }, chosen, choose, show, get ride() { return lastRide; }, get selected() { return selected; }, cam, draw };      // for the page's own test
+  start(); showBrush(); showGroups(); show();
 })();

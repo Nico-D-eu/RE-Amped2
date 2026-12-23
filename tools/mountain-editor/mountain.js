@@ -8,6 +8,7 @@
 "use strict";
 const Mountain = (() => {
   const G = typeof Ground !== "undefined" ? Ground : require("./ground.js");
+  const T = typeof Trees !== "undefined" ? Trees : require("./trees.js");
   const FORMAT = "re-amped2-mountain", VERSION = 1;
   const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1"];
   const LATER = ["BR1", "BR3", "BK2", "AU1", "HD1"];       // events and lessons: no pro and photo scores
@@ -35,7 +36,7 @@ const Mountain = (() => {
   };
   const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail"];    // can have a pitch
   const WHOLE = ["style", "colour"];           // a choice, not a size
-  const BLANK_LEVELS = ["NZ1"], MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
+  const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const size = (it, key) => has(it, key) ? it[key] : KINDS[it.kind][key][2];
 
@@ -58,14 +59,13 @@ const Mountain = (() => {
     if (m.format !== FORMAT) return [`not a mountain file ("format" is not "${FORMAT}")`];
     if (m.version !== VERSION) return [`made for version ${String(m.version).slice(0, 10)} of the format; this editor reads version ${VERSION}`];
     const own = has(m, "ground");       // a blank mountain, with a ground of its own
-    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items", ...(own ? ["ground", "starts", "finish", "runs", "photos"] : [])], "the mountain");
+    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items", ...(own ? ["ground", "trees", "starts", "finish", "runs", "photos"] : [])], "the mountain");
     text(m.name, 40, "the mountain name");
     text(m.creator, 40, "the creator");
     if (m.type === "event") out.push("events can't be built yet, only regular mountains");
     else if (m.type !== "regular") out.push('the type has to be "regular"');
     if (LATER.includes(m.level)) out.push(`${m.level} is a slope for events or lessons, which mountains can't use yet`);
     else if (!LEVELS.includes(m.level)) out.push("the level has to be one of " + LEVELS.join(", "));
-    else if (own && !BLANK_LEVELS.includes(m.level)) out.push("a mountain with its own ground has to be on " + BLANK_LEVELS.join(", "));
     if (own) blankProblems(m, number, only, table, out);
     for (const [key, what] of [["proScores", "pro score"], ["photoScores", "photo score"]]) {
       const s = m[key];
@@ -105,6 +105,7 @@ const Mountain = (() => {
   // read, Ground.Land.read finds out.
   function blankProblems(m, number, only, table, out) {
     const g = m.ground;
+    if (has(m, "trees")) T.problems(m.trees, only, table, out);
     if (!table(g)) { out.push("the ground is missing"); return; }
     only(g, ["tilesX", "tilesZ", "step", "heights", "surfaces"], "the ground");
     let fine = true;
@@ -422,6 +423,6 @@ const Mountain = (() => {
         ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, BLANK_LEVELS, LATER, RANKS, KINDS, TILTED, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;
