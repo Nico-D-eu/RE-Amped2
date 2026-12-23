@@ -857,12 +857,22 @@
   $("strength").oninput = () => { if (forTrees()) tree.density = Number($("strength").value); else brush.strength = Number($("strength").value); showBrush(); };
   $("runWidth").oninput = () => { run.width = limit($("runWidth").valueAsNumber || 24, 4, 120); }; $("runDepth").oninput = () => { run.depth = limit($("runDepth").valueAsNumber || 0, 0, 20); };
 
+  // What is first in the way of that ride: the thing, and after how many metres.
+  function inTheWay(r) {
+    const points = r.path.map(([s, y]) => { const k = Math.min(r.spots.length - 2, Math.floor(s / r.d)), t = s / r.d - k, [a, b] = [r.spots[k], r.spots[k + 1]]; return [a[0] + (b[0] - a[0]) * t, y, a[1] + (b[1] - a[1]) * t]; });
+    let first = null;
+    for (const it of doc.items) {
+      const q = new M.Shapes(land); try { q.add(1, it); } catch { continue; }
+      const i = M.stopped(q.solid, points); if (i >= 0 && (!first || r.path[i][0] < first.after)) first = { it, after: r.path[i][0] };
+    }
+    return first;
+  }
   // The ride down the first line, with what is placed on it.
   function preview() {
     const c = $("rideView"), k = window.devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext("2d"), css = n => getComputedStyle(document.documentElement).getPropertyValue(n);
     const s = doc.starts[0], f = doc.finish, plan = (doc.runs || [])[0] || [[s.x, s.z], [f.x, f.z]], tris = [];
     for (const it of doc.items) { const q = new M.Shapes(land); try { q.add(1, it); } catch { continue; } for (const t of q.ride) tris.push([t, Math.min(t[0][0], t[1][0], t[2][0]), Math.max(t[0][0], t[1][0], t[2][0]), Math.min(t[0][2], t[1][2], t[2][2]), Math.max(t[0][2], t[1][2], t[2][2])]); }
-    let last = 1e9;                     // a side of something, more than a step up, is ridden through
+    let last = 1e9;                     // a side of something, more than a step up, isn't ridden on: inTheWay says so
     const height = (x, z) => {
       const snowAt = land.height(limit(x, 0, land.wide), limit(z, 0, land.long)); let y = snowAt;
       if (last === 1e9) last = snowAt;
@@ -874,7 +884,7 @@
       }
       return last = y;
     };
-    const r = lastRide = G.ride(G.curve(plan), height, (x, z) => land.surface(x, z), $("crouch").checked);
+    const r = lastRide = G.ride(G.curve(plan), height, (x, z) => land.surface(x, z), $("crouch").checked), into = inTheWay(r);
     const lo = Math.min(...r.y), hi = Math.max(...r.y, ...r.path.map(p => p[1])), pad = 14 * k, X = d => pad + d / r.total * (w - 2 * pad), Y = y => h - pad - (y - lo) / Math.max(1, hi - lo) * (h - 2.4 * pad), V = v => h - pad - v / Math.max(30, r.top) * (h - 2.4 * pad);
     const plot = (points, colour, wide) => { g.strokeStyle = colour; g.lineWidth = wide * k; g.beginPath(); points.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); };
     plot(r.y.map((y, i) => [X(i * r.d), Y(y)]), css("--soft"), 1.5);
@@ -883,7 +893,7 @@
     for (const j of r.jumps) { plot(r.path.filter(p => p[0] >= j.from && p[0] <= j.to).map(([a, b]) => [X(a), Y(b)]), css("--accent"), 2.5); if (j.time > 0.6) g.fillText(`${Math.round(j.to - j.from)} m`, X((j.from + j.to) / 2), Math.max(10 * k, Y(r.y[Math.floor(j.from / r.d)]) - 8 * k)); }
     const big = r.jumps.filter(j => j.time > 0.4), km = v => Math.round(v * 3.6);
     $("rideText").textContent = `${Math.round(r.total)} m long, ${Math.round(hi - lo)} m down. ` + (r.stops !== null ? `The rider stops after ${Math.round(r.stops)} m: too flat there. ` : `About ${Math.round(r.time)} s to the finish. `) + `Top speed ${km(r.top)} km/h. ` +
-      (big.length ? `${big.length} jump${big.length > 1 ? "s" : ""}, the longest ${Math.round(Math.max(...big.map(j => j.to - j.from)))} m, the highest ${Math.max(...big.map(j => j.high)).toFixed(1)} m over the snow.` : "No jumps on the line.");
+      (big.length ? `${big.length} jump${big.length > 1 ? "s" : ""}, the longest ${Math.round(Math.max(...big.map(j => j.to - j.from)))} m, the highest ${Math.max(...big.map(j => j.high)).toFixed(1)} m over the snow.` : "No jumps on the line.") + (into ? ` The rider crashes into a ${NAMES[into.it.kind].toLowerCase()} after ${Math.round(into.after)} m.` : "");
   }
 
   // ---- beginning, opening and keeping one ----

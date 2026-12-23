@@ -120,6 +120,10 @@ there is one start for each. A blank mountain has the starts you put on it.
   `snowmobile`, `bus` and `helicopter`, which follow the slope and can have a
   `pitch` too, and `snowman`. Their sizes and limits are in
   `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
+- What a rider runs into stops them: vehicles, posts, fences, banners,
+  snowmen, lift masts, and the sides of what is ridden where they stand more
+  than 1 m over the snow (a rider gets on what is lower). The page's ride
+  preview says when something stands in the way of the first run.
 - At most 300 things, 6 lifts and 1 MB. Anything the format doesn't know, an
   unknown field included, is refused: a mountain can't carry anything else.
 
@@ -174,11 +178,11 @@ A blank mountain has these too:
 - Event mountains (`"type": "event"`): a start, gates, a time or a score to
   beat, on one line of the slope. With them, the game's event slopes.
 - Names for the start points, and scores kept from one visit to the next.
-- Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on a level's line can't be taken away; place around them.
-- Vehicles and lamp posts are ridden through.
+- Lift chairs, cables and the arm of a lamp are ridden through. So is the bar
+  of a rail, whose posts stop a rider only where it is over 1 m high.
 - Lamps light no trees, and cast no shadows.
-- Obstacles to ride into, more materials and colours, shadows.
+- More materials and colours, shadows.
 
 ## How the game finds the ground
 
@@ -201,8 +205,25 @@ Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).
   layer, material, index, surface, three vertex pointers (+0x10), a sphere
   hit's points (+0x1C), weights (+0x2C, +0x30), powder (+0x34), turned round
   (+0x38), matrix (+0x3C).
-- `0x00040C40` / `0x00040D10` are sweeps (camera, rider in the air), trees
-  included.
+- `0x00040C40` is how far a ball gets: eax the level set, ebx where the answer
+  goes (0 to 1, the share of the way), and on the stack the ray (from, way),
+  the ball's radius, layers, hit, 0; `ret 20`. Layers: 1 the terrain, 2 and 4
+  things and walls, 8 the trunks. The rider's body (`0x00194A80`, a ball of
+  0.8 m) asks it each frame, on the snow as in the air, and does the rest: a
+  brush, a push or a crash. `0x0003D950` asks too, with 0.5 m.
+- What a wall is made of (hit +0xC) gives the sound. By the order of the
+  game's sounds and by where the levels have them: 200 wood, 201 to 203 trees,
+  205 a padded pole, 206 a mesh fence, 207 metal, 150 to 155 rock.
+- Which way round a hit's three corners go, `mountain.c` finds out from the
+  game's own `0x000411C0` at the first hit.
+- A placed model can have a collision of its own, one more in the level set
+  with its node's matrix. The snowcat, the bus, the snowmobile and the
+  helicopter have; the banners and the snowman don't. It only fits a
+  model in its own size, so for any other the game is told to pass over it
+  (`mountain.bin` lists the places) and the tool's boxes stand in.
+- `ObjectScale` in a level's script is for the height alone (`0x00240850`
+  makes the matrix with 1, scale, 1). `mountain.c` gives a mountain's own
+  objects the same for length and width.
 - The rider: `[0x00383A10]`, position at +0xC50.
 
 ## File formats

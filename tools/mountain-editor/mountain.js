@@ -36,6 +36,8 @@ const Mountain = (() => {
     lamp: { height: [3, 20, 8], reach: [5, 40, 18], colour: [1, 4, 1] },
   };
   const FOOT = { snowcat: [2.6, -2.6, 3.2], snowmobile: [1.6, -2.2, 5.4], bus: [2, -12, 0.4], helicopter: [1.6, -1.2, 3.4] };      // half the width, rear, front
+  const BODY = { snowcat: [[-3.3, 1.2, 2.1, 0, 4.4], [1.2, 3.2, 2.1, 0, 2.6], [3.2, 5.6, 3.1, 0, 1.2]], snowmobile: [[-2.8, 0.6, 1, 0, 2.4], [0.6, 5.6, 1.6, 0, 3.2]],
+    bus: [[-16.3, 3.9, 2.3, 0, 5.5]], helicopter: [[-2, 3.6, 1.3, 0, 2.9], [-6.6, -2, 0.35, 1.5, 2.8]] };       // rear, front, half the width, bottom, top
   const LIFE_SIZE = { snowmobile: 0.35 }, STEEPEST = 1.6;
   const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", ...Object.keys(FOOT)];    // can have a pitch
   const OWN_GROUND = ["lift", "lamp"];
@@ -264,17 +266,55 @@ const Mountain = (() => {
   }
 
   // ---- the shapes: as in mountain.py ----
+  // What a rider hears when they run into it, by the game's numbers; 0: the game has a shape of its own for it.
+  const SOUNDS = { [SNOW]: 403, [WOOD]: 200, [METAL]: 207, [MARK]: 403 }, MESH = 206, OWN = 0;
+  const STEP = 1;                       // metres above the snow: a rider gets on what is lower
+  const BALL = 0.8, MIDDLE = 1;         // the rider, for what stops them: a ball this wide, its middle this far over the snow
+
+  // The first of `solid` that a rider whose board follows `points` runs into: the point's place in the list, or -1.
+  function stopped(solid, points) {
+    const less = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const all = solid.map(([t]) => {
+      const u = less(t[1], t[0]), v = less(t[2], t[0]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
+      return [t, n.map(q => q / l), ...[0, 2].flatMap(k => [Math.min(t[0][k], t[1][k], t[2][k]) - BALL, Math.max(t[0][k], t[1][k], t[2][k]) + BALL])];
+    });
+    const near = (p, a, b) => { const e = less(b, a), w = less(p, a), s = Math.max(0, Math.min(1, dot(w, e) / (dot(e, e) || 1))); return Math.hypot(w[0] - s * e[0], w[1] - s * e[1], w[2] - s * e[2]); };
+    for (let i = 0; i + 1 < points.length; i++) {
+      const p = [points[i][0], points[i][1] + MIDDLE, points[i][2]], d = less(points[i + 1], points[i]);
+      for (const [t, n, x0, x1, z0, z1] of all) {
+        if (p[0] < x0 || p[0] > x1 || p[2] < z0 || p[2] > z1 || dot(d, n) >= 0) continue;       // or on the way out of it
+        const off = dot(less(p, t[0]), n);
+        if (off < 0 || off > BALL) continue;
+        const f = p.map((q, k) => q - n[k] * off), inside = [0, 1, 2].every(k => { const e = less(t[(k + 1) % 3], t[k]), w = less(f, t[k]); return (e[1] * w[2] - e[2] * w[1]) * n[0] + (e[2] * w[0] - e[0] * w[2]) * n[1] + (e[0] * w[1] - e[1] * w[0]) * n[2] >= 0; });
+        if (inside || [0, 1, 2].some(k => near(p, t[k], t[(k + 1) % 3]) < BALL)) return i;
+      }
+    }
+    return -1;
+  }
+
   class Shapes {
-    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; this.lamps = []; }
-    quad(a, b, c, d, tile, ride, out = [0, 1, 0]) {
+    constructor(snow) { this.snow = snow; this.solid = []; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; this.lamps = []; }
+    quad(a, b, c, d, tile, ride, out = [0, 1, 0], solid = null) {
       for (let t of [[a, b, c], [a, c, d]]) {
         const u = [0, 1, 2].map(k => t[1][k] - t[0][k]), v = [0, 1, 2].map(k => t[2][k] - t[0][k]);
         const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) t = [t[0], t[2], t[1]];
-        this.show.push([t, tile]);
+        if (tile) this.show.push([t, tile]);
         if (ride) this.ride.push(t);
+        if (solid !== null) this.solid.push([t, solid]);
       }
     }
+    wall(a, b, c, d, tile, out) {       // a side of something to ride: it stops a rider where it is higher than they step
+      this.quad(a, b, c, d, tile, false, out, Math.max(c[1] - b[1], d[1] - a[1]) - 0.5 > STEP ? SOUNDS[tile] : null);
+    }
+    block(at, [s0, s1, t0, t1, h0, h1], made) {      // what stops a rider: a box in the frame of at(s, t, h)
+      const o = at(0, 0, 0), [ahead, right, up] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(p => at(...p).map((v, k) => v - o[k])), less = v => v.map(q => -q);
+      for (const [[p, q], [u, v], out] of [[[s0, t0], [s1, t0], less(right)], [[s0, t1], [s1, t1], right], [[s0, t0], [s0, t1], less(ahead)], [[s1, t0], [s1, t1], ahead]])
+        this.quad(at(p, q, h0), at(u, v, h0), at(u, v, h1), at(p, q, h1), null, false, out, made);
+      this.quad(at(s0, t0, h1), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h1), null, false, up, made);
+    }
+    level(x, y, z) { const [fx, , fz] = this.ahead, [rx, , rz] = this.right; return (s, t, h) => [x + s * fx + t * rx, y + h, z + s * fz + t * rz]; }
+    post(foot, top, wide, made) { this.block(this.level(...foot), [-wide, wide, -wide, wide, 0, top - foot[1]], made); }
     place(n, it) {
       const r = (it.rotation || 0) * Math.PI / 180, k = KINDS[it.kind];
       const fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
@@ -312,10 +352,10 @@ const Mountain = (() => {
           const edge = lips.length && (k === 0 || k === ts.length - 2);
           this.quad(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), band || edge ? MARK : tile, true);
         }
-        for (const [t, out] of [[-half, this.left], [half, this.right]]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, false, out);
+        for (const [t, out] of [[-half, this.left], [half, this.right]]) this.wall(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, out);
       }
       for (const [[s, h], out] of [[points[0], this.back], [points[points.length - 1], this.ahead]])
-        if (h > 0.05) for (let k = 0; k + 1 < ts.length; k++) this.quad(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), tile, false, out);
+        if (h > 0.05) for (let k = 0; k + 1 < ts.length; k++) this.wall(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), tile, out);
     }
     follow(at, bowl, length, rows) {
       let lift = [];
@@ -357,11 +397,11 @@ const Mountain = (() => {
             const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
             this.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1), i === 0 || i === cross.length - 2 ? MARK : SNOW, true);
           }
-          for (const [t, out] of [[-half, this.left], [half, this.right]]) this.quad(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, false, out);
+          for (const [t, out] of [[-half, this.left], [half, this.right]]) this.wall(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, out);
         }
         for (const [s, k, out] of [[0, 0, this.back], [length, rows, this.ahead]]) for (let i = 0; i + 1 < cross.length; i++) {
           const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
-          this.quad(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, false, out);
+          this.wall(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, out);
         }
       } else if (it.kind === "rail") {
         const e = has(it, "endHeight") ? it.endHeight : h, c = Math.max(1, Math.ceil(length / 6));
@@ -375,37 +415,49 @@ const Mountain = (() => {
           const a = top[k], g = ground(length * k / c, 0);
           for (const [nx, nz] of [[wx, wz], [wz, -wx], [-wx, -wz], [-wz, wx]]) {
             const x0 = nx - nz, x1 = nx + nz, z0 = nz + nx, z1 = nz - nx;
-            this.quad([g[0] + x0, g[1], g[2] + z0], [g[0] + x1, g[1], g[2] + z1], [a[0] + x1, a[1] - 0.1, a[2] + z1], [a[0] + x0, a[1] - 0.1, a[2] + z0], METAL, false, [nx, 0, nz]);
+            this.wall([g[0] + x0, g[1], g[2] + z0], [g[0] + x1, g[1], g[2] + z1], [a[0] + x1, a[1] - 0.1, a[2] + z1], [a[0] + x0, a[1] - 0.1, a[2] + z0], METAL, [nx, 0, nz]);
           }
         }
       } else if (it.kind === "gate") {
         const a = ground(0, -half), b = ground(0, half), y = Math.max(a[1], b[1]) + 0.5 + h;
-        for (const g of [a, b]) this.bar(g, [g[0], g[1] + 0.5 + h, g[2]], 0.2, 0.2, METAL);
+        for (const g of [a, b]) { this.bar(g, [g[0], g[1] + 0.5 + h, g[2]], 0.2, 0.2, METAL); this.post(g, g[1] + 0.5 + h, 0.2, SOUNDS[METAL]); }
         this.bar([a[0], y, a[2]], [b[0], y, b[2]], 0.12, 0.5, MARK);
+        this.block(this.level(it.x, y, it.z), [-0.12, 0.12, -half, half, -0.5, 0.5], SOUNDS[METAL]);
       } else if (it.kind === "fence") {
         const c = Math.max(1, Math.ceil(length / 4));
         let last = null;
         for (let k = 0; k <= c; k++) {
           const g = ground(length * k / c, 0), mid = [g[0], g[1] + 0.5 + h * 0.6, g[2]];
           this.bar(g, [g[0], g[1] + 0.5 + h, g[2]], 0.04, 0.04, METAL);
-          if (last) this.bar(last, mid, 0.01, h * 0.35, MARK);
+          if (last) {
+            this.bar(last, mid, 0.01, h * 0.35, MARK);
+            const foot = ground(length * (k - 1) / c, 0), high = 0.5 + h;
+            for (const out of [this.left, this.right]) this.quad(foot, g, [g[0], g[1] + high, g[2]], [foot[0], foot[1] + high, foot[2]], null, false, out, MESH);
+          }
           last = mid;
         }
       } else if (it.kind === "lift") this.lift(it, ground, length, h);
       else if (it.kind === "banner") {
         const wide = [2.6, 3.9, 6][size(it, "style") - 1], k = size(it, "scale");
-        for (const t of [-1, 1]) { const g = ground(0, t * (wide / 2 + 0.06) * k); this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); }
+        for (const t of [-1, 1]) { const g = ground(0, t * (wide / 2 + 0.06) * k); this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); this.post(g, g[1] + 0.5 + 2.4 * k, 0.05 * k, SOUNDS[METAL]); }
         const g = ground(0, 0);
+        this.block(this.level(g[0], g[1] + 0.5 + (it.lift || 0), g[2]), [-0.05, 0.05, -wide / 2 * k, wide / 2 * k, 0.8 * k, 2.4 * k], MESH);
         this.objects.push([it.kind, [g[0], g[1] + 0.5 + 1.6 * k + (it.lift || 0), g[2]], it.rotation || 0, k, 0, 0]);
       } else if (it.kind === "lamp") {     // a post, and an arm forward with the light at its end
         const g = ground(0, 0), y = g[1] + 0.5 + h + (it.lift || 0), out = 0.15 * h, end = [g[0] + this.ahead[0] * out, y, g[2] + this.ahead[2] * out];
         this.bar(g, [g[0], y, g[2]], 0.09, 0.09, METAL);
+        this.post(g, y, 0.09, SOUNDS[METAL]);
         this.bar([g[0], y, g[2]], end, 0.06, 0.06, METAL);
         this.bar([end[0], y - 0.2, end[2]], [end[0], y + 0.1, end[2]], 0.3, 0.3, METAL);
         this.lamps.push([[end[0], y - 0.25, end[2]], size(it, "reach"), h, size(it, "colour")]);
       } else {
-        const g = ground(0, 0), k = size(it, "scale") * (LIFE_SIZE[it.kind] || 1), [y, nx, nz] = FOOT[it.kind] ? this.stand(it, g[1] + 0.5, k) : [g[1] + 0.5, 0, 0];
-        this.objects.push([it.kind, [g[0], y + (it.lift || 0), g[2]], it.rotation || 0, k, nx, nz]);
+        const g = ground(0, 0), k = size(it, "scale") * (LIFE_SIZE[it.kind] || 1), [y0, nx, nz] = FOOT[it.kind] ? this.stand(it, g[1] + 0.5, k) : [g[1] + 0.5, 0, 0], y = y0 + (it.lift || 0);
+        this.objects.push([it.kind, [g[0], y, g[2]], it.rotation || 0, k, nx, nz]);
+        if (!BODY[it.kind]) { this.post([g[0], y - 0.5, g[2]], y + 1.8 * k, 0.5 * k, SOUNDS[SNOW]); return; }
+        const up = [nx, Math.sqrt(1 - nx * nx - nz * nz), nz];
+        const lean = v => { const d = v[0] * nx + v[2] * nz; return [v[0] - nx * d / (1 + up[1]), -d, v[2] - nz * d / (1 + up[1])]; };      // turned as src/mountain.c does
+        const ahead = lean(this.ahead), right = lean(this.right), at = (s, t, h) => [g[0], y, g[2]].map((o, i) => o + k * (s * ahead[i] + t * right[i] + h * up[i]));
+        for (const [rear, front, wide, low, high] of BODY[it.kind]) this.block(at, [rear, front, -wide, wide, low || -0.5 / k, high], k === 1 ? OWN : SOUNDS[METAL]);
       }
     }
     stand(it, below, k) {               // a vehicle on its four wheels: its height, and x and z of the way up for it
@@ -436,6 +488,7 @@ const Mountain = (() => {
       tops.forEach((y, k) => {
         const s = length * k / n, low = ground(s, 0);
         this.bar(low, [low[0], y + 0.4, low[2]], 0.3, 0.3, METAL);
+        this.post(low, y + 0.4, 0.3, SOUNDS[METAL]);
         if (k > 0 && k < n) this.bar(at(s, -side - 0.4, y + 0.3), at(s, side + 0.4, y + 0.3), 0.15, 0.15, METAL);
         else this.bar(at(s, -side - 1, y + 1.2), at(s, side + 1, y + 1.2), side + 1, 0.5, MARK);
       });
@@ -445,6 +498,6 @@ const Mountain = (() => {
         ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes, stopped };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;

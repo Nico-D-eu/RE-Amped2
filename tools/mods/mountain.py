@@ -11,7 +11,7 @@ what its score goals are. It has nothing of the game's in it. `build` puts it
 on the player's own copy: it reads the level's snow from game\Levels, sets
 the things on it and writes the pack mods\packs\mountain-<id>\:
 
-- mountain.bin: the surfaces that can be ridden (src/mountain.c);
+- mountain.bin: what can be ridden, and what a rider runs into (src/mountain.c);
 - loose\Levels\<L>\<L>.res\<L>.rl: the level's rails and the mountain's;
 - loose\Objects\Objects.gfx\REA_<material>_<L>.pgf: what it all looks like,
   this project's own shapes and textures in the game's model format;
@@ -84,6 +84,14 @@ KINDS = {
 # the width, the rear and the front, seen from the model's own middle.
 FOOT = {"snowcat": (2.6, -2.6, 3.2), "snowmobile": (1.6, -2.2, 5.4), "bus": (2, -12, 0.4), "helicopter": (1.6, -1.2, 3.4)}
 LIFE_SIZE = {"snowmobile": 0.35}        # the game's is 9 m long
+# What a rider runs into, as boxes in metres of the model: rear, front, half the
+# width, bottom and top. The game has its own shapes for these, but they only
+# fit a model in its own size.
+OWN = 0                                 # in the place of a material: the game's own shape stops them
+BODY = {"snowcat": ((-3.3, 1.2, 2.1, 0, 4.4), (1.2, 3.2, 2.1, 0, 2.6), (3.2, 5.6, 3.1, 0, 1.2)),
+        "snowmobile": ((-2.8, 0.6, 1.0, 0, 2.4), (0.6, 5.6, 1.6, 0, 3.2)),
+        "bus": ((-16.3, 3.9, 2.3, 0, 5.5),),
+        "helicopter": ((-2.0, 3.6, 1.3, 0, 2.9), (-6.6, -2.0, 0.35, 1.5, 2.8))}
 STEEPEST = 1.6                          # as a rise a metre; past that they stay as they are there
 TILTED = ("jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", *FOOT)     # can have a pitch
 OWN_GROUND = ("lift", "lamp")           # need a mountain with its own ground
@@ -321,27 +329,62 @@ class Terrain:
 
 SNOW, WOOD, METAL, MARK = "Snow", "Wood", "Metal", "Mark"
 EDGE = 0.25             # metres of a jump's sides and lip that are painted
+# What a rider hears when they run into it, by the numbers of the game's materials
+SOUNDS = {SNOW: 403, WOOD: 200, METAL: 207, MARK: 403}
+MESH = 206
+STEP = 1.0              # metres above the snow: a rider gets on what is lower (MTN_STEP in src/mountain.c)
+MAX_RIDE, MAX_SOLID = 20000, 60000      # as in src/mountain.c
 
 
 class Shapes:
-    """What a mountain is made of: triangles to ride, triangles to see, rails."""
+    """What a mountain is made of: triangles to ride, to see and to run into, rails."""
 
     def __init__(self, snow):
         self.snow = snow
         self.ride, self.show, self.rails = [], [], []
+        self.solid = []         # (triangle, what it is made of), counter-clockwise from the outside
         # The game's models: (name, place, turn, scale, x and z of the way up); lines of lifts; lamps
         self.objects, self.lifts, self.lamps = [], [], []
         self.angle = 0.0        # of the element being made: its texture lies along it
 
-    def quad(self, a, b, c, d, tile, ride, out=(0, 1, 0)):
-        """Two triangles that face `out`: the game shows and lights one side."""
+    def quad(self, a, b, c, d, tile, ride=False, out=(0, 1, 0), solid=None):
+        """Two triangles that face `out`: the game shows and lights one side,
+        and a rider is stopped on that side. solid: what they are made of,
+        if they stop anyone. tile None: not to be seen."""
         for t in ((a, b, c), (a, c, d)):
             n = cross(*t)
             if sum(p * q for p, q in zip(n, out)) < 0:
                 t = (t[0], t[2], t[1])
-            self.show.append((t, tile, self.angle))
+            if tile:
+                self.show.append((t, tile, self.angle))
             if ride:
                 self.ride.append(t)
+            if solid is not None:
+                self.solid.append((t, solid))
+
+    def wall(self, a, b, c, d, tile, out):
+        """A side of something to ride: a and b half a metre under the snow, c
+        above b, d above a. It stops a rider where it is higher than they step."""
+        high = max(c[1] - b[1], d[1] - a[1]) - 0.5 > STEP
+        self.quad(a, b, c, d, tile, False, out, SOUNDS[tile] if high else None)
+
+    def block(self, at, box, made):
+        """What stops a rider: a box, (s0, s1, t0, t1, h0, h1) in the frame of
+        at(s, t, h)."""
+        s0, s1, t0, t1, h0, h1 = box
+        o = at(0, 0, 0)
+        ahead, right, up = ([b - a for a, b in zip(o, at(*one))] for one in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
+        less = lambda v: [-q for q in v]
+        for (p, q), (u, v), out in (((s0, t0), (s1, t0), less(right)), ((s0, t1), (s1, t1), right),
+                                    ((s0, t0), (s0, t1), less(ahead)), ((s1, t0), (s1, t1), ahead)):
+            self.quad(at(p, q, h0), at(u, v, h0), at(u, v, h1), at(p, q, h1), None, False, out, made)
+        self.quad(at(s0, t0, h1), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h1), None, False, up, made)
+
+    def post(self, foot, top, wide, made):
+        """What stops a rider: an upright post, square, from foot to top."""
+        (fx, _, fz), (rx, _, rz) = self.ahead, self.right
+        at = lambda s, t, h: (foot[0] + s * fx + t * rx, foot[1] + h, foot[2] + s * fz + t * rz)
+        self.block(at, (-wide, wide, -wide, wide, 0, top - foot[1]), made)
 
     def place(self, n, it):
         """The element's own frame on the snow: at(s, t, h) in level coordinates,
@@ -398,11 +441,11 @@ class Shapes:
                 self.quad(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0),
                           MARK if band or edge else tile, True)
             for t, out in ((-half, left), (half, self.right)):
-                self.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, False, out)
+                self.wall(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, out)
         for (s, h), out in ((points[0], back), (points[-1], self.ahead)):
             if h > 0.05:
                 for t0, t1 in zip(ts, ts[1:]):
-                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), tile, False, out)
+                    self.wall(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), tile, out)
 
     def follow(self, at, bowl, length, rows):
         """How far each row of a half-pipe is raised for its floor to lie on
@@ -459,10 +502,10 @@ class Shapes:
                     self.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1),
                               MARK if i in (0, len(bowl) - 2) else SNOW, True)
                 for t, out in ((-half, left), (half, self.right)):
-                    self.quad(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, False, out)
+                    self.wall(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, out)
             for s, k, out in ((0, 0, back), (length, rows, self.ahead)):
                 for (t0, h0), (t1, h1) in zip(bowl, bowl[1:]):
-                    self.quad(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, False, out)
+                    self.wall(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, out)
         elif kind == "rail":
             e = size(it, "endHeight") if "endHeight" in it else h
             steps = max(1, math.ceil(length / 6))
@@ -482,19 +525,21 @@ class Shapes:
                 a, g = top[k], ground(length * k / steps, 0)
                 for nx, nz in ((wx, wz), (wz, -wx), (-wx, -wz), (-wz, wx)):
                     x0, x1, z0, z1 = nx - nz, nx + nz, nz + nx, nz - nx
-                    self.quad((g[0] + x0, g[1], g[2] + z0), (g[0] + x1, g[1], g[2] + z1),
+                    self.wall((g[0] + x0, g[1], g[2] + z0), (g[0] + x1, g[1], g[2] + z1),
                               (a[0] + x1, a[1] - 0.1, a[2] + z1), (a[0] + x0, a[1] - 0.1, a[2] + z0),
-                              METAL, False, (nx, 0, nz))
-
+                              METAL, (nx, 0, nz))
         elif kind == "gate":
             tops = []
             for t in (-half, half):
                 g = ground(0, t)
                 tops.append(g[1])
                 self.bar(g, (g[0], g[1] + 0.5 + h, g[2]), 0.2, 0.2, METAL)
+                self.post(g, g[1] + 0.5 + h, 0.2, SOUNDS[METAL])
             y = max(tops) + 0.5 + h
             a, b = ground(0, -half), ground(0, half)
             self.bar((a[0], y, a[2]), (b[0], y, b[2]), 0.12, 0.5, MARK)
+            over = lambda s, t, v: (it["x"] + s * self.ahead[0] + t * self.right[0], y + v, it["z"] + s * self.ahead[2] + t * self.right[2])
+            self.block(over, (-0.12, 0.12, -half, half, -0.5, 0.5), SOUNDS[METAL])
         elif kind == "fence":
             steps = max(1, math.ceil(length / 4))
             last = None
@@ -504,6 +549,10 @@ class Shapes:
                 mid = (g[0], g[1] + 0.5 + h * 0.6, g[2])
                 if last:
                     self.bar(last, mid, 0.01, h * 0.35, MARK)
+                    foot, high = ground(length * (k - 1) / steps, 0), 0.5 + h
+                    for side in (-1, 1):
+                        out = [side * v for v in self.right]
+                        self.quad(foot, g, (g[0], g[1] + high, g[2]), (foot[0], foot[1] + high, foot[2]), None, False, out, MESH)
                 last = mid
         elif kind == "lift":
             self.lift(it, ground, length, h)
@@ -513,7 +562,11 @@ class Shapes:
             for t in (-1, 1):
                 g = ground(0, t * (wide / 2 + 0.06) * k)
                 self.bar(g, (g[0], g[1] + 0.5 + 2.4 * k, g[2]), 0.05 * k, 0.05 * k, METAL)
+                self.post(g, g[1] + 0.5 + 2.4 * k, 0.05 * k, SOUNDS[METAL])
             g = ground(0, 0)
+            cloth = lambda s, t, y: (g[0] + s * self.ahead[0] + t * self.right[0], g[1] + 0.5 + y + it.get("lift", 0),
+                                     g[2] + s * self.ahead[2] + t * self.right[2])
+            self.block(cloth, (-0.05, 0.05, -wide / 2 * k, wide / 2 * k, 0.8 * k, 2.4 * k), MESH)
             self.objects.append(("Banner_%s_%s" % (letter, BANNER_COLOURS[int(size(it, "colour")) - 1]),
                                  (g[0], g[1] + 0.5 + 1.6 * k + it.get("lift", 0), g[2]), it.get("rotation", 0), k, 0, 0))
         elif kind == "lamp":                    # a post, and an arm forward with the light at its end
@@ -521,6 +574,7 @@ class Shapes:
             y, out = g[1] + 0.5 + h + it.get("lift", 0), 0.15 * h
             end = (g[0] + self.ahead[0] * out, y, g[2] + self.ahead[2] * out)
             self.bar(g, (g[0], y, g[2]), 0.09, 0.09, METAL)
+            self.post(g, y, 0.09, SOUNDS[METAL])
             self.bar((g[0], y, g[2]), end, 0.06, 0.06, METAL)
             self.bar((end[0], y - 0.2, end[2]), (end[0], y + 0.1, end[2]), 0.3, 0.3, METAL)
             self.lamps.append(((end[0], y - 0.25, end[2]), size(it, "reach"), h, int(size(it, "colour"))))
@@ -528,8 +582,22 @@ class Shapes:
             g = ground(0, 0)
             k = size(it, "scale") * LIFE_SIZE.get(kind, 1)
             y, nx, nz = self.stand(it, g[1] + 0.5, k) if kind in FOOT else (g[1] + 0.5, 0, 0)
-            self.objects.append((MODELS[kind], (g[0], y + it.get("lift", 0), g[2]),
-                                 it.get("rotation", 0), k, nx, nz))
+            y += it.get("lift", 0)
+            self.objects.append((MODELS[kind], (g[0], y, g[2]), it.get("rotation", 0), k, nx, nz))
+            if kind not in BODY:
+                self.post((g[0], y - 0.5, g[2]), y + 1.8 * k, 0.5 * k, SOUNDS[SNOW])
+            up = (nx, math.sqrt(1 - nx * nx - nz * nz), nz)
+            ahead, right = (self.lean(v, up) for v in (self.ahead, self.right))
+            at = lambda s, t, h: tuple(o + k * (s * a + t * b + h * c) for o, a, b, c in zip((g[0], y, g[2]), ahead, right, up))
+            for rear, front, half, low, high in BODY.get(kind, ()):
+                self.block(at, (rear, front, -half, half, low or -0.5 / k, high), OWN if k == 1 else SOUNDS[METAL])
+
+    @staticmethod
+    def lean(v, up):
+        """A level direction, turned as the game's side turns a vehicle for the
+        way up to be `up` (amped2_mountain_tilt)."""
+        d = v[0] * up[0] + v[2] * up[2]
+        return v[0] - up[0] * d / (1 + up[1]), -d, v[2] - up[2] * d / (1 + up[1])
 
     def stand(self, it, below, k):
         """A vehicle on its four wheels: how high its place is, and x and z of
@@ -585,6 +653,7 @@ class Shapes:
             s = length * k / n
             low = ground(s, 0)
             self.bar(low, (low[0], y + 0.4, low[2]), 0.3, 0.3, METAL)
+            self.post(low, y + 0.4, 0.3, SOUNDS[METAL])
             if 0 < k < n:
                 self.bar(at(s, -side - 0.4, y + 0.3), at(s, side + 0.4, y + 0.3), 0.15, 0.15, METAL)
             else:                               # the station: a roof over the wheel
@@ -1103,6 +1172,10 @@ def build(project, m):
     for n, it in enumerate(m["items"], 1):
         shapes.add(n, it)
         owner += [it] * (len(shapes.show) - len(owner))
+    shapes.solid = [one for one in shapes.solid if one[1] != OWN]
+    if len(shapes.ride) > MAX_RIDE or len(shapes.solid) > MAX_SOLID:
+        raise ValueError("too much on one mountain: %d surfaces to ride (the most is %d), %d solid ones (%d)"
+                         % (len(shapes.ride), MAX_RIDE, len(shapes.solid), MAX_SOLID))
     night = own and level in lamps.NIGHTS
     lit = [lamps.Lamp(*one) for one in shapes.lamps] if night else []
     with zipfile.ZipFile(folder / (level + ".res")) as z:
@@ -1166,14 +1239,18 @@ def build(project, m):
         p.write_bytes(data.encode("latin-1") if isinstance(data, str) else data)
     (out / "starts.lua").write_bytes(runs.encode("latin-1"))
     (out / "progress.lua").write_bytes(new_career.encode("latin-1"))
+    sized = [p for name, p, _, k, *_ in shapes.objects if k != 1 and name in [MODELS[kind] for kind in BODY]]
     (out / "mountain.bin").write_bytes(
         b"A2MT" + struct.pack("<I4s44s6fI", 2, level.encode(), (shown(m["name"]) or ident).encode("latin-1"),
                               *snow.box, len(shapes.ride))
-        + b"".join(struct.pack("<9f", *a, *b, *c) for a, b, c in shapes.ride))
+        + b"".join(struct.pack("<9f", *a, *b, *c) for a, b, c in shapes.ride)
+        + struct.pack("<I", len(shapes.solid))
+        + b"".join(struct.pack("<9fI", *a, *b, *c, made) for (a, b, c), made in shapes.solid)
+        + struct.pack("<I", len(sized)) + b"".join(struct.pack("<3f", *p) for p in sized))
     (out / "mountain.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", "utf-8")
-    print("%s by %s on %s: %d things, %d surfaces to ride, %d rails, %d start(s) -> mods/packs/%s"
-          % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.rails),
-             len(starts), pack))
+    print("%s by %s on %s: %d things, %d surfaces to ride, %d solid, %d rails, %d start(s) -> mods/packs/%s"
+          % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.solid),
+             len(shapes.rails), len(starts), pack))
 
 
 def main():

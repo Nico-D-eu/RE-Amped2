@@ -24,16 +24,34 @@ import lamps as L  # noqa: E402
 import mountain as M  # noqa: E402
 import trees as T  # noqa: E402
 
+# Straight down at x, with one thing at (100, 100): does it stop the rider?
+WAYS = [(it, x, stops) for it, x, stops in (
+    ({"kind": "lamp"}, 100, True), ({"kind": "lamp"}, 102, False),
+    ({"kind": "gate", "width": 12}, 100, False), ({"kind": "gate", "width": 12}, 106, True),
+    ({"kind": "fence", "rotation": 90}, 110, True), ({"kind": "fence", "rotation": 90}, 97, False),
+    ({"kind": "banner"}, 100, True), ({"kind": "snowman"}, 100, True), ({"kind": "lift", "length": 100}, 100, True),
+    ({"kind": "bus", "rotation": 90}, 90, True), ({"kind": "bus", "rotation": 90, "scale": 0.5}, 110, False),
+    ({"kind": "snowmobile"}, 100, True), ({"kind": "snowcat", "scale": 2, "rotation": 180}, 100, True), ({"kind": "helicopter"}, 100, True),
+    ({"kind": "box"}, 100, False), ({"kind": "box", "height": 2}, 100, True),
+    ({"kind": "rail"}, 100, False), ({"kind": "rail", "height": 2, "endHeight": 2}, 100, True),
+    ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 118, True), ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 102, False),
+    ({"kind": "jump", "rotation": 180}, 100, True), ({"kind": "quarter", "rotation": 180}, 100, True),
+    ({"kind": "halfpipe"}, 100, False), ({"kind": "halfpipe"}, 107.5, True), ({"kind": "halfpipe", "rotation": 90}, 130, True))]
+
 NODE = r"""
 const fs = require("fs"), M = require(process.argv[2]), job = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const [G, T, R] = ["ground.js", "trees.js", "groups.js"].map(f => require(require("path").join(require("path").dirname(process.argv[2]), f)));
-const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.rails.flat(2),
+const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.solid.flatMap(([t, made]) => [...t.flat(), made]), ...s.rails.flat(2),
   ...s.objects.flatMap(([, p, turn, k, nx, nz]) => [...p, turn, k, nx, nz]), ...s.lamps.flatMap(([p, ...of]) => [...p, ...of]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
 const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); if (m.trees) await T.read(m.trees); return 0; } catch { return 1; } };
 const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20) * Math.cos(z / 30) };
 (async () => {
   const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS, foot: M.FOOT, nights: T.NIGHTS };
   for (const it of job.shapes) { const s = new M.Shapes(slope); s.add(1, it); out.shapes.push(flat(s)); }
+  out.stopped = job.ways.map(([it, x]) => {          // a rider who goes straight down past z = 100, at x
+    const s = new M.Shapes(slope); s.add(1, { x: 100, z: 100, ...it });
+    return M.stopped(s.solid, Array.from({ length: 400 }, (_, k) => [x, slope.height(x, 60 + k / 4), 60 + k / 4]));
+  });
   for (const [file, name, points] of job.levels) {
     const b = fs.readFileSync(file), t = new M.Terrain(await M.unzip(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), name));
     out.levels.push([t.tris.length / 9, points.map(p => t.height(...p))]);
@@ -202,7 +220,7 @@ def main():
         d = Path(d)
         (d / "run.js").write_text(NODE, "utf-8")
         (d / "job.json").write_text(json.dumps({
-            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
+            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ways": [[it, x] for it, x, _ in WAYS], "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
             "levels": [[str(p), n + ".pgf", pts] for p, n, _, pts in levels]}), "utf-8")
         subprocess.run(["node", str(d / "run.js"), str(HERE / "mountain.js"), str(d / "job.json"), str(d / "out.json")],
                        check=True)
@@ -224,12 +242,15 @@ def main():
         s = M.Shapes(Slope())
         s.add(1, it)
         py = ([v for t, _, _ in s.show for p in t for v in p] + [v for t in s.ride for p in t for v in p]
+              + [v for t, made in s.solid for v in [q for p in t for q in p] + [made]]
               + [v for r in s.rails for p in r for v in p]
               + [v for _, p, turn, k, nx, nz in s.objects for v in (*p, turn, k, nx, nz)]
               + [v for p, *of in s.lamps for v in (*p, *of)]
               + [v for line, kind in s.lifts for v in [q for p in line for q in p] + [kind]])
         corners += len(py) // 3
         check(len(py) == len(js) and all(abs(a - b) < 1e-6 for a, b in zip(py, js)), "the shapes differ: %s" % it)
+    for (it, x, stops), i in zip(WAYS, out["stopped"]):
+        check((i >= 0) == stops, "a rider at x = %g is %sstopped by %s" % (x, "" if i >= 0 else "not ", it))
     check(M.problems(blank()) == [] and out["verdicts"][-1] == 0, "a good blank mountain is refused: %s" % M.problems(blank()))
     for what, text, heights in (("read", ground(), out["read"]), ("written", out["ground"], out["written"])):
         slope = B.Slope(text)

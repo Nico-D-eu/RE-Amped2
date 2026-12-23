@@ -2716,9 +2716,12 @@ game's ground works.
 10. [x] Vehicles that follow the slope, and lamps for the two night skies: they
     light snow, rider and what is placed (`tools/mods/lamps.py`), one at a
     time or along every run.
-11. [ ] The pale pink New Zealand's sun gives bark up close.
+11. [x] Riders run into what is placed: vehicles in any size, posts, fences,
+    banners, snowmen, lift masts, and the high sides of jumps, boxes and
+    half-pipes. The preview warns of what stands in the way.
+12. [ ] The pale pink New Zealand's sun gives bark up close.
 
-**MVP2:** Event mountains, kept scores, walls that stop the rider, clearing
+**MVP2:** Event mountains, kept scores, clearing
 trees off a level's line, more materials.
 
 **Exit:** a mountain sent in by a player is ridden on Windows and Linux and
