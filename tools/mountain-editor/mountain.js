@@ -7,11 +7,12 @@
  */
 "use strict";
 const Mountain = (() => {
+  const G = typeof Ground !== "undefined" ? Ground : require("./ground.js");
   const FORMAT = "re-amped2-mountain", VERSION = 1;
   const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1"];
   const LATER = ["BR1", "BR3", "BK2", "AU1", "HD1"];       // events and lessons: no pro and photo scores
   const RANKS = ["low", "medium", "high"];
-  const MAX_ITEMS = 300, MAX_BYTES = 256 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
+  const MAX_ITEMS = 300, MAX_BYTES = 1024 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
   const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.25;
   // smallest, largest, default
   const KINDS = {
@@ -22,7 +23,19 @@ const Mountain = (() => {
     halfpipe: { length: [10, 200, 60], width: [8, 40, 16], height: [1, 8, 4] },
     box: { length: [1, 60, 10], width: [0.5, 20, 1.5], height: [0.2, 6, 0.8] },
     rail: { length: [2, 80, 12], height: [0.2, 6, 0.8], endHeight: [0.2, 10, 0.8] },
+    gate: { width: [4, 40, 12], height: [3, 10, 5] },
+    fence: { length: [2, 200, 20], height: [0.5, 3, 1.2] },
+    lift: { length: [60, 2500, 400], height: [6, 20, 9], style: [1, 2, 1] },
+    banner: { style: [1, 3, 1], colour: [1, 4, 1], scale: [0.5, 4, 1.5] },
+    snowcat: { scale: [0.5, 3, 1] },
+    snowmobile: { scale: [0.5, 3, 1] },
+    bus: { scale: [0.5, 3, 1] },
+    helicopter: { scale: [0.5, 3, 1] },
+    snowman: { scale: [0.5, 5, 1] },
   };
+  const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail"];    // can have a pitch
+  const WHOLE = ["style", "colour"];           // a choice, not a size
+  const BLANK_LEVELS = ["NZ1"], MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const size = (it, key) => has(it, key) ? it[key] : KINDS[it.kind][key][2];
 
@@ -44,13 +57,16 @@ const Mountain = (() => {
     if (!table(m)) return ["not a mountain file"];
     if (m.format !== FORMAT) return [`not a mountain file ("format" is not "${FORMAT}")`];
     if (m.version !== VERSION) return [`made for version ${String(m.version).slice(0, 10)} of the format; this editor reads version ${VERSION}`];
-    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items"], "the mountain");
+    const own = has(m, "ground");       // a blank mountain, with a ground of its own
+    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items", ...(own ? ["ground", "starts", "finish", "runs", "photos"] : [])], "the mountain");
     text(m.name, 40, "the mountain name");
     text(m.creator, 40, "the creator");
     if (m.type === "event") out.push("events can't be built yet, only regular mountains");
     else if (m.type !== "regular") out.push('the type has to be "regular"');
     if (LATER.includes(m.level)) out.push(`${m.level} is a slope for events or lessons, which mountains can't use yet`);
     else if (!LEVELS.includes(m.level)) out.push("the level has to be one of " + LEVELS.join(", "));
+    else if (own && !BLANK_LEVELS.includes(m.level)) out.push("a mountain with its own ground has to be on " + BLANK_LEVELS.join(", "));
+    if (own) blankProblems(m, number, only, table, out);
     for (const [key, what] of [["proScores", "pro score"], ["photoScores", "photo score"]]) {
       const s = m[key];
       if (!table(s)) { out.push(`the ${what}s are missing`); continue; }
@@ -62,21 +78,73 @@ const Mountain = (() => {
       }
       if (out.length === n && !(s.low < s.medium && s.medium < s.high)) out.push(`the ${what}s have to rise from low to high`);
     }
-    if (!Array.isArray(m.items) || !m.items.length) { out.push("nothing is placed on it"); return out; }
+    if (!Array.isArray(m.items) || !(m.items.length || own)) { out.push("nothing is placed on it"); return out; }
     if (m.items.length > MAX_ITEMS) { out.push(`${m.items.length} things are placed; the most is ${MAX_ITEMS}`); return out; }
     m.items.forEach((it, i) => {
       if (!table(it) || typeof it.kind !== "string" || !has(KINDS, it.kind)) { out.push(`item ${i + 1} is of an unknown kind`); return; }
       const what = `item ${i + 1} (${it.kind})`, sizes = KINDS[it.kind];
-      only(it, ["kind", "x", "z", "rotation", "lift", ...Object.keys(sizes)], what);
+      only(it, ["kind", "x", "z", "rotation", "lift", ...(TILTED.includes(it.kind) ? ["pitch"] : []), ...Object.keys(sizes)], what);
       number(it.x, -10000, 10000, what + ": x");
       number(it.z, -10000, 10000, what + ": z");
       number(has(it, "rotation") ? it.rotation : 0, -360, 360, what + ": rotation");
       number(has(it, "lift") ? it.lift : 0, -5, 10, what + ": lift");
-      for (const k in sizes) if (has(it, k)) number(it[k], sizes[k][0], sizes[k][1], `${what}: ${k}`);
+      number(has(it, "pitch") ? it.pitch : 0, -30, 30, what + ": pitch");
+      for (const k in sizes) if (has(it, k)) {
+        number(it[k], sizes[k][0], sizes[k][1], `${what}: ${k}`);
+        if (WHOLE.includes(k) && typeof it[k] === "number" && !Number.isInteger(it[k])) out.push(`${what}: ${k} has to be a whole number`);
+      }
       if (it.kind === "tabletop" && size(it, "top") > size(it, "length") - 4) out.push(what + ": the top has to leave 4 m for the way up and down");
       if (it.kind === "halfpipe" && size(it, "width") < 2 * size(it, "height") + 1) out.push(what + ": too narrow for walls that high");
     });
+    if (m.items.filter(it => table(it) && it.kind === "lift").length > MAX_LIFTS) out.push(`there are more than ${MAX_LIFTS} lifts`);
+    if (!own && m.items.some(it => table(it) && it.kind === "lift")) out.push("a lift needs a mountain with its own ground");       // it takes the place of the level's own lifts
     return out;
+  }
+
+  // The parts only a blank mountain has. Whether the ground itself can be
+  // read, Ground.Land.read finds out.
+  function blankProblems(m, number, only, table, out) {
+    const g = m.ground;
+    if (!table(g)) { out.push("the ground is missing"); return; }
+    only(g, ["tilesX", "tilesZ", "step", "heights", "surfaces"], "the ground");
+    let fine = true;
+    for (const k of ["tilesX", "tilesZ"]) if (!Number.isInteger(g[k]) || g[k] < G.TILES[0] || g[k] > G.TILES[1]) { out.push(`the ground's ${k} has to be a whole number from ${G.TILES[0]} to ${G.TILES[1]}`); fine = false; }
+    if (fine && g.tilesX * g.tilesZ > G.MAX_TILES) { out.push(`the ground has ${g.tilesX * g.tilesZ} tiles; the most is ${G.MAX_TILES}`); fine = false; }
+    if (typeof g.step !== "number" || !(g.step >= G.STEP[0] && g.step <= G.STEP[1])) { out.push(`the ground's step has to be from ${G.STEP[0]} to ${G.STEP[1]}`); fine = false; }
+    for (const k of ["heights", "surfaces"]) if (typeof g[k] !== "string") { out.push(`the ground's ${k} are missing`); fine = false; }
+      else if (!/^[A-Za-z0-9+/]+={0,2}$/.test(g[k])) { out.push("the ground can't be read"); fine = false; }
+    if (!fine) return;
+    const wide = g.tilesX * G.TILE * g.step, long = g.tilesZ * G.TILE * g.step;
+    const spot = (p, what) => { number(p.x, G.EDGE, wide - G.EDGE, what + ": x"); number(p.z, G.EDGE, long - G.EDGE, what + ": z"); };
+    const some = (key, least, most, what) => {
+      const v = has(m, key) ? m[key] : [];
+      if (!Array.isArray(v) || v.length < least || v.length > most) { out.push(`there have to be ${least} to ${most} ${what}`); return []; }
+      return v;
+    };
+    some("starts", 1, MAX_STARTS, "start points").forEach((s, i) => {
+      if (!table(s)) { out.push(`start ${i + 1} is not a start point`); return; }
+      only(s, ["x", "z", "rotation"], `start ${i + 1}`); spot(s, `start ${i + 1}`);
+      number(has(s, "rotation") ? s.rotation : 0, -360, 360, `start ${i + 1}: rotation`);
+    });
+    const f = m.finish;
+    if (!table(f)) out.push("the finish is missing");
+    else {
+      only(f, ["x", "z", "rotation", "width", "length"], "the finish"); spot(f, "the finish");
+      number(has(f, "rotation") ? f.rotation : 0, -360, 360, "the finish: rotation");
+      number(has(f, "width") ? f.width : 60, 10, 400, "the finish: width");
+      number(has(f, "length") ? f.length : 40, 10, 400, "the finish: length");
+    }
+    some("runs", 0, MAX_RUNS, "lines").forEach((line, i) => {
+      if (!Array.isArray(line) || line.length < 2 || line.length > MAX_POINTS) { out.push(`line ${i + 1} has to have 2 to ${MAX_POINTS} points`); return; }
+      for (const p of line) {
+        if (!Array.isArray(p) || p.length !== 2) { out.push(`line ${i + 1} has a broken point`); break; }
+        spot({ x: p[0], z: p[1] }, `line ${i + 1}`);
+      }
+    });
+    some("photos", 0, MAX_PHOTOS, "photographers").forEach((p, i) => {
+      if (!table(p)) { out.push(`photographer ${i + 1} is not a place`); return; }
+      only(p, ["x", "z"], `photographer ${i + 1}`); spot(p, `photographer ${i + 1}`);
+    });
   }
 
   // ---- the level's own file (a ZIP) ----
@@ -192,7 +260,7 @@ const Mountain = (() => {
 
   // ---- the shapes: as in mountain.py ----
   class Shapes {
-    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; }
+    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; }
     quad(a, b, c, d, tile, ride, out = [0, 1, 0]) {
       for (let t of [[a, b, c], [a, c, d]]) {
         const u = [0, 1, 2].map(k => t[1][k] - t[0][k]), v = [0, 1, 2].map(k => t[2][k] - t[0][k]);
@@ -206,7 +274,7 @@ const Mountain = (() => {
       const r = (it.rotation || 0) * Math.PI / 180, k = KINDS[it.kind];
       const fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
       this.ahead = [fx, 0, fz]; this.right = [rx, 0, rz]; this.back = [-fx, 0, -fz]; this.left = [-rx, 0, -rz];
-      const length = k.length ? size(it, "length") : size(it, "height") * 1.3, half = k.width ? size(it, "width") / 2 : 0.1;
+      const length = k.length ? size(it, "length") : it.kind === "quarter" ? size(it, "height") * 1.3 : 0.5, half = k.width ? size(it, "width") / 2 : 0.1;
       const pt = (s, t) => [it.x + s * fx + t * rx, it.z + s * fz + t * rz];
       const at0 = (s, t) => {
         const h = this.snow.height(...pt(s, t));
@@ -214,7 +282,7 @@ const Mountain = (() => {
         return h;
       };
       for (const s of [0, length / 2, length]) for (const t of [-half, 0, half]) at0(s, t);
-      const along = (at0(length, 0) - at0(0, 0)) / length;
+      const along = (at0(length, 0) - at0(0, 0)) / length + Math.tan((it.pitch || 0) * Math.PI / 180);
       const across = (at0(0, half) - at0(0, -half) + at0(length, half) - at0(length, -half)) / (4 * half);
       const base = at0(0, 0) - SUNK + (it.lift || 0);
       const at = (s, t, h) => { const [x, z] = pt(s, t); return [x, base + along * s + across * t + h, z]; };
@@ -255,7 +323,7 @@ const Mountain = (() => {
       return lift;
     }
     add(n, it) {
-      const [at, ground, length, half] = this.place(n, it), h = size(it, "height"), S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
+      const [at, ground, length, half] = this.place(n, it), h = KINDS[it.kind].height ? size(it, "height") : 0, S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
       const steps = (c, f) => Array.from({ length: c + 1 }, (_, k) => f(k / c));
       if (it.kind === "jump") {
         const c = size(it, "curve");
@@ -305,9 +373,55 @@ const Mountain = (() => {
             this.quad([g[0] + x0, g[1], g[2] + z0], [g[0] + x1, g[1], g[2] + z1], [a[0] + x1, a[1] - 0.1, a[2] + z1], [a[0] + x0, a[1] - 0.1, a[2] + z0], METAL, false, [nx, 0, nz]);
           }
         }
+      } else if (it.kind === "gate") {
+        const a = ground(0, -half), b = ground(0, half), y = Math.max(a[1], b[1]) + 0.5 + h;
+        for (const g of [a, b]) this.bar(g, [g[0], g[1] + 0.5 + h, g[2]], 0.2, 0.2, METAL);
+        this.bar([a[0], y, a[2]], [b[0], y, b[2]], 0.12, 0.5, MARK);
+      } else if (it.kind === "fence") {
+        const c = Math.max(1, Math.ceil(length / 4));
+        let last = null;
+        for (let k = 0; k <= c; k++) {
+          const g = ground(length * k / c, 0), mid = [g[0], g[1] + 0.5 + h * 0.6, g[2]];
+          this.bar(g, [g[0], g[1] + 0.5 + h, g[2]], 0.04, 0.04, METAL);
+          if (last) this.bar(last, mid, 0.01, h * 0.35, MARK);
+          last = mid;
+        }
+      } else if (it.kind === "lift") this.lift(it, ground, length, h);
+      else if (it.kind === "banner") {
+        const wide = [2.6, 3.9, 6][size(it, "style") - 1], k = size(it, "scale");
+        for (const t of [-1, 1]) { const g = ground(0, t * (wide / 2 + 0.06) * k); this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); }
+        const g = ground(0, 0);
+        this.objects.push([it.kind, [g[0], g[1] + 0.5 + 1.6 * k + (it.lift || 0), g[2]], it.rotation || 0, k]);
+      } else { const g = ground(0, 0); this.objects.push([it.kind, [g[0], g[1] + 0.5 + (it.lift || 0), g[2]], it.rotation || 0, size(it, "scale")]); }
+    }
+    bar(a, b, wide, high, tile) {       // a straight bar with a rectangle for its section
+      const n = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), d = a.map((p, i) => (b[i] - p) / n), flat = Math.hypot(d[0], d[2]);
+      const side = flat > 1e-6 ? [d[2] / flat, 0, -d[0] / flat] : this.right, up = flat > 1e-6 ? [-d[1] * d[0] / flat, flat, -d[1] * d[2] / flat] : this.ahead;
+      const at = (p, u, v) => p.map((q, k) => q + side[k] * u * wide + up[k] * v * high), less = v => v.map(q => -q);
+      for (const [[u0, v0], [u1, v1], out] of [[[-1, 1], [1, 1], up], [[1, 1], [1, -1], side], [[1, -1], [-1, -1], less(up)], [[-1, -1], [-1, 1], less(side)]])
+        this.quad(at(a, u0, v0), at(b, u0, v0), at(b, u1, v1), at(a, u1, v1), tile, false, out);
+      for (const [p, out] of [[a, less(d)], [b, d]]) this.quad(at(p, -1, -1), at(p, 1, -1), at(p, 1, 1), at(p, -1, 1), tile, false, out);
+    }
+    lift(it, ground, length, h) {       // masts, a cable each way, a station at both ends; the chairs follow the line
+      const n = Math.max(1, Math.ceil(length / 60)), side = 3, snow = s => ground(s, 0)[1] + 0.5;
+      const tops = Array.from({ length: n + 1 }, (_, k) => snow(length * k / n) + (k > 0 && k < n ? h : 5.5));
+      for (let i = 0; i < 12; i++) for (let k = 0; k < n; k++) for (let q = 1; q < 10; q++) {
+        const need = snow(length * (k + q / 10) / n) + 5.5 - (tops[k] + (tops[k + 1] - tops[k]) * q / 10);
+        if (need > 0) { if (k || n === 1) tops[k] += need; if (k + 1 < n || n === 1) tops[k + 1] += need; }
       }
+      const at = (s, t, y) => { const p = ground(s, t); return [p[0], y, p[2]]; };
+      tops.forEach((y, k) => {
+        const s = length * k / n, low = ground(s, 0);
+        this.bar(low, [low[0], y + 0.4, low[2]], 0.3, 0.3, METAL);
+        if (k > 0 && k < n) this.bar(at(s, -side - 0.4, y + 0.3), at(s, side + 0.4, y + 0.3), 0.15, 0.15, METAL);
+        else this.bar(at(s, -side - 1, y + 1.2), at(s, side + 1, y + 1.2), side + 1, 0.5, MARK);
+      });
+      for (const t of [-side, side]) for (let k = 0; k < n; k++) this.bar(at(length * k / n, t, tops[k]), at(length * (k + 1) / n, t, tops[k + 1]), 0.03, 0.03, METAL);
+      const turn = (s, y, way) => [1, 2, 3, 4, 5, 6, 7].map(k => at(s + way * side * Math.sin(Math.PI * k / 8), way * side * Math.cos(Math.PI * k / 8), y));
+      this.lifts.push([[...tops.map((y, k) => at(length * k / n, side, y)), ...turn(length, tops[n], 1),
+        ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+  return { FORMAT, VERSION, LEVELS, BLANK_LEVELS, LATER, RANKS, KINDS, TILTED, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;

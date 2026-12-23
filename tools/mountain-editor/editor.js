@@ -1,19 +1,29 @@
 /*
  * editor.js - the mountain editor's page: the view, the mouse, the panels.
- * What a mountain is and how things are shaped is in mountain.js.
+ * What a mountain is and how things are shaped is in mountain.js; a blank
+ * mountain's ground, its brushes and the worked-out ride are in ground.js.
  */
 "use strict";
 (() => {
-  const M = Mountain, $ = id => document.getElementById(id);
+  const M = Mountain, G = Ground, $ = id => document.getElementById(id);
   const REPO = "https://github.com/Nico-D-eu/RE-Amped2";
-  const NAMES = { jump: "Jump", tabletop: "Tabletop", roller: "Roller", quarter: "Quarter-pipe", halfpipe: "Half-pipe", box: "Box", rail: "Rail" };
-  const SIZES = { length: "Length (m)", width: "Width (m)", height: "Height (m)", curve: "Curve (0 straight, 1 steep lip)", top: "Flat top (m)", endHeight: "Height at the end (m)" };
+  const NAMES = { jump: "Jump", tabletop: "Tabletop", roller: "Roller", quarter: "Quarter-pipe", halfpipe: "Half-pipe", box: "Box", rail: "Rail",
+    gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", snowman: "Snowman" };
+  const SIZES = { length: "Length (m)", width: "Width (m)", height: "Height (m)", curve: "Curve (0 straight, 1 steep lip)", top: "Flat top (m)", endHeight: "Height at the end (m)", style: "Style", colour: "Colour", scale: "Size (1 is life-size)" };
+  const CHOICES = { colour: ["Red", "Blue", "Green", "Yellow"], banner: ["Short", "Medium", "Long"], lift: ["Chairs", "Gondolas"] };
   const LEVEL_NAMES = { ML1: "Millicent 1", ML2: "Millicent 2", LX1: "Laax 1", LX2: "Laax 2", BR1: "Bear Mountain 1", BR2: "Bear Mountain 2", BR3: "Bear Mountain 3", BR4: "Bear Mountain 4", BK1: "Breckenridge 1", BK2: "Breckenridge 2", AU1: "Mt. Buller 1", AU2: "Mt. Buller 2", HD1: "Mt. Hood 1", HD2: "Mt. Hood 2", NZ1: "New Zealand" };
   const blank = () => ({ format: M.FORMAT, version: M.VERSION, name: "", creator: "", type: "regular", level: "",
     proScores: { low: 10000, medium: 25000, high: 50000 }, photoScores: { low: 5000, medium: 15000, high: 30000 }, items: [] });
 
   let doc = blank(), snow = null, levelRails = [], placing = null, selected = -1, saved = true;
   let past = [], future = [], built = { corners: 0, errors: [] };
+  // land: a blank mountain's ground (then snow is it too). tool: a brush, a
+  // surface's number, or a mark: "run", "start", "finish", "photo".
+  let land = null, tool = null, line = [], mouse = null, lastRide = null;
+  const brush = { radius: 30, strength: 0.4 }, run = { width: 24, depth: 1 };
+  // What is picked: the number of an item, or [list, number] of a mark.
+  const isMark = () => Array.isArray(selected);
+  const picked = () => isMark() ? (selected[0] === "finish" ? doc.finish : (doc[selected[0]] || [])[selected[1]]) : doc.items[selected];
 
   // ---- view ----
   const canvas = $("view"), gl = canvas.getContext("webgl2", { antialias: true });
@@ -40,6 +50,74 @@
       o = vec4(col, 1.0);
     }`;
 
+  // A blank mountain's ground is drawn from two pictures of it, heights and
+  // surfaces, so a brush only has to change those.
+  const LAND_VS = `#version 300 es
+    precision highp float; precision highp int; uniform mat4 m; uniform highp sampler2D heights; uniform float step; uniform ivec2 size; out vec3 w; out vec3 vn;
+    float h(ivec2 p) { return texelFetch(heights, clamp(p, ivec2(0), size), 0).r; }
+    void main() {
+      ivec2 p = ivec2(gl_VertexID % (size.x + 1), gl_VertexID / (size.x + 1));
+      w = vec3(float(p.x) * step, h(p), float(p.y) * step);
+      vn = vec3(h(p - ivec2(1, 0)) - h(p + ivec2(1, 0)), 2.0 * step, h(p - ivec2(0, 1)) - h(p + ivec2(0, 1)));
+      gl_Position = m * vec4(w, 1.0);
+    }`;
+  const LAND_FS = `#version 300 es
+    precision highp float; precision highp int; uniform sampler2D surfaces; uniform float step; uniform ivec2 size; uniform vec3 eye; uniform bool flatView; uniform bool steepness;
+    uniform vec4 ring; in vec3 w; in vec3 vn; out vec4 o;
+    void main() {
+      vec3 n = normalize(vn);
+      int s = int(texelFetch(surfaces, clamp(ivec2(w.xz / step), ivec2(0), size - 1), 0).r * 255.0 + 0.5);
+      float angle = degrees(acos(clamp(n.y, 0.0, 1.0)));
+      vec3 col = s == 0 ? vec3(0.95, 0.97, 1.0) : s == 1 ? vec3(0.82, 0.90, 0.98) : s == 2 ? vec3(0.55, 0.82, 0.93) : vec3(0.52, 0.47, 0.43);
+      if (s == 1) col -= 0.035 * step_(fract(w.z / 3.0));
+      if (steepness) {
+        vec3 c = angle < 8.0 ? vec3(0.75, 0.80, 0.85) : angle < 16.0 ? vec3(0.45, 0.78, 0.50) : angle < 25.0 ? vec3(0.35, 0.62, 0.92) : angle < 35.0 ? vec3(0.90, 0.38, 0.32) : vec3(0.22, 0.22, 0.26);
+        col = mix(col, c, 0.75);
+      }
+      float f = w.y / 10.0, d = fwidth(f), line = 1.0 - smoothstep(0.0, 1.5, abs(fract(f - 0.5) - 0.5) / max(d, 1e-5));
+      col = mix(col, vec3(0.30, 0.42, 0.58), line * 0.45 * (1.0 - smoothstep(0.2, 0.5, d)));
+      col *= 0.45 + 0.62 * max(dot(n, normalize(vec3(-0.45, 0.65, 0.6))), 0.0);
+      if (ring.z > 0.0) {
+        float r = distance(w.xz, ring.xy), e = max(fwidth(r), 0.05);
+        col = mix(col, vec3(0.93, 0.42, 0.12), (1.0 - smoothstep(e, 2.5 * e, abs(r - ring.z))) + (r < ring.z ? 0.10 : 0.0));
+      }
+      if (!flatView) col = mix(col, vec3(0.80, 0.86, 0.92), smoothstep(500.0, 3500.0, distance(w, eye)) * 0.7);
+      o = vec4(col, 1.0);
+    }`.replace("step_(fract(w.z / 3.0))", "(fract(w.z / 3.0) < 0.5 ? 1.0 : 0.0)");
+  let landProg, landTex = null, landIndex = null, steepness = false;
+  function landPictures(box) {      // box: the points that changed, or all of it
+    if (!gl) return;
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (!box) {
+      if (landTex) { landTex.forEach(t => gl.deleteTexture(t)); gl.deleteBuffer(landIndex.b); gl.deleteVertexArray(landIndex.a); }
+      landTex = [[gl.R32F, land.w, land.rows + 1, gl.FLOAT, land.h], [gl.R8, land.cols, land.rows, gl.UNSIGNED_BYTE, land.s]].map(([f, w, h, type, data]) => {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, f, w, h, 0, gl.RED, type, data);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        return t; });
+      const n = land.cols * land.rows, d = new Uint32Array(n * 6);
+      for (let r = 0, k = 0; r < land.rows; r++) for (let c = 0; c < land.cols; c++, k += 6) { const i = r * land.w + c; d.set([i, i + land.w + 1, i + land.w, i, i + 1, i + land.w + 1], k); }
+      const a = gl.createVertexArray(), b = gl.createBuffer();
+      gl.bindVertexArray(a); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.bindVertexArray(null);
+      landIndex = { a, b, count: d.length };
+      return;
+    }
+    const [, r0, , r1] = box;       // whole rows: simpler, and quick enough
+    gl.bindTexture(gl.TEXTURE_2D, landTex[0]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, land.w, r1 - r0 + 1, gl.RED, gl.FLOAT, land.h.subarray(r0 * land.w, (r1 + 1) * land.w));
+    const e = Math.min(r1 + 1, land.rows);
+    if (e > r0) { gl.bindTexture(gl.TEXTURE_2D, landTex[1]); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, land.cols, e - r0, gl.RED, gl.UNSIGNED_BYTE, land.s.subarray(r0 * land.cols, e * land.cols)); }
+  }
+  function drawLand() {
+    gl.useProgram(landProg);
+    const u = n => gl.getUniformLocation(landProg, n), on = mouse && painting() ? [mouse.x, mouse.z, brush.radius, 0] : [0, 0, 0, 0];
+    gl.uniformMatrix4fv(u("m"), false, matrix); gl.uniform3fv(u("eye"), eye); gl.uniform1i(u("flatView"), cam.flat ? 1 : 0); gl.uniform1i(u("steepness"), steepness ? 1 : 0);
+    gl.uniform1f(u("step"), land.step); gl.uniform2i(u("size"), land.cols, land.rows); gl.uniform4fv(u("ring"), on);
+    landTex.forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
+    gl.uniform1i(u("heights"), 0); gl.uniform1i(u("surfaces"), 1); gl.activeTexture(gl.TEXTURE0);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+    gl.bindVertexArray(landIndex.a); gl.drawElements(gl.TRIANGLES, landIndex.count, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.POLYGON_OFFSET_FILL); gl.useProgram(prog);
+  }
+
   function start() {
     if (!gl) { $("helloNote").textContent = "This browser has no WebGL 2, which the editor needs."; return; }
     const make = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -47,7 +125,12 @@
     prog = gl.createProgram();
     gl.attachShader(prog, make(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, make(gl.FRAGMENT_SHADER, FS));
     ["p", "n", "c"].forEach((a, i) => gl.bindAttribLocation(prog, i, a));
-    gl.linkProgram(prog); gl.useProgram(prog); gl.enable(gl.DEPTH_TEST);
+    gl.linkProgram(prog); gl.enable(gl.DEPTH_TEST);
+    landProg = gl.createProgram();
+    gl.attachShader(landProg, make(gl.VERTEX_SHADER, LAND_VS)); gl.attachShader(landProg, make(gl.FRAGMENT_SHADER, LAND_FS));
+    gl.linkProgram(landProg);
+    if (!gl.getProgramParameter(landProg, gl.LINK_STATUS)) throw new Error("the ground can't be drawn: " + gl.getProgramInfoLog(landProg));
+    gl.useProgram(prog);
     new ResizeObserver(draw).observe(canvas);
   }
   function mesh(name, positions, colour, lines) {     // colour: [r,g,b] or a function of the corner's number
@@ -69,16 +152,18 @@
     for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12); }
     meshes[name] = { a, b, count, lines };
   }
+  const across = () => land ? { r: [0, -1], u: [1, 0] } : { r: [1, 0], u: [0, 1] };      // the map's right and up
   function camera() {
     const asp = canvas.width / canvas.height || 1;
-    if (cam.flat) {       // from above, north up
-      const w = cam.span * asp / 2, h = cam.span / 2;
-      return [1 / w, 0, 0, 0, 0, 0, -1 / 4000, 0, 0, 1 / h, 0, 0, -cam.x / w, -cam.z / h, cam.y / 4000, 1];
+    if (cam.flat) {       // from above: north up, or uphill up on a blank mountain
+      const w = cam.span * asp / 2, h = cam.span / 2, { r, u } = across();
+      return [r[0] / w, u[0] / h, 0, 0, 0, 0, -1 / 4000, 0, r[1] / w, u[1] / h, 0, 0,
+        -(cam.x * r[0] + cam.z * r[1]) / w, -(cam.x * u[0] + cam.z * u[1]) / h, cam.y / 4000, 1];
     }
     const cp = Math.cos(cam.pitch), f = [Math.sin(cam.yaw) * cp, -Math.sin(cam.pitch), Math.cos(cam.yaw) * cp];
     eye = [cam.x - f[0] * cam.dist, cam.y - f[1] * cam.dist, cam.z - f[2] * cam.dist];
     const r = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)], u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
-    const s = 1 / Math.tan(0.45), near = 0.5, far = 6000, A = (far + near) / (far - near), B = -2 * far * near / (far - near);
+    const s = 1 / Math.tan(0.45), near = 0.5, far = 9000, A = (far + near) / (far - near), B = -2 * far * near / (far - near);
     const e = v => -(v[0] * eye[0] + v[1] * eye[1] + v[2] * eye[2]), m = [];
     for (let i = 0; i < 3; i++) m.push(r[i] * s / asp, u[i] * s, f[i] * A, f[i]);
     m.push(e(r) * s / asp, e(u) * s, e(f) * A + B, e(f));
@@ -93,9 +178,10 @@
     gl.viewport(0, 0, w, h); gl.clearColor(0.80, 0.86, 0.92, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!snow || !w || !h) return;
     matrix = camera();
+    if (land) drawLand();
     const u = n => gl.getUniformLocation(prog, n);
     gl.uniformMatrix4fv(u("m"), false, matrix); gl.uniform3fv(u("eye"), eye); gl.uniform1i(u("flatView"), cam.flat ? 1 : 0);
-    for (const name of ["snow", "things", "levelRails", "items", "rails", "arrow"]) {
+    for (const name of [...(land ? [] : ["snow", "things", "levelRails"]), "items", "rails", "marks", "arrow"]) {
       const m = meshes[name];
       if (!m || !m.count) continue;
       gl.uniform1i(u("kind"), name === "snow" ? 0 : 1);
@@ -106,14 +192,15 @@
     const b = canvas.getBoundingClientRect(), nx = (ev.clientX - b.left) / b.width * 2 - 1, ny = 1 - (ev.clientY - b.top) / b.height * 2;
     if (!snow) return null;
     if (cam.flat) {
-      const x = cam.x + nx * cam.span * b.width / b.height / 2, z = cam.z + ny * cam.span / 2, y = snow.height(x, z);
+      const { r, u } = across(), p = nx * cam.span * b.width / b.height / 2, q = ny * cam.span / 2;
+      const x = cam.x + p * r[0] + q * u[0], z = cam.z + p * r[1] + q * u[1], y = snow.height(x, z);
       return y === null ? null : { x, y, z };
     }
     camera();
     const { f, r, u, s, asp } = cam.axes, d = [0, 1, 2].map(i => f[i] + r[i] * nx * asp / s + u[i] * ny / s);
     const l = Math.hypot(...d), at = t => [0, 1, 2].map(i => eye[i] + d[i] / l * t);
     let last = 0;
-    for (let t = 1; t < 4000; t += Math.max(0.5, t * 0.01)) {
+    for (let t = 1; t < 6000; t += Math.max(0.5, t * 0.01)) {
       const p = at(t), h = snow.height(p[0], p[2]);
       if (h !== null && p[1] <= h) {
         let a = last, c = t;
@@ -126,11 +213,15 @@
   }
   function itemAt(p) {
     let best = -1, near = 1e9;
+    if (land) for (const [list, i, q] of marks()) {
+      const off = Math.hypot(p.x - q.x, p.z - q.z) - Math.max(3, cam.flat ? cam.span / 90 : cam.dist / 60);
+      if (off < 0 && off - 1 < near) { near = off - 1; best = [list, i]; }
+    }
     doc.items.forEach((it, i) => {
       const r = (it.rotation || 0) * Math.PI / 180, dx = p.x - it.x, dz = p.z - it.z;
       const s = dx * Math.sin(r) + dz * Math.cos(r), t = dx * Math.cos(r) - dz * Math.sin(r), k = M.KINDS[it.kind];
-      const len = k.length ? M.size(it, "length") : M.size(it, "height") * 1.3, half = k.width ? M.size(it, "width") / 2 : 0.2;
-      const slack = cam.flat ? cam.span / 120 : 1;
+      const len = k.length ? M.size(it, "length") : it.kind === "quarter" ? M.size(it, "height") * 1.3 : 0.5;
+      const half = k.width ? M.size(it, "width") / 2 : k.scale ? 2.5 * M.size(it, "scale") : it.kind === "lift" ? 3 : 0.2, slack = cam.flat ? cam.span / 120 : 1 + cam.dist / 150;
       const off = Math.max(-s, s - len, Math.abs(t) - half, 0);
       if (off < slack && off < near) { near = off; best = i; }
     });
@@ -138,6 +229,50 @@
   }
 
   // ---- what is placed ----
+  // Stand-ins for the game's own models: a box of about their size.
+  const STAND_IN = { snowcat: [7, 4.5, 9, [0.75, 0.7, 0.15]], snowmobile: [1.3, 1.3, 3, [0.15, 0.25, 0.5]], bus: [4.5, 5.5, 19, [0.25, 0.4, 0.62]],
+    helicopter: [4, 4, 12, [0.45, 0.2, 0.4]], snowman: [1.3, 1.9, 1.3, [0.9, 0.93, 0.98]] };
+  const CLOTH = [[0.8, 0.2, 0.2], [0.2, 0.35, 0.75], [0.2, 0.6, 0.3], [0.9, 0.75, 0.2]];
+  function standIn(s, it, put) {
+    for (const [kind, [x, y, z], turn, k] of s.objects) {
+      const r = turn * Math.PI / 180, cloth = kind === "banner", [w, h, l, c] = cloth ? [[2.6, 3.9, 6][M.size(it, "style") - 1], 1.4, 0.1, CLOTH[M.size(it, "colour") - 1]] : STAND_IN[kind];
+      const at = (a, b, d) => [x + (a * Math.cos(r) + d * Math.sin(r)) * k, y + b * k, z + (-a * Math.sin(r) + d * Math.cos(r)) * k], lo = cloth ? -h / 2 : 0;
+      const p = [[-w / 2, lo, -l / 2], [w / 2, lo, -l / 2], [w / 2, lo, l / 2], [-w / 2, lo, l / 2], [-w / 2, lo + h, -l / 2], [w / 2, lo + h, -l / 2], [w / 2, lo + h, l / 2], [-w / 2, lo + h, l / 2]].map(q => at(...q));
+      for (const [a, b, d, e] of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]) { put([p[a], p[b], p[d]], c); put([p[a], p[d], p[e]], c); }
+    }
+  }
+  const marks = () => [...(doc.starts || []).map((s, i) => ["starts", i, s]), ...(doc.finish ? [["finish", 0, doc.finish]] : []), ...(doc.photos || []).map((p, i) => ["photos", i, p])];
+  const turned = (p, s, t) => { const r = (p.rotation || 0) * Math.PI / 180; return [p.x + s * Math.sin(r) + t * Math.cos(r), p.z + s * Math.cos(r) - t * Math.sin(r)]; };
+  function drawMarks() {
+    const pos = [], col = [], put = (t, c) => { for (const p of t) pos.push(...p); col.push(c); };
+    const on = (x, z, up = 0.6) => [x, (snow.height(Math.min(land.wide, Math.max(0, x)), Math.min(land.long, Math.max(0, z))) ?? 0) + up, z];
+    const band = (points, wide, c, up = 0.6) => {         // a ribbon on the snow
+      for (let i = 0; i + 1 < points.length; i++) {
+        const [a, b] = [points[i], points[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 8)), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, sx = -(b[1] - a[1]) / l * wide / 2, sz = (b[0] - a[0]) / l * wide / 2;
+        for (let k = 0; k < n; k++) {
+          const p = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], u = p(k / n), v = p((k + 1) / n), q = [on(u[0] + sx, u[1] + sz, up), on(v[0] + sx, v[1] + sz, up), on(v[0] - sx, v[1] - sz, up), on(u[0] - sx, u[1] - sz, up)];
+          put([q[0], q[1], q[2]], c); put([q[0], q[2], q[3]], c);
+        }
+      }
+    };
+    const post = (x, z, h, r, c) => { const g = on(x, z, -1); for (let k = 0; k < 4; k++) { const a = Math.PI / 2 * k + 0.8, b = a + Math.PI / 2, A = [Math.cos(a) * r, Math.sin(a) * r], B = [Math.cos(b) * r, Math.sin(b) * r];
+      put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1], z + B[1]], [x + B[0], g[1] + h, z + B[1]]], c); put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1] + h, z + B[1]], [x + A[0], g[1] + h, z + A[1]]], c); } };
+    const same = (l, i) => isMark() && selected[0] === l && selected[1] === i, big = Math.max(1, cam.flat ? cam.span / 450 : cam.dist / 280);
+    for (const r of doc.runs || []) band(G.curve(r, 8), 1.6 * big, [0.15, 0.45, 0.85]);
+    if (big > 1.5) doc.items.forEach((it, i) => { if (it.kind !== "lift") { post(it.x, it.z, 5 * big, 0.35 * big, i === selected ? PICKED : [0.95, 0.55, 0.2]); } });     // small from here: a pin
+    if (line.length) band(G.curve(mouse && tool === "run" ? [...line, [mouse.x, mouse.z]] : line, 8), 2 * big, PICKED);
+    for (const [l, i, m] of marks()) {
+      const c = same(l, i) ? PICKED : l === "starts" ? [0.12, 0.62, 0.28] : l === "finish" ? [0.8, 0.15, 0.15] : [0.55, 0.25, 0.7];
+      if (l === "starts") {
+        post(m.x, m.z, 7, 0.3, c); band([turned(m, 0, 0), turned(m, 14 * big, 0)], 2.4 * big, c, 1);
+        const tip = turned(m, 20 * big, 0), a = turned(m, 13 * big, 3 * big), b = turned(m, 13 * big, -3 * big); put([on(...tip, 1), on(...a, 1), on(...b, 1)], c);
+      } else if (l === "finish") {
+        const w = (m.width || 60) / 2, n = m.length || 40; band([turned(m, 0, -w), turned(m, n, -w), turned(m, n, w), turned(m, 0, w), turned(m, 0, -w)], 1.4 * big, c);
+        for (const t of [-w, w]) post(...turned(m, 0, t), 7, 0.35, c); post(m.x, m.z, 4, 0.3, c);
+      } else { post(m.x, m.z, 3, 0.35, c); band([[m.x - 2 * big, m.z], [m.x + 2 * big, m.z]], 4 * big, c); }
+    }
+    if (gl) mesh("marks", pos, i => col[Math.floor(i / 3)]);
+  }
   const TILE = { Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12] }, PICKED = [1, 0.74, 0.25];
   function rebuild() {
     built = { corners: 0, errors: [] };
@@ -150,6 +285,7 @@
         for (const p of t) pos.push(...p);
         colours.push(i === selected ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
       }
+      standIn(s, it, (t, c) => { for (const p of t) pos.push(...p); colours.push(i === selected ? PICKED.map((v, k) => (v + c[k]) / 2) : c); });
       for (const r of s.rails) for (let k = 0; k + 1 < r.length; k++) lines.push(...r[k].map((v, a) => a === 1 ? v + 0.05 : v), ...r[k + 1].map((v, a) => a === 1 ? v + 0.05 : v));
       for (const [, tile] of s.show) each[tile] = (each[tile] || 0) + 3;
     });
@@ -158,7 +294,8 @@
     if (gl) {
       mesh("items", pos, i => colours[Math.floor(i / 3)]);
       mesh("rails", lines, [0.85, 0.2, 0.1], true);
-      const arrow = [], it = doc.items[selected];
+      if (land) drawMarks();
+      const arrow = [], it = isMark() ? null : doc.items[selected];
       if (it && snow) {
         const r = (it.rotation || 0) * Math.PI / 180, put = (s, t) => { const x = it.x + s * Math.sin(r) + t * Math.cos(r), z = it.z + s * Math.cos(r) - t * Math.sin(r); return [x, (snow.height(x, z) ?? 0) + 0.4, z]; };
         for (const [a, b] of [[[-9, 0], [-1, 0]], [[-1, 0], [-3, 1.5]], [[-1, 0], [-3, -1.5]]]) arrow.push(...put(...a), ...put(...b));
@@ -167,22 +304,50 @@
     }
     draw();
   }
+  // A step of undo: the mountain as text, and with a brush the piece of
+  // ground it changed, as that was.
+  const step = piece => ({ doc: JSON.stringify(doc), piece, land });
+  function remember(piece) { past.push(step(piece)); if (past.length > 120) past.shift(); future = []; saved = false; keep(); }
   function change(edit, joined) {     // joined: goes with the last step of undo (dragging, typing)
-    if (!joined) { past.push(JSON.stringify(doc)); if (past.length > 200) past.shift(); future = []; }
-    edit(); saved = false; show();
+    if (!joined) remember(null);
+    edit(); saved = false; keep(); show();
   }
   function travel(from, to) {
-    if (!from.length) return;
-    to.push(JSON.stringify(doc)); doc = JSON.parse(from.pop()); selected = Math.min(selected, doc.items.length - 1); saved = false; show();
+    const s = from.pop();
+    if (!s) return;
+    const other = s.land !== land;
+    to.push(step(s.piece ? land.cut(s.piece.rect) : null));
+    doc = JSON.parse(s.doc); land = s.land;
+    if (land) snow = land; else if (other) snow = null;
+    if (s.piece) land.paste(s.piece);
+    if (land && (other || s.piece)) landPictures(other ? null : s.piece.rect);
+    selected = isMark() || selected >= doc.items.length ? -1 : selected; saved = false; keep(); show();
   }
   const round = (v, d = 2) => Number(v.toFixed(d));
   function add(kind, p) {
     const it = { kind, x: round(p.x), z: round(p.z), rotation: snow.downhill(p.x, p.z) };
+    if (kind === "lift" || kind === "banner") it.rotation = (it.rotation + 360) % 360 - 180;      // a lift goes up; a banner faces who comes down
     for (const [k, v] of Object.entries(M.KINDS[kind])) it[k] = v[2];
     change(() => { doc.items.push(it); selected = doc.items.length - 1; });
   }
-  const remove = () => { if (selected >= 0) change(() => { doc.items.splice(selected, 1); selected = -1; }); };
-  const turn = by => { const it = doc.items[selected]; if (it) change(() => { it.rotation = ((it.rotation || 0) + by + 540) % 360 - 180; }); };
+  const remove = () => {
+    if (isMark()) { const [l, i] = selected; if (l !== "finish") change(() => { doc[l].splice(i, 1); selected = -1; }); }
+    else if (selected >= 0) change(() => { doc.items.splice(selected, 1); selected = -1; });
+  };
+  const turn = by => { const it = picked(); if (it && !(isMark() && selected[0] === "photos")) change(() => { it.rotation = ((it.rotation || 0) + by + 540) % 360 - 180; }, wheeling("turn")); };
+  // Turns of the wheel that follow each other are one step of undo.
+  let wheelTime = 0, wheelDid = ""; const wheeling = what => { const now = performance.now(), same = now - wheelTime < 700 && what === wheelDid; wheelTime = now; wheelDid = what; return same; };
+  const limit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function grow(k) {
+    const it = picked(); if (!it) return;
+    if (selected[0] === "finish") change(() => { it.width = round(limit((it.width || 60) * k, 10, 400), 1); it.length = round(limit((it.length || 40) * k, 10, 400), 1); }, wheeling("grow"));
+    else if (!isMark()) change(() => {
+      for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
+    }, wheeling("grow"));
+  }
+  const tilt = by => { const it = picked(); if (it && !isMark() && M.TILTED.includes(it.kind)) change(() => { it.pitch = limit((it.pitch || 0) + by, -30, 30); }, wheeling("tilt")); };
+  const raise = by => { const it = picked(); if (it && !isMark()) change(() => { it.lift = round(limit((it.lift || 0) + by, -5, 10)); }, wheeling("raise")); };
+
   function goTo(it) { if (snow) { cam.x = it.x; cam.z = it.z; cam.y = snow.height(it.x, it.z) ?? cam.y; if (cam.flat) cam.span = Math.min(cam.span, 150); else { cam.dist = 45; cam.yaw = (it.rotation || 0) * Math.PI / 180; } draw(); } }
 
   // ---- panels ----
@@ -194,11 +359,35 @@
     i.addEventListener("change", () => { typing = false; });
     l.append(i); box.append(l);
   }
+  function choice(box, label, names, value, set) {
+    const l = document.createElement("label"), s = document.createElement("select"); l.textContent = label;
+    names.forEach((n, i) => { const o = document.createElement("option"); o.value = i + 1; o.textContent = n; s.append(o); });
+    s.value = value; s.onchange = () => change(() => set(Number(s.value))); l.append(s); box.append(l);
+  }
   let fieldsFor = null;
+  const MARK_NAMES = { starts: "Start", finish: "Finish", photos: "Photographer" };
+  function showLand() {
+    document.body.classList.toggle("blank", !!land);
+    const m = isMark() ? picked() : null, box = $("markBox"); box.hidden = !m;
+    if (m) {
+      const [l, i] = selected; $("markTitle").textContent = MARK_NAMES[l] + (l === "finish" ? "" : ` ${i + 1}`); $("markDel").hidden = l === "finish";
+      const f = $("markFields");
+      if (!f.contains(document.activeElement)) {
+        f.textContent = "";
+        if (l !== "photos") field(f, "Direction (degrees)", m.rotation || 0, -360, 360, 1, v => { m.rotation = v; });
+        if (l === "finish") { field(f, "Width (m)", m.width || 60, 10, 400, 1, v => { m.width = v; }); field(f, "Length (m)", m.length || 40, 10, 400, 1, v => { m.length = v; }); }
+      }
+      $("markHint").textContent = l === "starts" ? "Riders drop in here, facing the arrow." : l === "finish" ? "A ride ends inside the red frame." : "Stands here and films the run. If there are fewer than eight, the rest stand beside your runs.";
+    }
+    if (!land) { $("ride").hidden = true; return; }
+    $("marksList").textContent = `${(doc.starts || []).length} start, ${(doc.runs || []).length} run line${(doc.runs || []).length === 1 ? "" : "s"}, ${(doc.photos || []).length} photographers`;
+    $("dropRun").disabled = !(doc.runs || []).length;
+    if (!$("ride").hidden) preview();
+  }
   function show() {
     rebuild();
     for (const k of ["name", "creator"]) if (document.activeElement !== $(k)) $(k).value = doc[k];
-    $("level").value = doc.level ? `${LEVEL_NAMES[doc.level] || doc.level} (${doc.level})` : "open a level file";
+    $("level").value = land ? "Blank mountain" : doc.level ? `${LEVEL_NAMES[doc.level] || doc.level} (${doc.level})` : "open a level file";
     for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
       $(id).querySelectorAll("input").forEach((i, n) => { if (document.activeElement !== i) i.value = doc[key][M.RANKS[n]]; });
     $("undo").disabled = !past.length; $("redo").disabled = !future.length;
@@ -210,20 +399,25 @@
       li.append(b); list.append(li);
     });
     $("budget").textContent = doc.items.length ? `${doc.items.length} placed, ${Math.ceil(built.corners / M.MAX_CORNERS * 100)}% of what fits.` : "Nothing yet.";
-    const it = doc.items[selected];
+    const it = isMark() ? null : doc.items[selected];
+    showLand();
     $("itemBox").hidden = !it;
     if (it) {
       $("itemTitle").textContent = `${selected + 1}. ${NAMES[it.kind]}`;
       const box = $("fields");
       if (fieldsFor !== it || !box.contains(document.activeElement)) {
         fieldsFor = it; box.textContent = "";
-        for (const [k, [lo, hi]] of Object.entries(M.KINDS[it.kind])) field(box, SIZES[k], M.size(it, k), lo, hi, k === "curve" ? 0.05 : 0.1, v => { it[k] = v; });
+        for (const [k, [lo, hi]] of Object.entries(M.KINDS[it.kind])) {
+          if (M.WHOLE.includes(k)) choice(box, SIZES[k], CHOICES[k] || CHOICES[it.kind], M.size(it, k), v => { it[k] = v; });
+          else field(box, SIZES[k], M.size(it, k), lo, hi, k === "curve" ? 0.05 : 0.1, v => { it[k] = v; });
+        }
+        if (M.TILTED.includes(it.kind)) field(box, "Pitch (degrees)", it.pitch || 0, -30, 30, 1, v => { it.pitch = v; });
         field(box, "Direction (degrees)", it.rotation || 0, -360, 360, 1, v => { it.rotation = v; });
         field(box, "Raise or lower (m)", it.lift || 0, -5, 10, 0.1, v => { it.lift = v; });
       }
       sideView(it);
     } else fieldsFor = null;
-    const wrong = [...M.problems(doc), ...built.errors], ul = $("check"); ul.textContent = "";
+    const wrong = [...M.problems(land ? { ...doc, ground: { ...doc.ground, heights: "AAAA", surfaces: "AAAA" } } : doc), ...built.errors], ul = $("check"); ul.textContent = "";
     for (const w of wrong.slice(0, 8)) { const li = document.createElement("li"); li.textContent = w[0].toUpperCase() + w.slice(1) + "."; ul.append(li); }
     $("allGood").hidden = wrong.length > 0; $("submit").disabled = wrong.length > 0;
   }
@@ -231,7 +425,7 @@
     const c = $("side"), k = window.devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext("2d");
     if (!snow || !w) return;
     const css = getComputedStyle(document.documentElement), r = (it.rotation || 0) * Math.PI / 180, kinds = M.KINDS[it.kind];
-    const len = kinds.length ? M.size(it, "length") : M.size(it, "height") * 1.3, from = -Math.max(15, len * 0.4), to = len + Math.max(30, len * 0.8);
+    const len = kinds.length ? M.size(it, "length") : it.kind === "quarter" ? M.size(it, "height") * 1.3 : 6, from = -Math.max(15, len * 0.4), to = len + Math.max(30, len * 0.8);
     const s = new M.Shapes(snow); try { s.add(1, it); } catch { return; }
     const line = [], top = [], N = 160;
     for (let i = 0; i <= N; i++) {
@@ -260,6 +454,7 @@
       if (ext === "gfx") {
         const next = new M.Terrain(await M.unzip(await f.arrayBuffer(), base + ".pgf"));
         if (doc.items.length && doc.level && doc.level !== base) throw new Error(`this mountain is on ${doc.level}; open ${doc.level}.gfx for it`);
+        if (land) { if (!saved && !confirm("Leave this blank mountain?")) return; land = null; doc = blank(); past = []; future = []; selected = -1; use(null); }
         snow = next; doc.level = base; levelRails = [];
         mesh("snow", snow.tris, [1, 1, 1]); mesh("things", snow.things, [0.55, 0.5, 0.45]); mesh("levelRails", [], [0, 0, 0], true);
         cam.x = (snow.lo[0] + snow.hi[0]) / 2; cam.z = (snow.lo[2] + snow.hi[2]) / 2; cam.y = snow.height(cam.x, cam.z) ?? (snow.lo[1] + snow.hi[1]) / 2;
@@ -282,7 +477,9 @@
     // Half-done mountains open too: only what the page can't show stops it.
     const fatal = M.problems(next).filter(p => /not a mountain file|format; this|unknown|has to be (a number|one of)|outside|the most is|are missing/.test(p));
     if (fatal.length) throw new Error(fatal[0]);
-    past.push(JSON.stringify(doc)); future = []; doc = next; selected = -1; saved = true;
+    if (next.ground) { await openBlank(next); saved = true; return; }
+    if (land) { snow = null; land = null; past = []; use(null); } else past.push(step(null));
+    future = []; doc = next; selected = -1; saved = true;
     if (snow && $("level").dataset.open !== doc.level) { snow = null; say(`Now open ${doc.level}.gfx, the level this mountain is on.`); $("where").hidden = true; }
     else if (!snow) say(`Now open ${doc.level}.gfx, the level this mountain is on.`);
     show();
@@ -295,15 +492,26 @@
   };
   $("openLevel").onchange = guard(openLevel);
   $("openJson").onchange = guard(files => { if (!saved && !confirm("Leave the changes that aren't saved?")) return; return openJson(files[0]); });
-  const written = () => JSON.stringify(doc, null, 1) + "\n";
-  $("save").onclick = () => {
+  const written = async () => {
+    const m = { ...doc };
+    if (land) {
+      m.ground = await land.write();
+      for (const k of ["runs", "photos"]) if (!(m[k] || []).length) delete m[k];
+      // One line a list of numbers, not one a number.
+      return JSON.stringify(m, null, 1).replace(/\[\s*(-?[\d.]+),\s*(-?[\d.]+)\s*\]/g, "[$1, $2]") + "\n";
+    }
+    return JSON.stringify(m, null, 1) + "\n";
+  };
+  $("save").onclick = async () => {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([written()], { type: "application/json" }));
+    a.href = URL.createObjectURL(new Blob([await written()], { type: "application/json" }));
     a.download = (doc.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "mountain") + ".json";
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); saved = true;
   };
   $("submit").onclick = async () => {
-    try { await navigator.clipboard.writeText(written()); } catch { alert("The mountain couldn't be copied. Save it, and paste the file's text into the form."); }
+    const text = await written();
+    if (text.length > 60000) { alert("This mountain is too long to paste into the form. Save it, and attach the file to the issue instead."); }
+    else try { await navigator.clipboard.writeText(text); } catch { alert("The mountain couldn't be copied. Save it, and paste the file's text into the form."); }
     const goals = s => `${s.low} / ${s.medium} / ${s.high}`;     // the form's fields, by their ids
     const q = new URLSearchParams({ template: "mountain.yml", title: `[Mountain] ${doc.name}`, name: doc.name,
       creator: doc.creator, level: doc.level, pro: goals(doc.proScores), photo: goals(doc.photoScores) });
@@ -317,72 +525,248 @@
     if (!snow) return;
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     const p = under(e);
+    if (land && tool !== null && e.button === 0) { mark(p, e); return; }
     if (placing && e.button === 0) { if (p) { add(placing, p); if (!e.shiftKey) pick(null); } return; }
-    const hit = p && e.button === 0 && !e.shiftKey ? itemAt(p) : -1;
-    if (hit !== selected && e.button === 0 && !e.shiftKey && hit >= 0) { selected = hit; show(); }
-    drag = { x: e.clientX, y: e.clientY, move: e.button !== 0 || e.shiftKey, item: hit, p, first: true, far: 0 };
+    const hit = p && e.button === 0 && !e.shiftKey ? itemAt(p) : -1, some = Array.isArray(hit) || hit >= 0;
+    if (some && String(hit) !== String(selected)) { selected = hit; show(); }
+    // With a brush in hand the left button paints, so the right one turns.
+    drag = { x: e.clientX, y: e.clientY, move: tool !== null ? e.button === 1 || e.shiftKey : e.button !== 0 || e.shiftKey, item: some ? hit : -1, p, first: true, far: 0 };
   });
   canvas.addEventListener("pointermove", e => {
     const p = under(e);
-    $("where").textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  height ${p.y.toFixed(1)} m` : "outside the slope";
-    canvas.style.cursor = placing ? "crosshair" : p && itemAt(p) >= 0 ? "move" : "grab";
+    mouse = p;
+    $("where").textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  height ${p.y.toFixed(1)} m` + (land ? `  ${Math.round(Math.atan(Math.hypot(...land.slope(p.x, p.z))) * 180 / Math.PI)}°  ${G.SURFACES[land.surface(p.x, p.z)].toLowerCase()}` : "") : "outside the slope";
+    canvas.style.cursor = placing || tool !== null ? "crosshair" : p && String(itemAt(p)) !== "-1" ? "move" : "grab";
+    if (land && (painting() || tool === "run")) { if (tool === "run") drawMarks(); draw(); }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.far += Math.abs(dx) + Math.abs(dy);
     if (drag.far < 4) return;
     drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.item >= 0) {
-      if (p && drag.p) { const it = doc.items[drag.item], a = drag.p; change(() => { it.x = round(it.x + p.x - a.x); it.z = round(it.z + p.z - a.z); }, !drag.first); drag.first = false; }
+    if (drag.item !== -1) {
+      if (p && drag.p) { const it = picked(); if (!it) return; const a = drag.p; change(() => { it.x = round(it.x + p.x - a.x); it.z = round(it.z + p.z - a.z); }, !drag.first); drag.first = false; }
       drag.p = p || drag.p;
     } else if (cam.flat) {
-      const k = cam.span / canvas.clientHeight; cam.x -= dx * k; cam.z += dy * k; draw();
+      const k = cam.span / canvas.clientHeight, { r, u } = across(); cam.x += (-dx * r[0] + dy * u[0]) * k; cam.z += (-dx * r[1] + dy * u[1]) * k; draw();
     } else if (drag.move) {
       const k = cam.dist * 0.0012, s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
       cam.x += (-dx * c + dy * s) * k; cam.z += (dx * s + dy * c) * k; cam.y = snow.height(cam.x, cam.z) ?? cam.y; draw();
     } else { cam.yaw += dx * 0.006; cam.pitch = Math.min(1.5, Math.max(0.02, cam.pitch + dy * 0.005)); draw(); }
   });
-  canvas.addEventListener("pointerup", () => { if (drag && drag.far < 4 && drag.item < 0 && !drag.move && selected >= 0) { selected = -1; show(); } drag = null; });
+  canvas.addEventListener("pointerup", () => { if (stroke) { endStroke(); return; } if (drag && drag.far < 4 && drag.item === -1 && !drag.move && selected !== -1) { selected = -1; show(); } drag = null; });
+  canvas.addEventListener("pointercancel", () => { if (stroke) endStroke(); drag = null; });
+  canvas.addEventListener("pointerleave", () => { mouse = null; if (land) draw(); });
   canvas.addEventListener("wheel", e => {
     e.preventDefault();
-    const k = Math.exp(Math.max(-100, Math.min(100, e.deltaY)) * 0.0016);
+    const by = e.deltaY || e.deltaX, way = by > 0 ? -1 : 1, held = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;     // Shift turns the wheel sideways in some browsers
+    if (held && land && painting()) {
+      if (e.shiftKey) brush.strength = round(limit(brush.strength + way * 0.05, 0.05, 1)); else brush.radius = Math.round(limit(brush.radius * (way > 0 ? 1.1 : 1 / 1.1) + way * 0.5, 3, 200));
+      showBrush(); draw(); return;
+    }
+    if (held && picked()) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) raise(way * 0.1); else if (e.ctrlKey || e.metaKey) turn(way * 5); else if (e.shiftKey) grow(way > 0 ? 1.05 : 1 / 1.05); else tilt(way);
+      return;
+    }
+    const k = Math.exp(Math.max(-100, Math.min(100, by)) * 0.0016);
     if (cam.flat) {
       const b = canvas.getBoundingClientRect(), nx = (e.clientX - b.left) / b.width - 0.5, ny = 0.5 - (e.clientY - b.top) / b.height;
       const next = Math.min(6000, Math.max(20, cam.span * k)), d = cam.span - next;
-      cam.x += nx * d * b.width / b.height; cam.z += ny * d; cam.span = next;
-    } else cam.dist = Math.min(2500, Math.max(4, cam.dist * k));
+      const { r, u } = across(), a = nx * d * b.width / b.height; cam.x += a * r[0] + ny * d * u[0]; cam.z += a * r[1] + ny * d * u[1]; cam.span = next;
+    } else cam.dist = Math.min(4000, Math.max(4, cam.dist * k));
+    if (land) drawMarks();          // marks and pins grow with the distance
     draw();
   }, { passive: false });
   function toggle() {
     cam.flat = !cam.flat; $("mode").textContent = cam.flat ? "3D view" : "Map";
-    if (snow) { cam.y = snow.height(cam.x, cam.z) ?? cam.y; if (!cam.flat) cam.dist = Math.min(1500, Math.max(30, cam.span * 0.7)); }
+    if (snow) { cam.y = snow.height(cam.x, cam.z) ?? cam.y; if (!cam.flat) cam.dist = Math.min(2500, Math.max(30, cam.span * 0.7)); }
+    if (land) drawMarks();
     draw();
   }
-  function pick(kind) { placing = kind; document.querySelectorAll("#palette button").forEach(b => b.classList.toggle("on", b.dataset.kind === kind)); }
+  function pick(kind) { placing = kind; if (kind) use(null); document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.toggle("on", b.dataset.kind === kind)); }
   $("mode").onclick = toggle; $("undo").onclick = () => travel(past, future); $("redo").onclick = () => travel(future, past); $("del").onclick = remove;
+  $("markDel").onclick = remove;
   $("downhill").onclick = () => { const it = doc.items[selected]; change(() => { it.rotation = snow ? snow.downhill(it.x, it.z) : 0; }); };
   $("copy").onclick = () => { const it = { ...doc.items[selected] }; it.x = round(it.x + 6); it.z = round(it.z + 6); change(() => { doc.items.push(it); selected = doc.items.length - 1; }); };
   addEventListener("keydown", e => {
     const typing = /^(INPUT|SELECT)$/.test(document.activeElement.tagName), k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); $("save").click(); return; }
     if (typing) return;
     if (e.ctrlKey || e.metaKey) {
       if (k === "z") { e.preventDefault(); e.shiftKey ? travel(future, past) : travel(past, future); }
       else if (k === "y") { e.preventDefault(); travel(future, past); }
+      else if (k === "d") { e.preventDefault(); if (!isMark() && doc.items[selected]) $("copy").click(); }
       return;
     }
-    if (k === "escape") pick(null);
+    const it = picked(), arrow = { arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k];
+    if (arrow && it) {                  // nudged, as seen on the map
+      e.preventDefault(); const { r, u } = across(), d = e.shiftKey ? 5 : 0.5;
+      change(() => { it.x = round(it.x + d * (arrow[0] * u[0] + arrow[1] * r[0])); it.z = round(it.z + d * (arrow[0] * u[1] + arrow[1] * r[1])); }, wheeling("nudge"));
+    }
+    else if (k === "enter" && line.length > 1) endRun();
+    else if (k === "escape") { if (line.length) { line = []; drawMarks(); draw(); } else { pick(null); use(null); } }
+    else if (land && (k === "[" || k === "]")) { brush.radius = Math.round(limit(brush.radius * (k === "]" ? 1.15 : 1 / 1.15), 3, 200)); showBrush(); draw(); }
+    else if (land && k === "g") $("steep").click();
+    else if (land && k === "p") $("rideOn").click();
     else if (k === "delete" || k === "backspace") remove();
     else if (k === "r") turn(e.shiftKey ? -5 : 5);
     else if (k === "m") toggle();
-    else if (k === "f" && doc.items[selected]) goTo(doc.items[selected]);
+    else if (k === "f" && picked()) goTo(picked());
   });
   addEventListener("beforeunload", e => { if (!saved) e.preventDefault(); });
 
+  // ---- a blank mountain ----
+  const painting = () => typeof tool === "number" || (tool !== null && tool in G.BRUSHES);
+  let stroke = null;
+  function use(t) {
+    tool = t; line = [];
+    if (t !== null) { placing = null; document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.remove("on")); if (selected !== -1) { selected = -1; show(); } }
+    document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === String(t)));
+    $("brushBox").classList.toggle("off", !painting()); $("runBox").hidden = t !== "run"; $("strengthBox").classList.toggle("off", typeof t === "number");
+    $("toolHint").textContent = t === null ? "Pick a tool, then use the left mouse button. The right button turns the view."
+      : t === "level" ? "Pulls the snow to the height where you press." : t === "even" ? "Pulls the snow to the slope where you press: for long, clean runs."
+      : t === "widen" ? "Pushes sides outward: a ridge or a gully gets broader." : t === "run" ? "Click a line down the hill. Double-click or Enter makes the run, Escape leaves it."
+      : painting() ? "Ctrl and wheel: size. Shift and wheel: strength." : "Click where it goes.";
+    if (land) drawMarks(); draw();
+  }
+  function showBrush() {
+    $("radius").value = brush.radius; $("radiusText").textContent = `${brush.radius} m`; $("strength").value = brush.strength; $("strengthText").textContent = `${Math.round(brush.strength * 100)}%`;
+  }
+  function mark(p, e) {
+    if (!p) return;
+    const at = { x: round(limit(p.x, G.EDGE, land.wide - G.EDGE), 1), z: round(limit(p.z, G.EDGE, land.long - G.EDGE), 1) };
+    if (painting()) {
+      // Undo takes the whole stroke back: the ground is kept as it was, and
+      // cut to what the stroke touched at its end.
+      const slope = land.slope(p.x, p.z), shift = e.shiftKey && { raise: "lower", lower: "raise", widen: "narrow", narrow: "widen" }[tool];
+      stroke = { tool: shift || tool, h: land.h.slice(), s: land.s.slice(), box: null, from: { x: p.x, y: p.y, z: p.z, slope }, last: performance.now() };
+      mouse = p; paint(); return;
+    }
+    if (tool === "run") {
+      if (line.length < M.MAX_POINTS) line.push([at.x, at.z]); drawMarks(); draw(); return;
+    }
+    const facing = land.downhill(p.x, p.z);
+    if (tool === "finish") { change(() => { doc.finish = { ...doc.finish, ...at, rotation: facing }; }); selected = ["finish", 0]; }
+    else {
+      const [list, most] = tool === "start" ? ["starts", M.MAX_STARTS] : ["photos", M.MAX_PHOTOS];
+      if ((doc[list] || []).length >= most) { alert(`A mountain can have ${most} of these.`); return; }
+      change(() => { (doc[list] ||= []).push(tool === "start" ? { ...at, rotation: facing } : at); }); selected = [list, doc[list].length - 1];
+    }
+    const now = selected; use(null); selected = now; show();
+  }
+  function paint() {
+    if (!stroke) return;
+    const now = performance.now(), dt = Math.min(0.05, (now - stroke.last) / 1000 || 0.016); stroke.last = now;
+    if (mouse) {
+      const b = G.brush(land, stroke.tool, mouse.x, mouse.z, brush.radius, brush.strength, dt, stroke.from), a = stroke.box;
+      stroke.box = a ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : b;
+      landPictures(b); draw();
+    }
+    requestAnimationFrame(paint);
+  }
+  function endStroke() {
+    const s = stroke; stroke = null;
+    if (!s.box) return;
+    const h = land.h, k = land.s; land.h = s.h; land.s = s.s; const piece = land.cut(s.box); land.h = h; land.s = k;
+    remember(piece); show();
+  }
+  function endRun() {
+    const points = line.filter((p, i) => !i || Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) > 2); line = [];
+    if (points.length < 2) { draw(); return; }
+    if ((doc.runs || []).length >= M.MAX_RUNS) { alert(`A mountain can have ${M.MAX_RUNS} runs.`); return; }
+    if (land.height(...points[0]) < land.height(...points[points.length - 1])) points.reverse();        // drawn from the bottom up
+    const piece = G.carve(land, points, { width: run.width, depth: run.depth, surface: $("groomed").checked ? 1 : null });
+    remember(piece); (doc.runs ||= []).push(points);
+    if ($("ends").checked) {
+      const [a, b] = points, e = points[points.length - 1], c = points[points.length - 2], way = (p, q) => Math.round(Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI);
+      doc.starts = [{ x: a[0], z: a[1], rotation: way(a, b) }, ...doc.starts.slice(1)];
+      doc.finish = { ...doc.finish, x: e[0], z: e[1], rotation: way(c, e) };
+      $("ends").checked = false;
+    }
+    landPictures(piece.rect); use(null); show();
+  }
+  canvas.addEventListener("dblclick", () => { if (tool === "run" && line.length > 1) endRun(); });
+  $("dropRun").onclick = () => change(() => { doc.runs.pop(); });
+  $("rockSteep").onclick = () => { remember(land.cut([0, 0, land.cols, land.rows])); G.rockSteep(land, 38); landPictures(null); show(); };
+  $("steep").onclick = () => { steepness = !steepness; $("steep").classList.toggle("on", steepness); $("legend").hidden = !steepness; draw(); };
+  $("rideOn").onclick = () => { $("ride").hidden = !$("ride").hidden; $("rideOn").classList.toggle("on", !$("ride").hidden); show(); };
+  $("crouch").onchange = preview;
+  $("radius").oninput = () => { brush.radius = Number($("radius").value); showBrush(); draw(); };
+  $("strength").oninput = () => { brush.strength = Number($("strength").value); showBrush(); };
+  $("runWidth").oninput = () => { run.width = limit($("runWidth").valueAsNumber || 24, 4, 120); }; $("runDepth").oninput = () => { run.depth = limit($("runDepth").valueAsNumber || 0, 0, 20); };
+
+  // The ride down the first line, with what is placed on it.
+  function preview() {
+    const c = $("rideView"), k = window.devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext("2d"), css = n => getComputedStyle(document.documentElement).getPropertyValue(n);
+    const s = doc.starts[0], f = doc.finish, plan = (doc.runs || [])[0] || [[s.x, s.z], [f.x, f.z]], tris = [];
+    for (const it of doc.items) { const q = new M.Shapes(land); try { q.add(1, it); } catch { continue; } for (const t of q.ride) tris.push([t, Math.min(t[0][0], t[1][0], t[2][0]), Math.max(t[0][0], t[1][0], t[2][0]), Math.min(t[0][2], t[1][2], t[2][2]), Math.max(t[0][2], t[1][2], t[2][2])]); }
+    let last = 1e9;                     // a side of something, more than a step up, is ridden through
+    const height = (x, z) => {
+      const snowAt = land.height(limit(x, 0, land.wide), limit(z, 0, land.long)); let y = snowAt;
+      if (last === 1e9) last = snowAt;
+      for (const [[a, b, d], x0, x1, z0, z1] of tris) {
+        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+        const ux = b[0] - a[0], uz = b[2] - a[2], vx = d[0] - a[0], vz = d[2] - a[2], n = ux * vz - uz * vx; if (Math.abs(n) < 1e-9) continue;
+        const p = ((x - a[0]) * vz - (z - a[2]) * vx) / n, q = (ux * (z - a[2]) - uz * (x - a[0])) / n;
+        if (p >= -1e-5 && q >= -1e-5 && p + q <= 1.00002) { const h = a[1] + p * (b[1] - a[1]) + q * (d[1] - a[1]); if (h <= last + 0.7) y = Math.max(y, h); }
+      }
+      return last = y;
+    };
+    const r = lastRide = G.ride(G.curve(plan), height, (x, z) => land.surface(x, z), $("crouch").checked);
+    const lo = Math.min(...r.y), hi = Math.max(...r.y, ...r.path.map(p => p[1])), pad = 14 * k, X = d => pad + d / r.total * (w - 2 * pad), Y = y => h - pad - (y - lo) / Math.max(1, hi - lo) * (h - 2.4 * pad), V = v => h - pad - v / Math.max(30, r.top) * (h - 2.4 * pad);
+    const plot = (points, colour, wide) => { g.strokeStyle = colour; g.lineWidth = wide * k; g.beginPath(); points.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); };
+    plot(r.y.map((y, i) => [X(i * r.d), Y(y)]), css("--soft"), 1.5);
+    plot(r.speed.map((v, i) => [X(i * r.d), V(v)]), css("--good"), 1.2);
+    g.font = `${11 * k}px "Segoe UI", sans-serif`; g.fillStyle = css("--accent"); g.textAlign = "center";
+    for (const j of r.jumps) { plot(r.path.filter(p => p[0] >= j.from && p[0] <= j.to).map(([a, b]) => [X(a), Y(b)]), css("--accent"), 2.5); if (j.time > 0.6) g.fillText(`${Math.round(j.to - j.from)} m`, X((j.from + j.to) / 2), Math.max(10 * k, Y(r.y[Math.floor(j.from / r.d)]) - 8 * k)); }
+    const big = r.jumps.filter(j => j.time > 0.4), km = v => Math.round(v * 3.6);
+    $("rideText").textContent = `${Math.round(r.total)} m long, ${Math.round(hi - lo)} m down. ` + (r.stops !== null ? `The rider stops after ${Math.round(r.stops)} m: too flat there. ` : `About ${Math.round(r.time)} s to the finish. `) + `Top speed ${km(r.top)} km/h. ` +
+      (big.length ? `${big.length} jump${big.length > 1 ? "s" : ""}, the longest ${Math.round(Math.max(...big.map(j => j.to - j.from)))} m, the highest ${Math.max(...big.map(j => j.high)).toFixed(1)} m over the snow.` : "No jumps on the line.");
+  }
+
+  // ---- beginning, opening and keeping one ----
+  async function openBlank(next) {
+    const g = await G.Land.read(next.ground);
+    takeLand(g, { ...next, runs: next.runs || [], photos: next.photos || [], ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step } });
+  }
+  function takeLand(g, next) {
+    land = g; snow = g; levelRails = []; doc = next; past = []; future = []; selected = -1; pick(null); use(null);
+    landPictures(null);
+    cam.flat = false; $("mode").textContent = "Map"; cam.x = g.wide * 0.52; cam.z = g.long / 2; cam.y = g.height(cam.x, cam.z); cam.span = g.wide * 1.1; cam.dist = Math.max(g.wide, g.long) * 1.15; cam.yaw = Math.PI / 2; cam.pitch = 0.45;
+    $("level").dataset.open = doc.level; say(""); $("where").hidden = false; show();
+  }
+  $("newBlank").onclick = $("newBlank2").onclick = () => { $("newBox").showModal(); };
+  $("newBox").addEventListener("close", () => {
+    if ($("newBox").returnValue !== "make" || (!saved && !confirm("Leave the changes that aren't saved?"))) return;
+    const g = G.begin($("newSize").value, $("newShape").value, Number($("newSteep").value), $("newRough").checked), mid = round(g.long / 2, 1);
+    takeLand(g, { ...blank(), level: M.BLANK_LEVELS[0], creator: doc.creator, ground: { tilesX: g.tilesX, tilesZ: g.tilesZ, step: g.step },
+      starts: [{ x: round(g.wide - 40, 1), z: mid, rotation: -90 }], finish: { x: 80, z: mid, rotation: -90, width: 80, length: 40 }, runs: [], photos: [] });
+    saved = false; $("ends").checked = true;
+  });
+  const KEPT = "re-amped2-mountain-editor"; let keeping = 0;
+  function keep() {             // in this browser, two seconds after the last change
+    clearTimeout(keeping);
+    keeping = setTimeout(async () => { if (stroke) { keep(); return; } try { localStorage.setItem(KEPT, JSON.stringify({ at: Date.now(), text: await written() })); } catch { /* full, or not allowed: Save still works */ } }, 2000);
+  }
+  try {
+    const k = JSON.parse(localStorage.getItem(KEPT) || "null");
+    if (k) {
+      const m = JSON.parse(k.text), b = $("resume"); b.hidden = false; b.textContent = `Go on with ${m.name || "the mountain without a name"} (${new Date(k.at).toLocaleString()})`;
+      b.onclick = async () => { try { await openJson(new File([k.text], "kept.json")); saved = false; } catch (x) { alert(x.message); } };
+    }
+  } catch { /* nothing kept that can be read */ }
+
+  for (const id of Object.keys(G.SIZES)) { const o = document.createElement("option"); o.value = id; o.textContent = G.SIZES[id][0]; o.selected = id === "medium"; $("newSize").append(o); }
+  for (const [id, name] of Object.entries(G.SHAPES)) { const o = document.createElement("option"); o.value = id; o.textContent = name; o.selected = id === "valley"; $("newShape").append(o); }
+  const button = (box, text, t) => { const b = document.createElement("button"); b.textContent = text; b.dataset.tool = t; b.onclick = () => use(tool === t ? null : t); $(box).append(b); };
+  for (const [t, name] of Object.entries(G.BRUSHES)) button("brushes", name, t);
+  G.SURFACES.forEach((name, i) => button("surfaces", name, i));
+  for (const [t, name] of [["run", "Draw a run"], ["start", "Start"], ["finish", "Finish"], ["photo", "Photographer"]]) button("markers", name, t);
   for (const kind of Object.keys(M.KINDS)) {
-    const b = document.createElement("button"); b.textContent = NAMES[kind]; b.dataset.kind = kind;
-    b.onclick = () => pick(placing === kind ? null : kind); $("palette").append(b);
+    const b = document.createElement("button"); b.textContent = NAMES[kind]; b.dataset.kind = kind; if (kind === "lift") b.className = "forBlank";
+    b.onclick = () => pick(placing === kind ? null : kind); $(M.TILTED.includes(kind) ? "palette" : "scenery").append(b);
   }
   for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
     M.RANKS.forEach(r => field($(id), r[0].toUpperCase() + r.slice(1), doc[key][r], 1, 10000000, 1, v => { doc[key][r] = v; }));
   for (const k of ["name", "creator"]) $(k).addEventListener("input", () => change(() => { doc[k] = $(k).value; }));
-  window.mountainEditor = { openLevel, openJson, get doc() { return doc; }, cam, draw };      // for the page's own test
-  start(); show();
+  window.mountainEditor = { openLevel, openJson, written, use, brush, get doc() { return doc; }, get land() { return land; }, get ride() { return lastRide; }, get selected() { return selected; }, cam, draw };      // for the page's own test
+  start(); showBrush(); show();
 })();

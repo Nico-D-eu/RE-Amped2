@@ -18,11 +18,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "mods"))
+import blank as B  # noqa: E402
+import ground as G  # noqa: E402
 import mountain as M  # noqa: E402
 
 NODE = r"""
 const fs = require("fs"), M = require(process.argv[2]), job = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
-const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.rails.flat(2)];
+const G = require(require("path").join(require("path").dirname(process.argv[2]), "ground.js"));
+const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.rails.flat(2),
+  ...s.objects.flatMap(([, p, turn, k]) => [...p, turn, k]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
+const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); return 0; } catch { return 1; } };
 const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20) * Math.cos(z / 30) };
 (async () => {
   const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS };
@@ -31,6 +36,19 @@ const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20)
     const b = fs.readFileSync(file), t = new M.Terrain(await M.unzip(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), name));
     out.levels.push([t.tris.length / 9, points.map(p => t.height(...p))]);
   }
+  out.verdicts = await Promise.all(job.verdicts.map(async (m, i) => m && m.ground ? readable(m) : out.verdicts[i]));
+  // A ground written by the tool, read here, changed by every brush, and written.
+  const land = await G.Land.read(job.ground);
+  out.read = job.points.map(p => land.height(...p));
+  for (const tool of [...Object.keys(G.BRUSHES), 0, 1, 2, 3])
+    G.brush(land, tool, 200 + 60 * (typeof tool === "number" ? tool : 1), 190, 45, 0.7, 0.2, { x: 210, z: 180, y: land.height(210, 180), slope: land.slope(210, 180) });
+  G.carve(land, [[380, 100], [250, 150], [60, 120]], { width: 20 });
+  out.ground = await land.write();
+  const again = await G.Land.read(out.ground);
+  out.written = job.points.map(p => again.height(...p));
+  out.changed = land.h.reduce((n, v, i) => Math.max(n, Math.abs(v - again.h[i])), 0);
+  out.begins = [];
+  for (const size in G.SIZES) for (const shape in G.SHAPES) { const g = G.begin(size, shape, 28, true); out.begins.push([size + " " + shape, ...g.range(), await g.write()]); }
   fs.writeFileSync(process.argv[4], JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
 """
@@ -45,6 +63,47 @@ def good():
     s = {"low": 1000, "medium": 2000, "high": 3000}
     return {"format": M.FORMAT, "version": 1, "name": "Büyük Dağ, 2", "creator": "Ån Rider", "type": "regular",
             "level": "ML1", "proScores": dict(s), "photoScores": dict(s), "items": [{"kind": "jump", "x": 1, "z": 2}]}
+
+
+def ground():
+    c = 2 * G.TILE
+    return {"tilesX": 2, "tilesZ": 2, "step": 5, **B.encode(c, [
+        200 + 1.1 * (k % (c + 1)) + 9 * math.sin(k // (c + 1) / 7) for k in range((c + 1) * (c + 1))],
+        bytes((k // 9) % 4 for k in range(c * c)))}
+
+
+def blank():
+    return {**good(), "level": "NZ1", "items": [], "ground": ground(), "starts": [{"x": 380, "z": 100, "rotation": -90}],
+            "finish": {"x": 60, "z": 100}, "runs": [[[380, 100], [60, 100]]], "photos": [{"x": 200, "z": 120}]}
+
+
+def bad_ground():
+    def but(what, **new):
+        return "blank: " + what, {**blank(), **new}
+    g = ground()
+    yield but("on a level with trees", level="ML1")
+    yield but("no ground", ground=None)
+    for what, new in (("tiles", {"tilesX": 1}), ("half a tile", {"tilesX": 2.5}), ("too many tiles", {"tilesX": 13, "tilesZ": 13}),
+                      ("step", {"step": 1}), ("extra", {"file": "x"}), ("not text", {"heights": 5}), ("not base64", {"heights": "<b>"}),
+                      ("not packed", {"heights": "AAAA"}), ("too short", {"heights": g["surfaces"]}),
+                      ("too long", {"surfaces": g["heights"]}), ("surface", {"surfaces": B.pack(bytes([9]) * 6400)})):
+        yield but("ground " + what, ground={**g, **new})
+    yield but("no start", starts=[])
+    yield but("five starts", starts=blank()["starts"] * 5)
+    yield but("start outside", starts=[{"x": 401, "z": 1}])
+    yield but("start with more", starts=[{"x": 100, "z": 100, "id": "x"}])
+    yield but("no finish", finish=None)
+    yield but("huge finish", finish={"x": 60, "z": 100, "width": 4000})
+    yield but("a line of one point", runs=[[[1, 2]]])
+    yield but("a line of names", runs=[[["a", 2], [3, 4]]])
+    yield but("photographer", photos=[{"x": 100}])
+    yield but("half a style", items=[{"kind": "banner", "x": 90, "z": 90, "style": 1.5}])
+    yield but("seven lifts", items=[{"kind": "lift", "x": 90, "z": 90, "length": 60}] * 7)
+    yield but("a banner with a pitch", items=[{"kind": "banner", "x": 90, "z": 90, "pitch": 5}])
+
+
+def lift_on_a_level():
+    return {**good(), "items": [{"kind": "lift", "x": 90, "z": 90}]}
 
 
 def bad():
@@ -84,8 +143,10 @@ def main():
     items = []
     for kind, sizes in M.KINDS.items():
         base = {"kind": kind, "x": 12.5, "z": -40.25, "rotation": 37, "lift": 0.3}
-        items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[2] * 1.2 for k, v in sizes.items() if k != "curve"}}]
-    wrong = list(bad())
+        items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[1] if k in M.WHOLE else v[2] * 1.2 for k, v in sizes.items() if k != "curve"},
+                   **({"pitch": -7} if kind in M.TILTED else {})}]
+    wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level())]
+    check_points = [[x * 7.3 + 1, z * 6.1 + 2] for x in range(54) for z in range(64)]
     levels = []
     for name in M.LEVELS + M.LATER:
         p = ROOT / "game" / "Levels" / name / (name + ".gfx")
@@ -99,7 +160,7 @@ def main():
         d = Path(d)
         (d / "run.js").write_text(NODE, "utf-8")
         (d / "job.json").write_text(json.dumps({
-            "verdicts": [good()] + [m for _, m in wrong], "shapes": items,
+            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ground": ground(), "points": check_points,
             "levels": [[str(p), n + ".pgf", pts] for p, n, _, pts in levels]}), "utf-8")
         subprocess.run(["node", str(d / "run.js"), str(HERE / "mountain.js"), str(d / "job.json"), str(d / "out.json")],
                        check=True)
@@ -120,9 +181,19 @@ def main():
         s = M.Shapes(Slope())
         s.add(1, it)
         py = ([v for t, _, _ in s.show for p in t for v in p] + [v for t in s.ride for p in t for v in p]
-              + [v for r in s.rails for p in r for v in p])
+              + [v for r in s.rails for p in r for v in p]
+              + [v for _, p, turn, k in s.objects for v in (*p, turn, k)]
+              + [v for line, kind in s.lifts for v in [q for p in line for q in p] + [kind]])
         corners += len(py) // 3
         check(len(py) == len(js) and all(abs(a - b) < 1e-6 for a, b in zip(py, js)), "the shapes differ: %s" % it)
+    check(M.problems(blank()) == [] and out["verdicts"][-1] == 0, "a good blank mountain is refused: %s" % M.problems(blank()))
+    for what, text, heights in (("read", ground(), out["read"]), ("written", out["ground"], out["written"])):
+        slope = B.Slope(text)
+        check(all(abs(slope.height(*p) - B.FLOOR - h) < 0.001 for p, h in zip(check_points, heights)), "the ground differs: " + what)
+    check(out["changed"] <= B.UNIT * 0.51, "a ground loses %g m when it is saved" % out["changed"])
+    for name, lo, hi, text in out["begins"]:
+        s = B.Slope(text)
+        check(lo > 1 and hi < 1300 and abs(s.hi - B.FLOOR - hi) < 0.02, "the first shape %s: %g to %g m" % (name, lo, hi))
     for (_, name, t, pts), (count, heights) in zip(levels, out["levels"]):
         check(count == len(t.tris), "%s: %d triangles here, %d on the page" % (name, len(t.tris), count))
         for p, js in zip(pts, heights):

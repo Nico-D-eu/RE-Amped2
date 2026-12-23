@@ -26,7 +26,14 @@ button.on, button.main { background:var(--accent); color:var(--accent-ink); bord
 label { display:block; margin-bottom:9px; color:var(--soft); font-size:12.5px; }
 input, select { font:inherit; width:100%; margin-top:2px; padding:5px 8px; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; }
 .three { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
-#palette { display:grid; grid-template-columns:1fr 1fr; gap:6px; } #palette button { text-align:left; }
+.tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .tools button { text-align:left; padding:5px 9px; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .tick { display:flex; gap:7px; align-items:center; } .tick input { width:auto; margin:0; }
+input[type=range] { padding:0; accent-color:var(--accent); } output { float:right; color:var(--ink); font-variant-numeric:tabular-nums; }
+.off { opacity:.45; pointer-events:none; }
+body:not(.blank) .forBlank { display:none; }
+#ride { position:absolute; left:10px; right:10px; bottom:44px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 12px; } #ride p { margin:0; } #rideView { width:100%; height:130px; display:block; margin:6px 0; }
+#legend { position:absolute; right:10px; top:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 10px; display:flex; gap:12px; font-size:12.5px; } #legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--c); margin-right:5px; }
+dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:20px 24px; min-width:320px; } dialog::backdrop { background:rgba(10,16,22,.45); } dialog h2 { font-size:16px; }
 #stage { position:relative; min-width:0; min-height:0; }
 #view { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
 #hello { position:absolute; inset:0; display:grid; place-items:center; padding:24px; }
@@ -46,30 +53,52 @@ input, select { font:inherit; width:100%; margin-top:2px; padding:5px 8px; color
 <body>
 <header>
   <h1>Mountain editor</h1>
+  <button id="newBlank">New blank mountain…</button>
   <label class="file" style="margin:0;font-size:14px">Open level…<input id="openLevel" type="file" multiple accept=".gfx,.res"></label>
   <label class="file" style="margin:0;font-size:14px">Open mountain…<input id="openJson" type="file" accept=".json"></label>
   <button id="save" class="main">Save mountain</button>
   <span class="gap"></span>
   <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+  <button id="steep" class="forBlank" title="G">Steepness</button><button id="rideOn" class="forBlank" title="P">Ride preview</button>
   <button id="mode" title="M">3D view</button>
 </header>
 <aside id="left">
-  <section><h2>Place</h2><div id="palette"></div>
+  <section class="forBlank"><h2>Shape the mountain</h2><div id="brushes" class="tools"></div>
+    <h2 style="margin-top:12px">Paint</h2><div id="surfaces" class="tools"></div>
+    <div id="brushBox" class="off" style="margin-top:10px"><label>Size <output id="radiusText"></output><input id="radius" type="range" min="3" max="200" step="1"></label>
+      <label id="strengthBox">Strength <output id="strengthText"></output><input id="strength" type="range" min="0.05" max="1" step="0.05"></label></div>
+    <p class="hint" id="toolHint"></p>
+    <button id="rockSteep" title="Everything steeper than 38 degrees">Rock where it's steep</button></section>
+  <section class="forBlank"><h2>Runs and marks</h2><div id="markers" class="tools"></div>
+    <div id="runBox" hidden style="margin-top:10px"><div class="two"><label>Width (m)<input id="runWidth" type="number" min="4" max="120" value="24"></label><label>Depth (m)<input id="runDepth" type="number" min="0" max="20" step="0.5" value="1"></label></div>
+      <label class="tick"><input id="groomed" type="checkbox" checked> Groom it</label><label class="tick"><input id="ends" type="checkbox" checked> Put the start and the finish at its ends</label></div>
+    <p class="hint" id="marksList"></p><button id="dropRun">Remove the last run line</button></section>
+  <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
     <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
   <section><h2>Placed</h2><ul id="list"></ul><p class="hint" id="budget"></p></section>
   <section><h2>Moving around</h2>
-    <p class="hint">Drag: move the map, or turn in 3D (right button or Shift: move). Wheel: zoom. Drag a thing to move it. R and Shift+R turn it, Delete removes it, F goes to it.</p></section>
+    <p class="hint">Drag: move the map, or turn in 3D (right button or Shift: move). Wheel: zoom. Drag a thing to move it. R and Shift+R turn it, Delete removes it, F goes to it, the arrow keys nudge it.</p>
+    <p class="hint">With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and wheel pitches it, Ctrl+Shift and wheel raises it. Ctrl+D copies it.</p></section>
 </aside>
 <main id="stage">
   <canvas id="view" tabindex="0" aria-label="The slope"></canvas>
   <div id="hello"><div>
-    <p><b>Open a level from your own copy of the game to start.</b></p>
-    <p>In the game folder, go to <code>Levels</code>, then the level (for example <code>ML1</code>), and choose its <code>.gfx</code> file. Choose the <code>.res</code> file as well to see the level's own rails.</p>
+    <p><b>Start with a blank mountain, or on one of the game's slopes.</b></p>
+    <div class="row" style="margin-bottom:14px"><button id="newBlank2" class="main">New blank mountain…</button><button id="resume" hidden></button></div>
+    <p>For one of the game's slopes, use <i>Open level…</i>. In your game folder, go to <code>Levels</code>, then the level (for example <code>ML1</code>), and choose its <code>.gfx</code> file. Choose the <code>.res</code> file as well to see the level's own rails.</p>
     <p id="helloNote">Everything stays on this computer. A saved mountain holds names, goals and placements, and nothing from the game.</p>
   </div></div>
   <div id="where" hidden></div>
+  <div id="legend" hidden><span style="--c:#bfccd9">under 8°</span><span style="--c:#73c780">8–16°</span><span style="--c:#599eeb">16–25°</span><span style="--c:#e66152">25–35°</span><span style="--c:#383842">steeper</span></div>
+  <div id="ride" hidden><label class="tick" style="float:right"><input id="crouch" type="checkbox"> Crouching (A held)</label><p id="rideText"></p><canvas id="rideView" aria-label="The ride: height, speed and jumps"></canvas><p class="hint">Grey: the snow. Green: speed. Orange: in the air. Along the first run line without tricks. A turn costs speed, and so the real ride is a little slower.</p></div>
+  <dialog id="newBox"><form method="dialog"><h2>New blank mountain</h2>
+    <label>Size<select id="newSize"></select></label><label>Shape<select id="newShape"></select></label>
+    <label>Steepness<select id="newSteep"><option value="12">Gentle, 12°</option><option value="19" selected>Medium, 19°</option><option value="27">Steep, 27°</option></select></label>
+    <label class="tick"><input id="newRough" type="checkbox" checked> Natural bumps</label>
+    <div class="row"><button value="make" class="main">Make it</button><button value="no">Cancel</button></div></form></dialog>
 </main>
 <aside id="right">
+  <section id="markBox" hidden><h2 id="markTitle"></h2><div id="markFields"></div><p class="hint" id="markHint"></p><div class="row" style="margin-top:8px"><button id="markDel">Remove</button></div></section>
   <section id="itemBox" hidden><h2 id="itemTitle"></h2><canvas id="side" aria-label="Side view"></canvas><p class="hint">From the side: the snow, and what you placed.</p>
     <div id="fields" style="margin-top:10px"></div>
     <div class="row"><button id="copy">Duplicate</button><button id="downhill">Face downhill</button><button id="del">Remove</button></div></section>
@@ -83,6 +112,7 @@ input, select { font:inherit; width:100%; margin-top:2px; padding:5px 8px; color
     <div class="row" style="margin-top:8px"><button id="submit">Copy and submit…</button></div>
     <p class="hint">Copies the mountain and opens the form on GitHub, mostly filled in. Paste the mountain into it.</p></section>
 </aside>
+<script src="ground.js"></script>
 <script src="mountain.js"></script>
 <script src="editor.js"></script>
 </body>
