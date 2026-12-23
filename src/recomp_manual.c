@@ -696,6 +696,19 @@ void sub_00040B20(void)
 }
 
 /*
+ * 0x00040C40: how far a ball gets on its way through the level, its walls and
+ * its trees, and what stops it. The rider's body asks this each frame.
+ * Wrapped so that what stands on a player-made mountain does too (mountain.c).
+ */
+extern void sub_00040C40_gen(void);
+extern void amped2_sweep_query(void (*level_query)(void));
+
+void sub_00040C40(void)
+{
+    amped2_sweep_query(sub_00040C40_gen);
+}
+
+/*
  * 0x002CDE60: XMV's GetNextFrame(decoder, ?, PXMVSTATUS, ?), stdcall 16.
  * AMPED2_XMV_TRACE=1: the decoder's packet state before the call and the
  * status after, for the first calls and on every change -- why a movie

@@ -26,10 +26,24 @@
  * what the ground is made of; they stay as the level's own answer has them,
  * so a jump rides and sounds like the snow it stands on.
  *
+ * What a rider runs into is a third question, how far a ball gets on its way:
+ *
+ *   0x00040C40  (ray, radius, layers, hit, ?), eax = level, ebx = &how far
+ *
+ * The game asks it for the rider's body each frame and does the rest itself:
+ * a brush, a push or a crash, by how hard it was. mountain.bin has a second
+ * list for it, what is solid: the sides of the jumps, vehicles, posts.
+ *
  * mountain.bin, little-endian: "A2MT", u32 version (2), the level's name (4
  * bytes: "ML1"), the mountain's (44 bytes, Latin-1), the level's box as its
- * collision tree has it (6 floats), u32 triangle count, then per triangle three vertices of 3 floats, clockwise or
- * not. The box alone doesn't tell the level: ML1 and ML2 are the same slope,
+ * collision tree has it (6 floats), u32 triangle count, then per triangle
+ * three vertices of 3 floats, clockwise or not. Then the same again for what
+ * is solid, each counter-clockwise from the outside and followed by the
+ * game's number for what it is made of (u32). Last a count and the places (3
+ * floats) of the vehicles that aren't in their own size. A file may end
+ * before what is solid, and a game that doesn't know of it stops reading
+ * there.
+ * The box alone doesn't tell the level: ML1 and ML2 are the same slope,
  * and so are the other pairs. So the level is the one whose files the game
  * opened last, and the box only says that the pack fits this copy of it.
  */
@@ -48,23 +62,30 @@
 
 #define MTN_MAX_FILES 64
 #define MTN_MAX_TRIS  20000
+#define MTN_MAX_SOLID 60000
+#define MTN_MAX_SIZED 300
 #define MTN_VERTEX    28            /* the level's vertex: position, normal, colour */
 #define MTN_STEP      0.9f          /* how far below a surface the rider may be and still ride onto it */
 #define MTN_CELL      16.0f
 #define MTN_HASH      1024
 
-typedef struct { float v[3][3]; float n[3]; float lo[2], hi[2]; } MtnTri;
+typedef struct { float v[3][3]; float n[3]; float lo[2], hi[2]; uint32_t of; } MtnTri;
 typedef struct {
-    char id[56];                    /* the pack, without "mountain-" */
-    char level[4];
-    char name[44];                  /* Latin-1, for the screens in the level */
-    float box[6];
     int count;
     MtnTri *tri;
     int *next_buf;                  /* grid: head per bucket, (triangle, next) pairs */
     int head[MTN_HASH];
     int links, links_max;
-    uint32_t guest;                 /* the vertices, in guest memory */
+} MtnTris;
+typedef struct {
+    char id[56];                    /* the pack, without "mountain-" */
+    char level[4];
+    char name[44];                  /* Latin-1, for the screens in the level */
+    float box[6];
+    MtnTris ride, solid;
+    uint32_t sized;                 /* vehicles not in their own size, and where */
+    float (*sized_at)[3];
+    uint32_t guest;                 /* the vertices of what is ridden, in guest memory */
 } Mountain;
 
 static Mountain s_mtn[MTN_MAX_FILES];
@@ -115,7 +136,7 @@ static unsigned cell_hash(int cx, int cz)
     return ((unsigned)cx * 73856093u ^ (unsigned)cz * 19349663u) % MTN_HASH;
 }
 
-static int grid_add(Mountain *m, int t)
+static int grid_add(MtnTris *m, int t)
 {
     const MtnTri *q = &m->tri[t];
     int x0 = (int)floorf(q->lo[0] / MTN_CELL), x1 = (int)floorf(q->hi[0] / MTN_CELL);
@@ -141,35 +162,20 @@ static int grid_add(Mountain *m, int t)
     return 1;
 }
 
-/* A pack's mountain.bin, at start-up. */
-static void mountain_add(const char *pack)
+/* One of the file's two lists. solid: with what each is made of, and walls. */
+static int read_tris(FILE *f, MtnTris *m, uint32_t most, int solid)
 {
-    char path[160];
-    FILE *f;
-    Mountain *m = &s_mtn[s_count];
-    char magic[4];
-    uint32_t version = 0, count = 0, i;
+    uint32_t count = 0, i;
     int k, j;
 
-    snprintf(path, sizeof path, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "mountain.bin", pack);
-    if (s_count == MTN_MAX_FILES || strlen(pack + 9) >= sizeof m->id || !(f = fopen(path, "rb")))
-        return;
-    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "A2MT", 4) != 0
-        || fread(&version, 4, 1, f) != 1 || version != 2
-        || fread(m->level, 1, 4, f) != 4 || m->level[3] != 0
-        || fread(m->name, 1, sizeof m->name, f) != sizeof m->name || m->name[sizeof m->name - 1] != 0
-        || fread(m->box, 4, 6, f) != 6
-        || fread(&count, 4, 1, f) != 1 || count > MTN_MAX_TRIS) {
-        fprintf(stderr, "  [MOUNTAIN] %s: not a mountain file this version reads\n", path);
-        fclose(f);
-        return;
-    }
     memset(m->head, 0xFF, sizeof m->head);
+    if (fread(&count, 4, 1, f) != 1 || count > most)
+        return 0;
     m->tri = (MtnTri *)calloc(count + 1, sizeof(MtnTri));
     for (i = 0; m->tri && i < count; i++) {
         MtnTri *t = &m->tri[m->count];
         float a[3], b[3], len;
-        if (fread(t->v, 4, 9, f) != 9)
+        if (fread(t->v, 4, 9, f) != 9 || (solid && fread(&t->of, 4, 1, f) != 1))
             break;
         for (k = 0; k < 9 && isfinite(t->v[k / 3][k % 3]) && fabsf(t->v[k / 3][k % 3]) < 1e5f; k++)
             ;
@@ -183,11 +189,11 @@ static void mountain_add(const char *pack)
         t->n[1] = a[2] * b[0] - a[0] * b[2];
         t->n[2] = a[0] * b[1] - a[1] * b[0];
         len = sqrtf(t->n[0] * t->n[0] + t->n[1] * t->n[1] + t->n[2] * t->n[2]);
-        /* Walls and slivers can't be stood on. */
-        if (!(len > 1e-6f) || fabsf(t->n[1]) / len < 0.02f)
+        /* Slivers are nothing, and walls can't be stood on. */
+        if (!(len > 1e-6f) || (!solid && fabsf(t->n[1]) / len < 0.02f))
             continue;
         for (k = 0; k < 3; k++)
-            t->n[k] /= t->n[1] < 0 ? -len : len;
+            t->n[k] /= !solid && t->n[1] < 0 ? -len : len;
         for (j = 0; j < 2; j++) {
             t->lo[j] = fminf(t->v[0][j * 2], fminf(t->v[1][j * 2], t->v[2][j * 2]));
             t->hi[j] = fmaxf(t->v[0][j * 2], fmaxf(t->v[1][j * 2], t->v[2][j * 2]));
@@ -195,17 +201,57 @@ static void mountain_add(const char *pack)
         if (grid_add(m, m->count))
             m->count++;
     }
-    fclose(f);
     /* None at all is fine: the ground of a blank mountain is the level's own. */
-    if (!m->count && count) {
-        free(m->tri);
-        free(m->next_buf);
+    return m->count || !count;
+}
+
+static int more(FILE *f)
+{
+    int c = fgetc(f);
+    return c != EOF && ungetc(c, f) != EOF;
+}
+
+static int read_sized(FILE *f, Mountain *m)
+{
+    if (fread(&m->sized, 4, 1, f) != 1 || m->sized > MTN_MAX_SIZED)
+        return 0;
+    m->sized_at = calloc(m->sized + 1, sizeof *m->sized_at);
+    return m->sized_at && fread(m->sized_at, sizeof *m->sized_at, m->sized, f) == m->sized;
+}
+
+/* A pack's mountain.bin, at start-up. */
+static void mountain_add(const char *pack)
+{
+    char path[160];
+    FILE *f;
+    Mountain *m = &s_mtn[s_count];
+    char magic[4];
+    uint32_t version = 0;
+
+    snprintf(path, sizeof path, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "mountain.bin", pack);
+    if (s_count == MTN_MAX_FILES || strlen(pack + 9) >= sizeof m->id || !(f = fopen(path, "rb")))
+        return;
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "A2MT", 4) != 0
+        || fread(&version, 4, 1, f) != 1 || version != 2
+        || fread(m->level, 1, 4, f) != 4 || m->level[3] != 0
+        || fread(m->name, 1, sizeof m->name, f) != sizeof m->name || m->name[sizeof m->name - 1] != 0
+        || fread(m->box, 4, 6, f) != 6
+        || !read_tris(f, &m->ride, MTN_MAX_TRIS, 0)
+        || (more(f) && (!read_tris(f, &m->solid, MTN_MAX_SOLID, 1) || !read_sized(f, m)))) {
+        fprintf(stderr, "  [MOUNTAIN] %s: not a mountain file this version reads\n", path);
+        fclose(f);
+        free(m->ride.tri);
+        free(m->ride.next_buf);
+        free(m->solid.tri);
+        free(m->solid.next_buf);
+        free(m->sized_at);
         memset(m, 0, sizeof *m);
         return;
     }
+    fclose(f);
     snprintf(m->id, sizeof m->id, "%s", pack + 9);
     s_trace = getenv("AMPED2_MOUNTAIN_TRACE") != NULL;
-    fprintf(stderr, "  [MOUNTAIN] %s: %s, %d triangles\n", path, m->level, m->count);
+    fprintf(stderr, "  [MOUNTAIN] %s: %s, %d triangles to ride, %d solid\n", path, m->level, m->ride.count, m->solid.count);
     if (!s_count++) {
         s_prev_hook = g_xbox_path_hook;
         g_xbox_path_hook = on_path;
@@ -394,7 +440,7 @@ static Mountain *mountain_for(uint32_t set)
         return NULL;
     last = &s_mtn[s_on];
     last_nodes = nodes;
-    fprintf(stderr, "  [MOUNTAIN] this level has a mountain: %d triangles\n", last->count);
+    fprintf(stderr, "  [MOUNTAIN] this level has a mountain: %d triangles\n", last->ride.count + last->solid.count);
     return last;
 }
 
@@ -407,17 +453,17 @@ static int guest_vertices(Mountain *m)
     uint32_t p;
     int i, j, k;
 
-    if (m->guest || !m->count)
+    if (m->guest || !m->ride.count)
         return m->guest > 1;
-    p = xbox_HeapAlloc((uint32_t)m->count * 3 * MTN_VERTEX, 16);
+    p = xbox_HeapAlloc((uint32_t)m->ride.count * 3 * MTN_VERTEX, 16);
     m->guest = p ? p : 1;
     if (!p)
         return 0;
-    for (i = 0; i < m->count; i++)
+    for (i = 0; i < m->ride.count; i++)
         for (j = 0; j < 3; j++, p += MTN_VERTEX) {
             for (k = 0; k < 3; k++) {
-                MEMF(p + 4 * k) = m->tri[i].v[j][k];
-                MEMF(p + 12 + 4 * k) = m->tri[i].n[k];
+                MEMF(p + 4 * k) = m->ride.tri[i].v[j][k];
+                MEMF(p + 12 + 4 * k) = m->ride.tri[i].n[k];
             }
             MEM32(p + 24) = 0;
         }
@@ -426,7 +472,7 @@ static int guest_vertices(Mountain *m)
 
 /* Every surface at x, z: the highest (feet == NULL), or the best to ride for
  * someone at *feet. Returns the triangle, or -1. */
-static int find_surface(const Mountain *m, float x, float z, const float *feet,
+static int find_surface(const MtnTris *m, float x, float z, const float *feet,
                         float *y, float *u, float *w)
 {
     int l = m->head[cell_hash((int)floorf(x / MTN_CELL), (int)floorf(z / MTN_CELL))];
@@ -458,11 +504,38 @@ static int find_surface(const Mountain *m, float x, float z, const float *feet,
     return best;
 }
 
+/* A hit's three corners, for a triangle that is counter-clockwise from the
+ * side it is hit on when flip is 0. Which way round the game wants them, the
+ * game says: its own normal for the first. n is the triangle's. */
+static void hit_corners(uint32_t hit, uint32_t v, const float n[3], int flip)
+{
+    static int turned = -1;
+
+    MEM8(hit + 0x38) = 0;
+    MEM32(hit + 0x3C) = 0;
+    MEM32(hit + 0x10) = v;
+    if (turned < 0) {
+        uint32_t eax = g_eax, ebx = g_ebx, ecx = g_ecx, edx = g_edx, esi = g_esi, edi = g_edi, esp = g_esp;
+        uint32_t out;
+        MEM32(hit + 0x14) = v + (flip ? 2 : 1) * MTN_VERTEX;
+        MEM32(hit + 0x18) = v + (flip ? 1 : 2) * MTN_VERTEX;
+        g_esp -= 16; out = g_esp;
+        g_eax = hit; g_edi = out;
+        g_esp -= 4; MEM32(g_esp) = 0;
+        sub_000411C0();
+        turned = MEMF(out) * n[0] + MEMF(out + 4) * n[1] + MEMF(out + 8) * n[2] < 0;
+        g_eax = eax; g_ebx = ebx; g_ecx = ecx; g_edx = edx; g_esi = esi; g_edi = edi; g_esp = esp;
+    }
+    if (turned)
+        flip = !flip;
+    MEM32(hit + 0x14) = v + (flip ? 2 : 1) * MTN_VERTEX;
+    MEM32(hit + 0x18) = v + (flip ? 1 : 2) * MTN_VERTEX;
+}
+
 static void fill_hit(const Mountain *m, int t, float u, float w, uint32_t hit, int fresh)
 {
-    static int turned = -1;             /* which way round the game winds its triangles */
     uint32_t v = m->guest + (uint32_t)t * 3 * MTN_VERTEX;
-    const MtnTri *q = &m->tri[t];
+    const MtnTri *q = &m->ride.tri[t];
     float ax = q->v[1][0] - q->v[0][0], az = q->v[1][2] - q->v[0][2];
     float bx = q->v[2][0] - q->v[0][0], bz = q->v[2][2] - q->v[0][2];
     int up = az * bx - ax * bz > 0;     /* counter-clockwise from above */
@@ -474,30 +547,10 @@ static void fill_hit(const Mountain *m, int t, float u, float w, uint32_t hit, i
         MEM32(hit) = 1;
         MEM32(hit + 0xC) = 0xFFFFFFFFu;
     }
-    if (turned < 0) {
-        uint32_t eax = g_eax, ebx = g_ebx, ecx = g_ecx, edx = g_edx, esi = g_esi, edi = g_edi, esp = g_esp;
-        uint32_t out;
-        MEM32(hit + 0x10) = v;
-        MEM32(hit + 0x14) = v + (up ? 1 : 2) * MTN_VERTEX;
-        MEM32(hit + 0x18) = v + (up ? 2 : 1) * MTN_VERTEX;
-        MEM8(hit + 0x38) = 0;
-        MEM32(hit + 0x3C) = 0;
-        g_esp -= 16; out = g_esp;
-        g_eax = hit; g_edi = out;
-        g_esp -= 4; MEM32(g_esp) = 0;
-        sub_000411C0();
-        turned = MEMF(out + 4) < 0;
-        g_eax = eax; g_ebx = ebx; g_ecx = ecx; g_edx = edx; g_esi = esi; g_edi = edi; g_esp = esp;
-    }
-    if (turned)
-        up = !up;
-    MEM32(hit + 0x10) = v;
-    MEM32(hit + 0x14) = v + (up ? 1 : 2) * MTN_VERTEX;
-    MEM32(hit + 0x18) = v + (up ? 2 : 1) * MTN_VERTEX;
+    hit_corners(hit, v, q->n, !up);
+    up = MEM32(hit + 0x14) == v + MTN_VERTEX;
     MEMF(hit + 0x2C) = up ? u : w;
     MEMF(hit + 0x30) = up ? w : u;
-    MEM8(hit + 0x38) = 0;
-    MEM32(hit + 0x3C) = 0;
 }
 
 /* ---- things that follow the slope, and their size -------------------------- */
@@ -618,7 +671,7 @@ void amped2_ground_query(void (*level_query)(void), int nearest)
     level_query();
     if (!m)
         return;
-    t = find_surface(m, x, z, nearest ? &y0 : NULL, &y, &u, &w);
+    t = find_surface(&m->ride, x, z, nearest ? &y0 : NULL, &y, &u, &w);
     if (t < 0)
         return;
     found = (g_eax & 0xFF) != 0;
@@ -640,5 +693,196 @@ void amped2_ground_query(void (*level_query)(void), int nearest)
     MEMF(pt + 4) = y;
     if (hit)
         fill_hit(m, t, u, w, hit, !found);
+    g_eax = (g_eax & 0xFFFFFF00u) | 1;
+}
+
+/* ---- things to run into ----------------------------------------------------- */
+
+/* When a point on its way from o along d (which is all of the way: 1) comes
+ * within r of the line from a to b: earlier than *t, or 0. */
+static int meet_edge(const float *o, const float *d, float r, const float *a, const float *b, float *t)
+{
+    float e[3], w[3], ee = 0, ew = 0, ed = 0, ww = 0, wd = 0, dd = 0, qa, qb, qc, disc, at, s;
+    int k;
+
+    for (k = 0; k < 3; k++) {
+        e[k] = b[k] - a[k];
+        w[k] = o[k] - a[k];
+        ee += e[k] * e[k]; ew += e[k] * w[k]; ed += e[k] * d[k];
+        ww += w[k] * w[k]; wd += w[k] * d[k]; dd += d[k] * d[k];
+    }
+    if (!(ee > 1e-10f))
+        return 0;
+    /* The line without its ends first. */
+    qa = dd - ed * ed / ee; qb = wd - ew * ed / ee; qc = ww - ew * ew / ee - r * r;
+    if (qc <= 0) {
+        at = 0;
+    } else {
+        disc = qb * qb - qa * qc;
+        if (!(qa > 1e-10f) || qb >= 0 || disc < 0)
+            return 0;
+        at = (-qb - sqrtf(disc)) / qa;
+    }
+    s = (ew + at * ed) / ee;
+    if (s < 0 || s > 1) {                   /* then the end it goes by */
+        if (s > 1) {
+            ww += ee - 2 * ew;
+            wd -= ed;
+        }
+        qc = ww - r * r;
+        if (qc <= 0) {
+            at = 0;
+        } else {
+            disc = wd * wd - dd * qc;
+            if (!(dd > 1e-10f) || wd >= 0 || disc < 0)
+                return 0;
+            at = (-wd - sqrtf(disc)) / dd;
+        }
+    }
+    if (at >= *t)
+        return 0;
+    *t = at;
+    return 1;
+}
+
+/* The same for a triangle, from its outside alone: a rider who is in
+ * something can always get out of it. */
+static int meet_tri(const MtnTri *q, const float *o, const float *d, float r, float *t)
+{
+    float dn = 0, off = 0, at, p[3];
+    int k, in = 1;
+
+    for (k = 0; k < 3; k++) {
+        dn += d[k] * q->n[k];
+        off += (o[k] - q->v[0][k]) * q->n[k];
+    }
+    if (dn > -1e-6f || off < 0 || off + dn > r)
+        return 0;
+    at = off > r ? (off - r) / -dn : 0;
+    if (at >= *t)
+        return 0;
+    for (k = 0; k < 3; k++)
+        p[k] = o[k] + d[k] * at - q->n[k] * (off + dn * at);
+    for (k = 0; k < 3 && in; k++) {
+        const float *a = q->v[k], *b = q->v[(k + 1) % 3];
+        float e[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+        float w[3] = { p[0] - a[0], p[1] - a[1], p[2] - a[2] };
+        in = (e[1] * w[2] - e[2] * w[1]) * q->n[0] + (e[2] * w[0] - e[0] * w[2]) * q->n[1]
+           + (e[0] * w[1] - e[1] * w[0]) * q->n[2] >= 0;
+    }
+    if (in) {
+        *t = at;
+        return 1;
+    }
+    for (in = 0, k = 0; k < 3; k++)
+        in |= meet_edge(o, d, r, q->v[k], q->v[(k + 1) % 3], t);
+    return in;
+}
+
+#define SOLID_LAYER 4                   /* the level's walls and rocks */
+#define SOLID_KEPT  64
+
+/* A solid triangle's corners in guest memory, for a hit to point at: those of
+ * the last few hits, as the game keeps a hit no longer than a frame. */
+static uint32_t solid_vertices(const MtnTri *q)
+{
+    static uint32_t room, next;
+    uint32_t p;
+    int j, k;
+
+    if (!room && !(room = xbox_HeapAlloc(SOLID_KEPT * 3 * MTN_VERTEX, 16)))
+        return 0;
+    p = room + next++ % SOLID_KEPT * 3 * MTN_VERTEX;
+    for (j = 0; j < 3; j++) {
+        for (k = 0; k < 3; k++) {
+            MEMF(p + j * MTN_VERTEX + 4 * k) = q->v[j][k];
+            MEMF(p + j * MTN_VERTEX + 12 + 4 * k) = q->n[k];
+        }
+        MEM32(p + j * MTN_VERTEX + 24) = 0;
+    }
+    return p;
+}
+
+/* A vehicle's own shape in the level set only fits a model in its own size: a
+ * point is taken into its frame by the matrix's rows, and the length of the
+ * rows is left in. mountain.bin has shapes that fit, so the game's get no
+ * layers and are passed over. A set has its count first and its groups
+ * from +0xC; a group a count and at +0xC its shapes, 0x48 bytes each: +0x30
+ * the matrix (the place in the fourth row), +0x34 the layers, bit 0 of +0x3E
+ * that it has a matrix. */
+static void drop_sized(const Mountain *m, uint32_t set)
+{
+    uint32_t i, k, n;
+
+    for (i = 0; i < MEM32(set); i++) {
+        uint32_t group = MEM32(set + 0xC + 4 * i), e = MEM32(group + 0xC);
+        for (k = 0; k < MEM32(group); k++, e += 0x48) {
+            uint32_t at = MEM32(e + 0x30) + 0x30;
+            if (!(MEM8(e + 0x3E) & 1) || !MEM32(e + 0x34))
+                continue;
+            for (n = 0; n < m->sized; n++)
+                if (fabsf(MEMF(at) - m->sized_at[n][0]) < 0.02f && fabsf(MEMF(at + 4) - m->sized_at[n][1]) < 0.02f
+                    && fabsf(MEMF(at + 8) - m->sized_at[n][2]) < 0.02f) {
+                    MEM32(e + 0x34) = 0;
+                    if (s_trace)
+                        fprintf(stderr, "  [MOUNTAIN] the game's shape at %.1f %.1f %.1f isn't in the model's size\n",
+                                MEMF(at), MEMF(at + 4), MEMF(at + 8));
+                    break;
+                }
+        }
+    }
+}
+
+/* Around the question of how far a ball gets (recomp_manual.c): the level's
+ * answer, then whether something of the mountain's is in the way before. */
+void amped2_sweep_query(void (*level_query)(void))
+{
+    uint32_t set = g_eax, reach = g_ebx, back = MEM32(g_esp), ray = MEM32(g_esp + 4);
+    uint32_t layers = MEM32(g_esp + 0xC), hit = MEM32(g_esp + 0x10), v;
+    float r = MEMF(g_esp + 8), o[3], d[3], t, was;
+    Mountain *m = layers & SOLID_LAYER ? mountain_for(set) : NULL;
+    const MtnTris *all;
+    int k, x, z, x0, x1, z0, z1, l, best = -1;
+
+    if (m)
+        for (k = 0; k < 3; k++) {
+            o[k] = MEMF(ray + 4 * k);
+            d[k] = MEMF(ray + 12 + 4 * k);
+        }
+    if (m && m->sized)
+        drop_sized(m, set);
+    level_query();
+    if (!m || !m->solid.count)
+        return;
+    all = &m->solid;
+    was = t = MEMF(reach);
+    x0 = (int)floorf((fminf(o[0], o[0] + d[0]) - r) / MTN_CELL); x1 = (int)floorf((fmaxf(o[0], o[0] + d[0]) + r) / MTN_CELL);
+    z0 = (int)floorf((fminf(o[2], o[2] + d[2]) - r) / MTN_CELL); z1 = (int)floorf((fmaxf(o[2], o[2] + d[2]) + r) / MTN_CELL);
+    if (x1 - x0 > 16 || z1 - z0 > 16)
+        return;
+    for (x = x0; x <= x1; x++)
+        for (z = z0; z <= z1; z++)
+            for (l = all->head[cell_hash(x, z)]; l >= 0; l = all->next_buf[l * 2 + 1])
+                if (meet_tri(&all->tri[all->next_buf[l * 2]], o, d, r, &t))
+                    best = all->next_buf[l * 2];
+    if (s_trace) {
+        static int n;
+        if (best >= 0 || was < 1 || n++ % 120 == 0)
+            fprintf(stderr, "  [MOUNTAIN] sweep from %08X, %.2f %.2f %.2f by %.2f %.2f %.2f, radius %.2f, layers %X: "
+                    "the level %s %.2f, solid %d at %.2f\n", back, o[0], o[1], o[2], d[0], d[1], d[2], r, layers,
+                    g_eax & 0xFF ? "stops it at" : "lets it by", was, best, t);
+    }
+    if (best < 0)
+        return;
+    if (hit) {
+        if (!(v = solid_vertices(&all->tri[best])))
+            return;
+        for (k = 0; k < 16; k++)
+            MEM32(hit + 4 * k) = 0;
+        MEM32(hit) = SOLID_LAYER;
+        MEM32(hit + 0xC) = all->tri[best].of;
+        hit_corners(hit, v, all->tri[best].n, 0);
+    }
+    MEMF(reach) = t;
     g_eax = (g_eax & 0xFFFFFF00u) | 1;
 }
