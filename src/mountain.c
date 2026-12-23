@@ -159,13 +159,13 @@ static void mountain_add(const char *pack)
         || fread(m->level, 1, 4, f) != 4 || m->level[3] != 0
         || fread(m->name, 1, sizeof m->name, f) != sizeof m->name || m->name[sizeof m->name - 1] != 0
         || fread(m->box, 4, 6, f) != 6
-        || fread(&count, 4, 1, f) != 1 || count == 0 || count > MTN_MAX_TRIS) {
+        || fread(&count, 4, 1, f) != 1 || count > MTN_MAX_TRIS) {
         fprintf(stderr, "  [MOUNTAIN] %s: not a mountain file this version reads\n", path);
         fclose(f);
         return;
     }
     memset(m->head, 0xFF, sizeof m->head);
-    m->tri = (MtnTri *)calloc(count, sizeof(MtnTri));
+    m->tri = (MtnTri *)calloc(count + 1, sizeof(MtnTri));
     for (i = 0; m->tri && i < count; i++) {
         MtnTri *t = &m->tri[m->count];
         float a[3], b[3], len;
@@ -196,7 +196,8 @@ static void mountain_add(const char *pack)
             m->count++;
     }
     fclose(f);
-    if (!m->count) {
+    /* None at all is fine: the ground of a blank mountain is the level's own. */
+    if (!m->count && count) {
         free(m->tri);
         free(m->next_buf);
         memset(m, 0, sizeof *m);
@@ -406,8 +407,8 @@ static int guest_vertices(Mountain *m)
     uint32_t p;
     int i, j, k;
 
-    if (m->guest)
-        return m->guest != 1;
+    if (m->guest || !m->count)
+        return m->guest > 1;
     p = xbox_HeapAlloc((uint32_t)m->count * 3 * MTN_VERTEX, 16);
     m->guest = p ? p : 1;
     if (!p)
