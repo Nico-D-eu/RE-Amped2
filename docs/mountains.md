@@ -47,6 +47,10 @@ screen brings it back. Save it to a file all the same.
 - **Sky and mountains around:** any of the game's ten slopes lends its own,
   with its time of day, light and weather. Millicent 2 and Mt. Buller 2 are
   nights.
+- **Lamps** shine under those two. They light the snow, the rider and what is
+  placed near them, in warm, white, blue or red; the ring on the map shows how
+  far. *Light the runs* puts them down both sides of every run you have drawn.
+- **Vehicles** stand on the slope the way it goes, on their wheels or tracks.
 - **Marks:** up to four starts, one finish (a ride ends inside its frame), and
   photographers. If you place fewer than eight, the rest stand along the
   runs.
@@ -111,9 +115,10 @@ there is one start for each. A blank mountain has the starts you put on it.
 - `rotation` is the riding direction in degrees, clockwise from +z.
 - Kinds: `jump` (`curve`), `tabletop` (`top`), `roller`, `quarter`,
   `halfpipe`, `box` and `rail` (`endHeight`), which can have a `pitch`; and
-  the scenery `gate`, `fence`, `lift` (it runs; chairs or gondolas; on a blank
-  mountain only), `banner`,
-  `snowcat`, `snowmobile`, `bus`, `helicopter`, `snowman`. Their sizes and limits are in
+  the scenery `gate`, `fence`, `lift` (it runs; chairs or gondolas) and `lamp`
+  (`reach`, `colour`), both on a blank mountain only, `banner`, `snowcat`,
+  `snowmobile`, `bus` and `helicopter`, which follow the slope and can have a
+  `pitch` too, and `snowman`. Their sizes and limits are in
   `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
 - At most 300 things, 6 lifts and 1 MB. Anything the format doesn't know, an
   unknown field included, is refused: a mountain can't carry anything else.
@@ -171,8 +176,8 @@ A blank mountain has these too:
 - Names for the start points, and scores kept from one visit to the next.
 - Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on a level's line can't be taken away; place around them.
-- Lamps on the runs of a night mountain; the light is the moon's.
-- Vehicles stand level whatever the slope, and are ridden through.
+- Vehicles and lamp posts are ridden through.
+- Lamps light no trees, and cast no shadows.
 - Obstacles to ride into, more materials and colours, shadows.
 
 ## How the game finds the ground
@@ -320,6 +325,8 @@ photographers, goals and the results screen work. The draws are written anew
   moon's light is the alpha, and the colours are the lamps, black without any.
   ML2's has smaller copies too. The shadows of the hill and of the trees are
   drawn into it. The sun is where `LensFlare` says; LX1, ML2 and AU2 have none.
+  The alpha is the brightness of everything there, so it is raised in a lamp's
+  light too, or no lamp would show in a shadow.
 - **Ice** (400) has no look of its own on LX1, LX2 and BK1: it is drawn as
   packed snow there, and rides as ice.
 - **The start screen's camera** is `CamLoc` and `CamDir` in the drop points.
@@ -329,6 +336,41 @@ photographers, goals and the results screen work. The draws are written anew
 - A level with nothing in the extra ground to ride (`src/mountain.c`) is fine.
 
 Still the level's own: sounds, the sky, the mountains far away, the weather.
+
+### Lamps
+
+`tools/mods/lamps.py`; `lamps_test.py` checks it without the game's files. A
+lamp is four things: a post among the mountain's shapes, a pool of colour in the
+light picture, a record in `DynamicLights.CFG` and its glow.
+
+- **`DynamicLights.CFG`** is in `<L>.res` of ML2 (65 lamps) and AU2 (245) only.
+  A count, then 140 bytes a lamp: nine rows of red, green and blue (spherical
+  harmonics: even; along y, z, x; xy, yz, 3zz-1, xz, xx-yy), the place, the
+  direction, the cosine of half the cone, and the range. How bright: `(cos -
+  edge) / (1 - edge) * (1 - (depth / range)^2)`.
+- Then a grid: how many cells along x and z, the largest x and z, the size of a
+  cell, how many bytes of lists. The lists (a count and the lamps' numbers, 16
+  bits each), and an offset to one for every cell. Both ways count down from
+  the largest x and z.
+- A mountain without lamps gets one black lamp far below, or the level's own
+  would light its riders.
+- **Only people are lit by it.** The level's scenery has its lamplight painted
+  in. `src/mountain.c` works out the same light at the place of what a mountain
+  has, and adds it while that is drawn ("Light on models" in
+  [DEVELOPING.md](DEVELOPING.md)).
+- A model is lit as a whole, at its place. So with lamps about, what stands in
+  the same 40 m is a model of its own, and its place is moved to where the lamp
+  is as bright as on the snow under the model on average.
+- **The glow** is a halo and a beam on the game's additive material, with
+  `ProChallengeBeam.PGF` as the template and a picture drawn by the tool.
+
+### Vehicles
+
+An object in the level's script only has a turn round the upright. The way up
+is at the end of its name (`REA_7_T-0.1204_0.2210`, x and z of a unit vector),
+and `src/mountain.c` turns its matrix once. The way up is that of the snow under
+the wheels, `FOOT` in `mountain.py`. The game's snowmobile is 9 m long; the
+tool makes it about 3.
 
 ### Trees
 

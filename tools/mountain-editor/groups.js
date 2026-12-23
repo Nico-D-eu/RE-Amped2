@@ -35,12 +35,9 @@ const Groups = (() => {
     const goals = { low: 1, medium: 2, high: 3 };
     return data.groups.slice(0, MAX).map(g => {
       if (!g || typeof g !== "object" || !Array.isArray(g.items) || !g.items.length || g.items.length > MAX_ITEMS) throw new Error(`a group has to have 1 to ${MAX_ITEMS} things`);
-      const lifts = g.items.filter(it => it && it.kind === "lift").length, rest = g.items.filter(it => !it || it.kind !== "lift");
-      // A group's things have to be right as a mountain's; lifts alone need a blank one.
-      const wrong = M.problems({ format: M.FORMAT, version: M.VERSION, name: g.name, creator: "x", type: "regular", level: "NZ1", proScores: goals, photoScores: goals,
-        items: rest.length ? rest : [{ kind: "jump", x: 0, z: 0 }] });
-      if (wrong.length || lifts > M.MAX_LIFTS) throw new Error(wrong[0] || "a group has too many lifts");
-      for (const it of g.items) if (it.kind === "lift") for (const k of Object.keys(it)) if (!["kind", "x", "z", "rotation", "lift", ...Object.keys(M.KINDS.lift)].includes(k) || (k !== "kind" && !Number.isFinite(it[k]))) throw new Error("a group has a broken lift");
+      // Its things have to be right as a mountain's.
+      const wrong = M.problems({ format: M.FORMAT, version: M.VERSION, name: g.name, creator: "x", type: "regular", level: "NZ1", proScores: goals, photoScores: goals, items: g.items }, true);
+      if (wrong.length) throw new Error(wrong[0]);
       return { name: g.name, items: g.items };
     });
   }

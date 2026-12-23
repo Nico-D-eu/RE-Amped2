@@ -2713,8 +2713,10 @@ game's ground works.
 9. [x] Trees on a blank mountain from the game's six forests, with their
    shadows (`tools/mods/trees.py`); the sky, light and mountains of any of the
    ten slopes, two of them nights; groups of things saved to be placed again.
-10. [ ] Vehicles that follow the slope, lamps on night mountains, and the pale pink
-    New Zealand's sun gives bark up close.
+10. [x] Vehicles that follow the slope, and lamps for the two night skies: they
+    light snow, rider and what is placed (`tools/mods/lamps.py`), one at a
+    time or along every run.
+11. [ ] The pale pink New Zealand's sun gives bark up close.
 
 **MVP2:** Event mountains, kept scores, walls that stop the rider, clearing
 trees off a level's line, more materials.

@@ -9,9 +9,9 @@
   const M = Mountain, G = Ground, T = Trees, R = Groups, $ = id => document.getElementById(id);
   const REPO = "https://github.com/Nico-D-eu/RE-Amped2";
   const NAMES = { jump: "Jump", tabletop: "Tabletop", roller: "Roller", quarter: "Quarter-pipe", halfpipe: "Half-pipe", box: "Box", rail: "Rail",
-    gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", snowman: "Snowman" };
-  const SIZES = { length: "Length (m)", width: "Width (m)", height: "Height (m)", curve: "Curve (0 straight, 1 steep lip)", top: "Flat top (m)", endHeight: "Height at the end (m)", style: "Style", colour: "Colour", scale: "Size (1 is life-size)" };
-  const CHOICES = { colour: ["Red", "Blue", "Green", "Yellow"], banner: ["Short", "Medium", "Long"], lift: ["Chairs", "Gondolas"] };
+    gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", snowman: "Snowman", lamp: "Lamp" };
+  const SIZES = { length: "Length (m)", width: "Width (m)", height: "Height (m)", curve: "Curve (0 straight, 1 steep lip)", top: "Flat top (m)", endHeight: "Height at the end (m)", style: "Style", colour: "Colour", scale: "Size (1 is life-size)", reach: "Light reaches (m)" };
+  const CHOICES = { colour: ["Red", "Blue", "Green", "Yellow"], banner: ["Short", "Medium", "Long"], lift: ["Chairs", "Gondolas"], lamp: ["Warm", "White", "Blue", "Red"] };
   const LEVEL_NAMES = { ML1: "Millicent 1", ML2: "Millicent 2", LX1: "Laax 1", LX2: "Laax 2", BR1: "Bear Mountain 1", BR2: "Bear Mountain 2", BR3: "Bear Mountain 3", BR4: "Bear Mountain 4", BK1: "Breckenridge 1", BK2: "Breckenridge 2", AU1: "Mt. Buller 1", AU2: "Mt. Buller 2", HD1: "Mt. Hood 1", HD2: "Mt. Hood 2", NZ1: "New Zealand" };
   const blank = () => ({ format: M.FORMAT, version: M.VERSION, name: "", creator: "", type: "regular", level: "",
     proScores: { low: 10000, medium: 25000, high: 50000 }, photoScores: { low: 5000, medium: 15000, high: 30000 }, items: [] });
@@ -284,15 +284,20 @@
   }
 
   // ---- what is placed ----
-  // Stand-ins for the game's own models: a box of about their size.
-  const STAND_IN = { snowcat: [7, 4.5, 9, [0.75, 0.7, 0.15]], snowmobile: [1.3, 1.3, 3, [0.15, 0.25, 0.5]], bus: [4.5, 5.5, 19, [0.25, 0.4, 0.62]],
-    helicopter: [4, 4, 12, [0.45, 0.2, 0.4]], snowman: [1.3, 1.9, 1.3, [0.9, 0.93, 0.98]] };
+  // Stand-ins for the game's own models: a box of about their size, width,
+  // height, length and how far its middle is before the model's own.
+  const STAND_IN = { snowcat: [7, 4.5, 9.6, 1.3, [0.75, 0.7, 0.15]], snowmobile: [3.8, 3.6, 9, 1.7, [0.15, 0.25, 0.5]], bus: [4.6, 5.7, 20, -6.2, [0.25, 0.4, 0.62]],
+    helicopter: [4, 4, 13, 0, [0.45, 0.2, 0.4]], snowman: [1.3, 1.9, 1.3, 0, [0.9, 0.93, 0.98]] };
+  const LIGHT = [[1, 0.8, 0.4], [0.9, 0.95, 1], [0.45, 0.66, 1], [1, 0.42, 0.34]];
   const CLOTH = [[0.8, 0.2, 0.2], [0.2, 0.35, 0.75], [0.2, 0.6, 0.3], [0.9, 0.75, 0.2]];
   function standIn(s, it, put) {
-    for (const [kind, [x, y, z], turn, k] of s.objects) {
-      const r = turn * Math.PI / 180, cloth = kind === "banner", [w, h, l, c] = cloth ? [[2.6, 3.9, 6][M.size(it, "style") - 1], 1.4, 0.1, CLOTH[M.size(it, "colour") - 1]] : STAND_IN[kind];
-      const at = (a, b, d) => [x + (a * Math.cos(r) + d * Math.sin(r)) * k, y + b * k, z + (-a * Math.sin(r) + d * Math.cos(r)) * k], lo = cloth ? -h / 2 : 0;
-      const p = [[-w / 2, lo, -l / 2], [w / 2, lo, -l / 2], [w / 2, lo, l / 2], [-w / 2, lo, l / 2], [-w / 2, lo + h, -l / 2], [w / 2, lo + h, -l / 2], [w / 2, lo + h, l / 2], [-w / 2, lo + h, l / 2]].map(q => at(...q));
+    for (const [[x, y, z], , , colour] of s.lamps)
+      for (const [a, b] of [[1, 0], [0, 1]]) { const p = [[-a, 0, -b], [a, 0, b], [a, -0.5, b], [-a, -0.5, -b]].map(q => [x + q[0] * 0.5, y + q[1], z + q[2] * 0.5]); put([p[0], p[1], p[2]], LIGHT[colour - 1]); put([p[0], p[2], p[3]], LIGHT[colour - 1]); }
+    for (const [kind, [x, y, z], turn, k, nx, nz] of s.objects) {
+      const r = turn * Math.PI / 180, cloth = kind === "banner", [w, h, l, off, c] = cloth ? [[2.6, 3.9, 6][M.size(it, "style") - 1], 1.4, 0.1, 0, CLOTH[M.size(it, "colour") - 1]] : STAND_IN[kind];
+      const ny = Math.sqrt(1 - nx * nx - nz * nz);          // the way up there; turned as src/mountain.c does
+      const at = (a, b, d) => { const A = a * Math.cos(r) + d * Math.sin(r), D = -a * Math.sin(r) + d * Math.cos(r), q = (A * nx + D * nz) / (1 + ny); return [x + (A + b * nx - q * nx) * k, y + (b * ny - A * nx - D * nz) * k, z + (D + b * nz - q * nz) * k]; }, lo = cloth ? -h / 2 : 0;
+      const p = [[-w / 2, lo, -l / 2], [w / 2, lo, -l / 2], [w / 2, lo, l / 2], [-w / 2, lo, l / 2], [-w / 2, lo + h, -l / 2], [w / 2, lo + h, -l / 2], [w / 2, lo + h, l / 2], [-w / 2, lo + h, l / 2]].map(([a, b, d]) => at(a, b, d + off));
       for (const [a, b, d, e] of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]) { put([p[a], p[b], p[d]], c); put([p[a], p[d], p[e]], c); }
     }
   }
@@ -315,6 +320,10 @@
       put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1], z + B[1]], [x + B[0], g[1] + h, z + B[1]]], c); put([[x + A[0], g[1], z + A[1]], [x + B[0], g[1] + h, z + B[1]], [x + A[0], g[1] + h, z + A[1]]], c); } };
     if (area) band([[area[0], area[1]], [area[2], area[1]], [area[2], area[3]], [area[0], area[3]], [area[0], area[1]]], cam.flat ? cam.span / 300 : cam.dist / 200, PICKED);
     const same = (l, i) => isMark() && selected[0] === l && selected[1] === i, big = Math.max(1, cam.flat ? cam.span / 450 : cam.dist / 280);
+    if (land && T.NIGHTS.includes(doc.level)) for (const it of doc.items) if (it.kind === "lamp") {        // where its light ends
+      const [x, z] = turned(it, 0.15 * M.size(it, "height"), 0), ring = Array.from({ length: 19 }, (_, k) => [x + Math.cos(k * Math.PI / 9) * M.size(it, "reach"), z + Math.sin(k * Math.PI / 9) * M.size(it, "reach")]);
+      band(ring, 0.5 * big, LIGHT[M.size(it, "colour") - 1].map(v => v * 0.85));
+    }
     for (const r of doc.runs || []) band(G.curve(r, 8), 1.6 * big, [0.15, 0.45, 0.85]);
     if (land && big > 1.5) doc.items.forEach((it, i) => { if (it.kind !== "lift") { post(it.x, it.z, 5 * big, 0.35 * big, some.includes(i) ? PICKED : [0.95, 0.55, 0.2]); } });     // small from here: a pin
     if (line.length) band(G.curve(mouse && tool === "run" ? [...line, [mouse.x, mouse.z]] : line, 8), 2 * big, PICKED);
@@ -407,8 +416,8 @@
   const raise = by => { const all = chosen().map(i => doc.items[i]); if (all.length) change(() => { for (const it of all) it.lift = round(limit((it.lift || 0) + by, -5, 10)); }, wheeling("raise")); };
 
   function addGroup(g, p) {
-    const items = R.put(g, p.x, p.z, snow.downhill(p.x, p.z)).filter(it => land || it.kind !== "lift");
-    if (!items.length) { alert("Lifts need a blank mountain."); return; }
+    const items = R.put(g, p.x, p.z, snow.downhill(p.x, p.z)).filter(it => land || !M.OWN_GROUND.includes(it.kind));
+    if (!items.length) { alert("Lifts and lamps need a blank mountain."); return; }
     change(() => { const n = doc.items.length; doc.items.push(...items); choose(items.map((_, i) => n + i)); fell(items); });
   }
 
@@ -445,7 +454,8 @@
     }
     if (!land) { $("ride").hidden = true; return; }
     $("marksList").textContent = `${(doc.starts || []).length} start, ${(doc.runs || []).length} run line${(doc.runs || []).length === 1 ? "" : "s"}, ${(doc.photos || []).length} photographers`;
-    $("dropRun").disabled = !(doc.runs || []).length;
+    $("dropRun").disabled = $("lightRuns").disabled = !(doc.runs || []).length;
+    $("lampNote").hidden = T.NIGHTS.includes(doc.level) || !doc.items.some(it => it.kind === "lamp");
     $("sky").value = doc.level; $("forest").value = wood.forest; $("cut").disabled = $("clearWay").disabled = !wood.list.length;
     $("treeCount").textContent = wood.list.length ? `${wood.list.length} trees${wood.list.length >= T.MAX ? ", the most there can be" : ""}.` : "No trees yet.";
     if (!$("ride").hidden) preview();
@@ -475,7 +485,7 @@
       if (fieldsFor !== it || !box.contains(document.activeElement)) {
         fieldsFor = it; box.textContent = "";
         for (const [k, [lo, hi]] of Object.entries(M.KINDS[it.kind])) {
-          if (M.WHOLE.includes(k)) choice(box, SIZES[k], CHOICES[k] || CHOICES[it.kind], M.size(it, k), v => { it[k] = v; });
+          if (M.WHOLE.includes(k)) choice(box, SIZES[k], CHOICES[it.kind === "banner" ? k === "style" ? "banner" : k : it.kind], M.size(it, k), v => { it[k] = v; });
           else field(box, SIZES[k], M.size(it, k), lo, hi, k === "curve" ? 0.05 : 0.1, v => { it[k] = v; });
         }
         if (M.TILTED.includes(it.kind)) field(box, "Pitch (degrees)", it.pitch || 0, -30, 30, 1, v => { it.pitch = v; });
@@ -773,7 +783,7 @@
   }
   // Circles over a thing, with room to get on it and off it.
   function room(it) {
-    const k = M.KINDS[it.kind], len = k.length ? M.size(it, "length") : 0, r = (k.width ? M.size(it, "width") / 2 : it.kind === "lift" ? 5 : k.scale ? 3 * M.size(it, "scale") : 2) + 4, off = M.TILTED.includes(it.kind) ? 12 : 0, out = [];
+    const k = M.KINDS[it.kind], len = k.length ? M.size(it, "length") : 0, r = (k.width ? M.size(it, "width") / 2 : it.kind === "lift" ? 5 : k.scale ? 3 * M.size(it, "scale") : 2) + 4, off = M.TILTED.includes(it.kind) && !M.FOOT[it.kind] ? 12 : 0, out = [];
     for (let s = -off; s <= len + off; s += 4) out.push([...turned(it, s, 0), r]);
     return out;
   }
@@ -791,6 +801,25 @@
   }
   $("grow").onclick = () => { const kind = forTrees() && tool !== "tree out" ? tool.slice(5) : "mixed", list = T.fill(land, wood.forest, kind === "mixed" ? kind : Number(kind), tree.size, tree.density, clearOf(), T.MAX); change(() => { wood = { ...wood, list }; }); };
   $("clearWay").onclick = () => { const clear = clearOf(); change(() => { wood = { ...wood, list: wood.list.filter(t => clear(...T.at(land, t))) }; }); };
+  // Lamps down both sides of the runs, one side and then the other.
+  $("lightRuns").onclick = () => {
+    const [height, reach] = ["height", "reach"].map(k => M.KINDS.lamp[k][2]), there = doc.items.filter(it => it.kind === "lamp"), out = [];
+    let side = 1;
+    for (const r of doc.runs) {
+      let left = 8;
+      const p = G.curve(r, 2);
+      for (let i = 0; i + 1 < p.length; i++) {
+        const dx = p[i + 1][0] - p[i][0], dz = p[i + 1][1] - p[i][1], l = Math.hypot(dx, dz) || 1;
+        if ((left -= l) > 0) continue;
+        left += 1.5 * reach; side = -side;
+        const sx = -dz / l * side, sz = dx / l * side, x = p[i][0] + sx * (run.width / 2 + 2), z = p[i][1] + sz * (run.width / 2 + 2);
+        if (x < 8 || z < 8 || x > land.wide - 8 || z > land.long - 8 || [...there, ...out].some(o => Math.hypot(o.x - x, o.z - z) < 12)) continue;
+        out.push({ kind: "lamp", x: round(x), z: round(z), rotation: round(Math.atan2(-sx, -sz) * 180 / Math.PI, 1), height, reach, colour: 1 });
+      }
+    }
+    out.length = Math.min(out.length, M.MAX_ITEMS - doc.items.length);
+    if (out.length) change(() => { doc.items.push(...out); fell(out); }); else alert("There are lamps along the runs already, or no room for more things.");
+  };
   $("noTrees").onclick = () => { noTrees = !noTrees; $("noTrees").classList.toggle("on", noTrees); draw(); };
   $("cut").onclick = () => change(() => { wood = { ...wood, list: [] }; });
   $("forest").onchange = () => { change(() => { wood = T.another(wood, $("forest").value); }); treeTools(); };
@@ -926,7 +955,7 @@
 
   for (const id of Object.keys(G.SIZES)) { const o = document.createElement("option"); o.value = id; o.textContent = G.SIZES[id][0]; o.selected = id === "medium"; $("newSize").append(o); }
   for (const [id, name] of Object.entries(G.SHAPES)) { const o = document.createElement("option"); o.value = id; o.textContent = name; o.selected = id === "valley"; $("newShape").append(o); }
-  for (const id of ["sky", "newSky"]) for (const [level, [name]] of Object.entries(T.SKIES)) { const o = document.createElement("option"); o.value = level; o.textContent = name; $(id).append(o); }
+  for (const id of ["sky", "newSky"]) for (const [level, [name]] of Object.entries(T.SKIES)) { const o = document.createElement("option"); o.value = level; o.textContent = name + (T.NIGHTS.includes(level) ? " (night)" : ""); $(id).append(o); }
   for (const level of Object.keys(T.FORESTS)) { const o = document.createElement("option"); o.value = level; o.textContent = T.FORESTS[level].slice(0, 2).map(k => k[0].toLowerCase()).join(", ").replace(/^./, c => c.toUpperCase()) + ` (${Object.values(T.SKIES).find(s => s[1] === level && s[0] !== "New Zealand")[0].replace(/ \d$/, "")})`; $("forest").append(o); }
   $("area").onclick = () => use(tool === "area" ? null : "area"); $("area").dataset.tool = "area";
   const button = (box, text, t) => { const b = document.createElement("button"); b.textContent = text; b.dataset.tool = t; b.onclick = () => use(tool === t ? null : t); $(box).append(b); };
@@ -934,8 +963,8 @@
   G.SURFACES.forEach((name, i) => button("surfaces", name, i));
   for (const [t, name] of [["run", "Draw a run"], ["start", "Start"], ["finish", "Finish"], ["photo", "Photographer"]]) button("markers", name, t);
   for (const kind of Object.keys(M.KINDS)) {
-    const b = document.createElement("button"); b.textContent = NAMES[kind]; b.dataset.kind = kind; if (kind === "lift") b.className = "forBlank";
-    b.onclick = () => pick(placing === kind ? null : kind); $(M.TILTED.includes(kind) ? "palette" : "scenery").append(b);
+    const b = document.createElement("button"); b.textContent = NAMES[kind]; b.dataset.kind = kind; if (M.OWN_GROUND.includes(kind)) b.className = "forBlank";
+    b.onclick = () => pick(placing === kind ? null : kind); $(M.TILTED.includes(kind) && !M.FOOT[kind] ? "palette" : "scenery").append(b);
   }
   for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
     M.RANKS.forEach(r => field($(id), r[0].toUpperCase() + r.slice(1), doc[key][r], 1, 10000000, 1, v => { doc[key][r] = v; }));

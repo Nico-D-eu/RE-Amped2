@@ -33,14 +33,18 @@ const Mountain = (() => {
     bus: { scale: [0.5, 3, 1] },
     helicopter: { scale: [0.5, 3, 1] },
     snowman: { scale: [0.5, 5, 1] },
+    lamp: { height: [3, 20, 8], reach: [5, 40, 18], colour: [1, 4, 1] },
   };
-  const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail"];    // can have a pitch
+  const FOOT = { snowcat: [2.6, -2.6, 3.2], snowmobile: [1.6, -2.2, 5.4], bus: [2, -12, 0.4], helicopter: [1.6, -1.2, 3.4] };      // half the width, rear, front
+  const LIFE_SIZE = { snowmobile: 0.35 }, STEEPEST = 1.6;
+  const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", ...Object.keys(FOOT)];    // can have a pitch
+  const OWN_GROUND = ["lift", "lamp"];
   const WHOLE = ["style", "colour"];           // a choice, not a size
   const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const size = (it, key) => has(it, key) ? it[key] : KINDS[it.kind][key][2];
 
-  function problems(m) {
+  function problems(m, anywhere) {     // anywhere: a saved group, not on a mountain yet
     const out = [];
     const number = (v, lo, hi, what) => {
       if (typeof v !== "number" || !isFinite(v)) out.push(`${what} has to be a number`);
@@ -97,7 +101,7 @@ const Mountain = (() => {
       if (it.kind === "halfpipe" && size(it, "width") < 2 * size(it, "height") + 1) out.push(what + ": too narrow for walls that high");
     });
     if (m.items.filter(it => table(it) && it.kind === "lift").length > MAX_LIFTS) out.push(`there are more than ${MAX_LIFTS} lifts`);
-    if (!own && m.items.some(it => table(it) && it.kind === "lift")) out.push("a lift needs a mountain with its own ground");       // it takes the place of the level's own lifts
+    for (const kind of OWN_GROUND) if (!own && !anywhere && m.items.some(it => table(it) && it.kind === kind)) out.push(`a ${kind} needs a mountain with its own ground`);      // they take the place of the level's own
     return out;
   }
 
@@ -261,7 +265,7 @@ const Mountain = (() => {
 
   // ---- the shapes: as in mountain.py ----
   class Shapes {
-    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; }
+    constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; this.lamps = []; }
     quad(a, b, c, d, tile, ride, out = [0, 1, 0]) {
       for (let t of [[a, b, c], [a, c, d]]) {
         const u = [0, 1, 2].map(k => t[1][k] - t[0][k]), v = [0, 1, 2].map(k => t[2][k] - t[0][k]);
@@ -392,8 +396,26 @@ const Mountain = (() => {
         const wide = [2.6, 3.9, 6][size(it, "style") - 1], k = size(it, "scale");
         for (const t of [-1, 1]) { const g = ground(0, t * (wide / 2 + 0.06) * k); this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); }
         const g = ground(0, 0);
-        this.objects.push([it.kind, [g[0], g[1] + 0.5 + 1.6 * k + (it.lift || 0), g[2]], it.rotation || 0, k]);
-      } else { const g = ground(0, 0); this.objects.push([it.kind, [g[0], g[1] + 0.5 + (it.lift || 0), g[2]], it.rotation || 0, size(it, "scale")]); }
+        this.objects.push([it.kind, [g[0], g[1] + 0.5 + 1.6 * k + (it.lift || 0), g[2]], it.rotation || 0, k, 0, 0]);
+      } else if (it.kind === "lamp") {     // a post, and an arm forward with the light at its end
+        const g = ground(0, 0), y = g[1] + 0.5 + h + (it.lift || 0), out = 0.15 * h, end = [g[0] + this.ahead[0] * out, y, g[2] + this.ahead[2] * out];
+        this.bar(g, [g[0], y, g[2]], 0.09, 0.09, METAL);
+        this.bar([g[0], y, g[2]], end, 0.06, 0.06, METAL);
+        this.bar([end[0], y - 0.2, end[2]], [end[0], y + 0.1, end[2]], 0.3, 0.3, METAL);
+        this.lamps.push([[end[0], y - 0.25, end[2]], size(it, "reach"), h, size(it, "colour")]);
+      } else {
+        const g = ground(0, 0), k = size(it, "scale") * (LIFE_SIZE[it.kind] || 1), [y, nx, nz] = FOOT[it.kind] ? this.stand(it, g[1] + 0.5, k) : [g[1] + 0.5, 0, 0];
+        this.objects.push([it.kind, [g[0], y + (it.lift || 0), g[2]], it.rotation || 0, k, nx, nz]);
+      }
+    }
+    stand(it, below, k) {               // a vehicle on its four wheels: its height, and x and z of the way up for it
+      const [fx, , fz] = this.ahead, [rx, , rz] = this.right, [w, rear, front] = FOOT[it.kind].map(v => v * k), mid = (rear + front) / 2, l = (front - rear) / 2;
+      const snow = (s, t) => this.snow.height(it.x + s * fx + t * rx, it.z + s * fz + t * rz) ?? below;
+      const a = snow(front, w), b = snow(front, -w), c = snow(rear, w), d = snow(rear, -w);
+      let rise = (a + b - c - d) / (4 * l) + Math.tan((it.pitch || 0) * Math.PI / 180), side = (a + c - b - d) / (4 * w);
+      const less = Math.min(1, STEEPEST / Math.max(1e-9, Math.hypot(rise, side))); rise *= less; side *= less;
+      const n = Math.sqrt(1 + rise * rise + side * side);
+      return [Math.max(snow(mid, 0), (a + b + c + d) / 4) - rise * mid, -(rise * fx + side * rx) / n, -(rise * fz + side * rz) / n];
     }
     bar(a, b, wide, high, tile) {       // a straight bar with a rectangle for its section
       const n = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), d = a.map((p, i) => (b[i] - p) / n), flat = Math.hypot(d[0], d[2]);
@@ -423,6 +445,6 @@ const Mountain = (() => {
         ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
+  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;

@@ -48,6 +48,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blank  # noqa: E402
 import ground  # noqa: E402
+import lamps  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT, VERSION = "re-amped2-mountain", 1
@@ -77,8 +78,15 @@ KINDS = {
     "bus":       {"scale": (0.5, 3, 1)},
     "helicopter": {"scale": (0.5, 3, 1)},
     "snowman":   {"scale": (0.5, 5, 1)},
+    "lamp":      {"height": (3, 20, 8), "reach": (5, 40, 18), "colour": (1, 4, 1)},
 }
-TILTED = ("jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail")     # can have a pitch
+# Vehicles follow the slope. Where they touch it, in metres of the model: half
+# the width, the rear and the front, seen from the model's own middle.
+FOOT = {"snowcat": (2.6, -2.6, 3.2), "snowmobile": (1.6, -2.2, 5.4), "bus": (2, -12, 0.4), "helicopter": (1.6, -1.2, 3.4)}
+LIFE_SIZE = {"snowmobile": 0.35}        # the game's is 9 m long
+STEEPEST = 1.6                          # as a rise a metre; past that they stay as they are there
+TILTED = ("jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", *FOOT)     # can have a pitch
+OWN_GROUND = ("lift", "lamp")           # need a mountain with its own ground
 WHOLE = ("style", "colour")             # a choice, not a size
 MAX_LIFTS = 6
 # Things that are models of the game's, by name: the player's copy has them.
@@ -182,8 +190,9 @@ def problems(m):
             bad(what + ": too narrow for walls that high")
     if sum(isinstance(it, dict) and it.get("kind") == "lift" for it in items) > MAX_LIFTS:
         bad("there are more than %d lifts" % MAX_LIFTS)
-    if not own and any(isinstance(it, dict) and it.get("kind") == "lift" for it in items):
-        bad("a lift needs a mountain with its own ground")       # it takes the place of the level's own lifts
+    for kind in OWN_GROUND:             # they take the place of the level's own lifts and lamps
+        if not own and any(isinstance(it, dict) and it.get("kind") == kind for it in items):
+            bad("a %s needs a mountain with its own ground" % kind)
     return out
 
 
@@ -320,7 +329,8 @@ class Shapes:
     def __init__(self, snow):
         self.snow = snow
         self.ride, self.show, self.rails = [], [], []
-        self.objects, self.lifts = [], []       # the game's models: (name, place, turn, scale); lines of lifts
+        # The game's models: (name, place, turn, scale, x and z of the way up); lines of lifts; lamps
+        self.objects, self.lifts, self.lamps = [], [], []
         self.angle = 0.0        # of the element being made: its texture lies along it
 
     def quad(self, a, b, c, d, tile, ride, out=(0, 1, 0)):
@@ -505,11 +515,40 @@ class Shapes:
                 self.bar(g, (g[0], g[1] + 0.5 + 2.4 * k, g[2]), 0.05 * k, 0.05 * k, METAL)
             g = ground(0, 0)
             self.objects.append(("Banner_%s_%s" % (letter, BANNER_COLOURS[int(size(it, "colour")) - 1]),
-                                 (g[0], g[1] + 0.5 + 1.6 * k + it.get("lift", 0), g[2]), it.get("rotation", 0), k))
+                                 (g[0], g[1] + 0.5 + 1.6 * k + it.get("lift", 0), g[2]), it.get("rotation", 0), k, 0, 0))
+        elif kind == "lamp":                    # a post, and an arm forward with the light at its end
+            g = ground(0, 0)
+            y, out = g[1] + 0.5 + h + it.get("lift", 0), 0.15 * h
+            end = (g[0] + self.ahead[0] * out, y, g[2] + self.ahead[2] * out)
+            self.bar(g, (g[0], y, g[2]), 0.09, 0.09, METAL)
+            self.bar((g[0], y, g[2]), end, 0.06, 0.06, METAL)
+            self.bar((end[0], y - 0.2, end[2]), (end[0], y + 0.1, end[2]), 0.3, 0.3, METAL)
+            self.lamps.append(((end[0], y - 0.25, end[2]), size(it, "reach"), h, int(size(it, "colour"))))
         else:
             g = ground(0, 0)
-            self.objects.append((MODELS[kind], (g[0], g[1] + 0.5 + it.get("lift", 0), g[2]),
-                                 it.get("rotation", 0), size(it, "scale")))
+            k = size(it, "scale") * LIFE_SIZE.get(kind, 1)
+            y, nx, nz = self.stand(it, g[1] + 0.5, k) if kind in FOOT else (g[1] + 0.5, 0, 0)
+            self.objects.append((MODELS[kind], (g[0], y + it.get("lift", 0), g[2]),
+                                 it.get("rotation", 0), k, nx, nz))
+
+    def stand(self, it, below, k):
+        """A vehicle on its four wheels: how high its place is, and x and z of
+        the way up for it. below: the snow there; k: its scale."""
+        (fx, _, fz), (rx, _, rz) = self.ahead, self.right
+        w, rear, front = (v * k for v in FOOT[it["kind"]])
+        mid, l = (rear + front) / 2, (front - rear) / 2
+
+        def snow(s, t):
+            h = self.snow.height(it["x"] + s * fx + t * rx, it["z"] + s * fz + t * rz)
+            return below if h is None else h
+        a, b, c, d = snow(front, w), snow(front, -w), snow(rear, w), snow(rear, -w)
+        rise = (a + b - c - d) / (4 * l) + math.tan(math.radians(it.get("pitch", 0)))
+        side = (a + c - b - d) / (4 * w)
+        less = min(1, STEEPEST / max(1e-9, math.hypot(rise, side)))
+        rise, side = rise * less, side * less
+        n = math.sqrt(1 + rise * rise + side * side)
+        y = max(snow(mid, 0), (a + b + c + d) / 4) - rise * mid
+        return y, -(rise * fx + side * rx) / n, -(rise * fz + side * rz) / n
 
     def bar(self, a, b, wide, high, tile):
         """A straight bar from a to b, with a rectangle for its section."""
@@ -665,25 +704,19 @@ def model(template, shapes, centre, tile, level, own=False):
     mountain's own vertices. One texture a model, repeating, because the game
     shifts this one's texture a little: tiles of a shared one would show."""
     mark = struct.pack("<I", 0x0FFF0001)
-    head = list(struct.unpack_from("<8I", template, 0))
+    head = struct.unpack_from("<8I", template, 0)
     tex = texture(tile, (OWN_SNOW if own else SNOW_COLOUR)[level])
-    if head[5] != 1 or head[4] != len(tex):
-        raise ValueError("the template model is not the one this tool knows")
     geom = template[52 + head[4]:]
     i = geom.index(mark, 4)
-    vb, ib = struct.unpack_from("<2I", geom, i + 4)
+    vb = struct.unpack_from("<I", geom, i + 4)[0]
     verts = geom.index(mark, i + 4) + 4
-    after = verts + vb + 12 + ib
-    rest = bytearray(geom[after:])
-    if struct.unpack_from("<I", rest, 0xAA)[0] * 6 != ib or struct.unpack_from("<I", rest, 0xFE)[0] * 24 != vb:
-        raise ValueError("the template model is not the one this tool knows")
 
     # Which way round the game's own triangles go, from the template.
     a, b, c = struct.unpack_from("<3H", geom, verts + vb + 12)
     pv = [struct.unpack_from("<3fI", geom, verts + 24 * k) for k in (a, b, c)]
     turned = sum(x * y for x, y in zip(cross(pv[0], pv[1], pv[2]), unpack_normal(pv[0][3]))) < 0
 
-    vdata, count = [], 0
+    vdata = []
     for tri, angle in shapes:
         n = cross(*tri)
         length = math.sqrt(sum(v * v for v in n))
@@ -697,15 +730,40 @@ def model(template, shapes, centre, tile, level, own=False):
             if abs(n[1]) < 0.5:                 # upright: its height goes up the picture
                 along, side = q[1], along if abs(n[0] * fx + n[2] * fz) < 0.7 else side
             vdata.append(struct.pack("<3fI2f", *q, pack_normal(n), side / 4, along / 4))
-            count += 1
+    return remade(template, vdata, tex, max(math.dist(p, centre) for tri, _ in shapes for p in tri), 0xAA, 0xFE)
+
+
+def glow_model(template, triangles, centre, colour):
+    """The halos and beams of all lamps of one colour, on the game's additive
+    material: the template is the beam over a pro's challenge."""
+    vdata = [struct.pack("<3fI2f", *(p[k] - centre[k] for k in range(3)), 0xFFFFFFFF, p[3], p[4])
+             for tri in triangles for p in tri]
+    radius = max(math.dist(p[:3], centre) for tri in triangles for p in tri)
+    return remade(template, vdata, lamps.glow_texture(colour), radius, 0xEA, 0x13E)
+
+
+def remade(template, vdata, tex, radius, triangles_at, corners_at):
+    """A one-mesh, one-texture model of the game's with other corners (three a
+    triangle) and another picture. The last two: where its records count them."""
+    mark = struct.pack("<I", 0x0FFF0001)
+    head = list(struct.unpack_from("<8I", template, 0))
+    if head[5] != 1 or head[4] != len(tex):
+        raise ValueError("the template model is not the one this tool knows")
+    geom = template[52 + head[4]:]
+    i = geom.index(mark, 4)
+    vb, ib = struct.unpack_from("<2I", geom, i + 4)
+    verts = geom.index(mark, i + 4) + 4
+    rest = bytearray(geom[verts + vb + 12 + ib:])
+    if struct.unpack_from("<I", rest, triangles_at)[0] * 6 != ib or struct.unpack_from("<I", rest, corners_at)[0] * 24 != vb:
+        raise ValueError("the template model is not the one this tool knows")
+    count = len(vdata)
     if count > 65535:
         raise ValueError("too many shapes for one model (%d corners, the most is 65535)" % count)
     idx = struct.pack("<%dH" % count, *range(count)) + (b"\0\0" if count % 2 else b"")
     vdata = b"".join(vdata)
-    radius = max(math.dist(p, centre) for tri, _ in shapes for p in tri)
     struct.pack_into("<4f", rest, 0x12, 0, 0, 0, radius)
-    struct.pack_into("<I", rest, 0xAA, count // 3)
-    struct.pack_into("<I", rest, 0xFE, count)
+    struct.pack_into("<I", rest, triangles_at, count // 3)
+    struct.pack_into("<I", rest, corners_at, count)
     front = bytearray(geom[:verts])
     struct.pack_into("<2I", front, i + 4, len(vdata), len(idx))
     new = bytes(front) + vdata + geom[verts + vb:verts + vb + 12] + idx + bytes(rest)
@@ -999,6 +1057,29 @@ def menu(project):
     print("CUSTOM CREATED RUNS lists %d mountain(s)" % len(items))
 
 
+MAX_PARTS = 24
+
+
+def parts(show, owner, lit):
+    """The triangles by material, each a model of its own: {(tile, spot):
+    [(triangle, angle)]}. The game lights an object as a whole, by the lamps
+    that reach its place. So with lamps about, what stands near each other is
+    a model too; what is long, and the lamps' own posts, stay out of it (spot
+    None)."""
+    side = 40
+    while True:
+        out = {}
+        for tile in (SNOW, WOOD, METAL, MARK):
+            for (tri, of, angle), it in zip(show, owner):
+                if of == tile:
+                    far = not lit or it["kind"] in ("lift", "fence", "lamp")
+                    spot = None if far else (int(it["x"] // side), int(it["z"] // side))
+                    out.setdefault((tile, spot), []).append((tri, angle))
+        if len(out) <= MAX_PARTS:
+            return out
+        side *= 2
+
+
 def build(project, m):
     level, ident = m["level"], mountain_id(m)
     pack = "mountain-" + ident
@@ -1018,6 +1099,12 @@ def build(project, m):
             light = entry(z, "Lightmap.xpr"), z.read(entry(z, "Lightmap.xpr"))
         else:
             snow = Terrain(data)
+    shapes, owner = Shapes(snow), []            # owner: which thing each triangle is of
+    for n, it in enumerate(m["items"], 1):
+        shapes.add(n, it)
+        owner += [it] * (len(shapes.show) - len(owner))
+    night = own and level in lamps.NIGHTS
+    lit = [lamps.Lamp(*one) for one in shapes.lamps] if night else []
     with zipfile.ZipFile(folder / (level + ".res")) as z:
         rails_name = entry(z, level + ".rl")
         rails = struct.pack("<3I", 1, 0, 12) if own else z.read(rails_name)
@@ -1035,7 +1122,9 @@ def build(project, m):
             if wood:
                 new[res + level + ".trees"], new[res + level + ".treehit"] = wood[:2]
             new[gfx + light[0]] = ground.shade(light[1], made, (lo[0], lo[2], hi[0], hi[2]),
-                                               blank.sun_of(level, info, box), wood[2] if wood else ())
+                                               blank.sun_of(level, info, box), wood[2] if wood else (), lit)
+            if night:
+                new[res + entry(z, "DynamicLights.CFG")] = lamps.config(lit, (hi[0], lo[1] - 1000, hi[2]))
             media = entry(z, "MediaObjectsMap.scm.lua")
             new.update({res + entry(z, "LevelInfo.lua"): blank.level_info(info, snow, box).encode("latin-1"),
                         res + entry(z, level + ".bnd"): blank.boundary(m, snow),
@@ -1046,21 +1135,26 @@ def build(project, m):
         goals = keep_tables(goals, lambda b: own_goal(b, starts) if KEPT_GOALS.match(field(b, "ID")) else None)
         new_career = progress(decompile(z.read(entry(z, level + "_Progress.lua"))), starts)
     with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
-        template = z.read(entry(z, "CapitaArt.pgf"))
-    shapes = Shapes(snow)
-    for n, it in enumerate(m["items"], 1):
-        shapes.add(n, it)
+        template, beam = z.read(entry(z, "CapitaArt.pgf")), z.read(entry(z, "ProChallengeBeam.PGF"))
     models = {}
-    for tile in (SNOW, WOOD, METAL, MARK):
-        part = [(tri, angle) for tri, of, angle in shapes.show if of == tile]
-        if part:
-            points = [p for tri, _ in part for p in tri]
-            centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
-            name = "REA_%s_%s" % (tile, level)
-            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, level, own)
-            script = place_object(script, name, centre)
-    for n, (name, at, turn, scale) in enumerate(shapes.objects, 1):
-        script = place_object(script, "REA_%d" % n, at, name, turn, scale)
+    middle = lambda points: [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
+    for (tile, spot), part in parts(shapes.show, owner, bool(lit)).items():
+        centre = middle([p for tri, _ in part for p in tri])
+        if lit and spot is None:
+            centre[1] -= 500                    # out of the lamps' reach
+        elif lit:
+            centre = lamps.stand_for(lit, [middle(tri) for tri, _ in part], centre, snow.height)
+        name = "REA_%s_%s" % (tile, level) + ("_%d_%d" % spot if spot else "")
+        models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile, level, own)
+        script = place_object(script, name, centre)
+    for colour in sorted({one[3] for one in shapes.lamps} if lit else ()):
+        part = [t for place, reach, high, of in shapes.lamps if of == colour for t in lamps.glow(place, reach, high)]
+        centre, name = middle([p for tri in part for p in tri]), "REA_Glow%d_%s" % (colour, level)
+        models["Objects/Objects.gfx/%s.pgf" % name] = glow_model(beam, part, centre, colour)
+        script = place_object(script, name, centre)
+    for n, (name, at, turn, scale, nx, nz) in enumerate(shapes.objects, 1):
+        up = "_T%.4f_%.4f" % (nx, nz) if abs(nx) + abs(nz) > 0.002 else ""      # read by src/mountain.c
+        script = place_object(script, "REA_%d%s" % (n, up), at, name, turn, scale)
     if shapes.lifts:
         script, new[res + level + "_Lifts.pth"] = blank.lift_files(script, level, shapes.lifts)
     new.update({res + rails_name: add_rails(rails, shapes.rails), res + map_name: script.encode("latin-1"),

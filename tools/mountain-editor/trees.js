@@ -21,6 +21,7 @@ const Trees = (() => {
     HD2: [["Firs", 4, "fir", 22, 3.8, [0.18, 0.33, 0.23]], ["Young firs", 3, "fir", 10, 2.4, [0.24, 0.40, 0.28]]],
   };
   // The skies, with the forest that grows under each.
+  const NIGHTS = ["ML2", "AU2"];        // where lamps shine
   const SKIES = {
     NZ1: ["New Zealand", "ML1"], ML1: ["Millicent 1", "ML1"], ML2: ["Millicent 2", "ML1"], LX1: ["Laax 1", "LX1"], LX2: ["Laax 2", "LX1"],
     BR2: ["Bear Mountain 2", "BR2"], BR4: ["Bear Mountain 4", "BR2"], BK1: ["Breckenridge 1", "BK1"], AU2: ["Mt. Buller 2", "AU2"], HD2: ["Mt. Hood 2", "HD2"],
@@ -111,6 +112,6 @@ const Trees = (() => {
     const ball = (y0, y1, r, n) => { const m = (y0 + y1) / 2, q = ring(m, r, n); return q.flatMap((p, i) => { const s = q[(i + 1) % n]; return [p, [0, y1, 0], s, p, s, [0, y0, 0]]; }); };
     return { fir: [...cone(0.08, 0.62, 1, 6), ...cone(0.42, 1, 0.62, 6)], round: [...cone(0, 0.6, 0.1, 4), ...ball(0.3, 1, 1, 6)], bush: ball(-0.1, 1, 1, 6) };
   }
-  return { MAX, RECORD, FORESTS, SKIES, Near, at, size, make, write, read, problems, another, plant, fill, gap, shapes };
+  return { MAX, RECORD, FORESTS, SKIES, NIGHTS, Near, at, size, make, write, read, problems, another, plant, fill, gap, shapes };
 })();
 if (typeof module !== "undefined") module.exports = Trees;

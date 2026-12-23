@@ -77,7 +77,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   <section class="forBlank"><h2>Runs and marks</h2><div id="markers" class="tools"></div>
     <div id="runBox" hidden style="margin-top:10px"><div class="two"><label>Width (m)<input id="runWidth" type="number" min="4" max="120" value="24"></label><label>Depth (m)<input id="runDepth" type="number" min="0" max="20" step="0.5" value="1"></label></div>
       <label class="tick"><input id="groomed" type="checkbox" checked> Groom it</label><label class="tick"><input id="ends" type="checkbox" checked> Put the start and the finish at its ends</label></div>
-    <p class="hint" id="marksList"></p><button id="dropRun">Remove the last run line</button></section>
+    <p class="hint" id="marksList"></p><div class="row"><button id="lightRuns" title="Lamps down both sides, beside a run as wide as is set above">Light the runs</button><button id="dropRun">Remove the last run line</button></div></section>
   <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
     <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
   <section><h2>Saved groups</h2><ul id="groups"></ul><p class="hint">Pick several things with Ctrl and click, or with Pick an area, and save them under a name. Then place them again here or on another mountain.</p>
@@ -118,7 +118,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <label>Creator<input id="creator" maxlength="40"></label>
     <label>Type<select id="type"><option value="regular">Regular</option><option value="event" disabled>Event (later)</option></select></label>
     <label>Level<input id="level" readonly></label>
-    <label class="forBlank">Sky and mountains around<select id="sky"></select></label></section>
+    <label class="forBlank">Sky and mountains around<select id="sky"></select></label><p class="hint" id="lampNote" hidden>Your lamps only shine under a night sky.</p></section>
   <section><h2>Pro scores</h2><div class="three" id="pro"></div><h2 style="margin-top:8px">Photo scores</h2><div class="three" id="photo"></div></section>
   <section><h2>Ready to share?</h2><ul id="check"></ul><p id="allGood" class="ok" hidden>Yes, nothing is missing.</p>
     <div class="row" style="margin-top:8px"><button id="submit">Copy and submit…</button></div>

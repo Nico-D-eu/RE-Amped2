@@ -14,6 +14,8 @@ import math
 import struct
 from array import array
 
+import lamps as L
+
 MARK = 0x0FFF0001
 TILE = 40               # quads along a tile's side
 LEAF = 30               # triangles in a leaf of a tile's tree, about
@@ -503,12 +505,12 @@ def check(data, whole=True):
 
 # ---- sun and shadow ------------------------------------------------------------------
 
-def shade(xpr, ground, box, sun, trees=()):
+def shade(xpr, ground, box, sun, trees=(), lamps=()):
     """Lightmap.xpr for this ground: white where the sun gets to. box: the
     level's (x0, z0, x1, z1); sun: the direction towards it; trees: (x, foot,
     z, height, width). The picture's u runs against x, its v with z. A level
     by night has the moon's light in the picture's alpha, and that of its
-    lamps, which aren't here, in the colours."""
+    lamps (lamps.Lamp) in the colours; by day they are left out."""
     form = struct.unpack_from("<I", xpr, 24)[0]
     kind, mips, wide, high = form >> 8 & 255, form >> 16 & 15, 1 << (form >> 20 & 15), 1 << (form >> 24 & 15)
     if xpr[:4] != b"XPR0" or kind not in (0x0C, 0x0E) or min(wide, high) < 256:
@@ -564,6 +566,8 @@ def shade(xpr, ground, box, sun, trees=()):
             t += near
 
     out, full, none = bytearray(xpr[:32]), (31 << 11 | 63 << 5 | 31), 0
+    pools = L.blocks(lamps, height, nx, nz, box) if kind == 0x0E and lamps else {}
+    glows = {k: [sum(c) / 4 for c in zip(*four)] for k, four in pools.items()}
     parts = array("B", bytes(nx * nz))              # how much of a block is lit, of 16, for the smaller pictures
     bits = {bytes(b >> k & 1 for k in range(4)): b for b in range(16)}
     for k, lit in enumerate(light):
@@ -576,6 +580,8 @@ def shade(xpr, ground, box, sun, trees=()):
             pick = sum(1 << 2 * b for b in range(16) if mask >> b & 1) if mask not in (0, 0xFFFF) else 0
             c = none if mask == 0xFFFF else full
             out += struct.pack("<2HI", c, none if pick else c, pick)
+        elif k in pools:
+            out += L.lit_block(pools[k], mask)
         else:
             out += sum(15 << 4 * b for b in range(16) if not mask >> b & 1).to_bytes(8, "little") + bytes(8)
     for _ in range(1, mips):
@@ -584,11 +590,19 @@ def shade(xpr, ground, box, sun, trees=()):
         fx, fz = nx // a, nz // b
         parts = array("B", (sum(parts[(j * fz + q) * nx + i * fx + p] for q in range(fz) for p in range(fx)) // (fx * fz)
                             for j in range(b) for i in range(a)))
-        nx, nz = a, b
-        for lit in parts:
-            c = lit * 31 // 16
-            out += (min(15, lit) * 0x1111111111111111).to_bytes(8, "little") + bytes(8) if kind == 0x0E \
-                else struct.pack("<2HI", c << 11 | c << 6 | c, c << 11 | c << 6 | c, 0)
+        small = {}
+        for k, c in glows.items():
+            to = small.setdefault(min(k // nx // fz, b - 1) * a + min(k % nx // fx, a - 1), [0, 0, 0])
+            for q in range(3):
+                to[q] += c[q] / (fx * fz)
+        glows, nx, nz = small, a, b
+        for k, lit in enumerate(parts):
+            if kind == 0x0E:
+                c = L.to565(glows[k]) if k in glows else 0
+                out += (min(15, max(lit, round(max(glows.get(k, (0,))) * 18))) * 0x1111111111111111).to_bytes(8, "little") + struct.pack("<2HI", c, c, 0)
+            else:
+                c = lit * 31 // 16
+                out += struct.pack("<2HI", c << 11 | c << 6 | c, c << 11 | c << 6 | c, 0)
     out += bytes(max(0, len(xpr) - len(out)))
     if len(out) != len(xpr):
         raise ValueError("this level's light picture has another size")

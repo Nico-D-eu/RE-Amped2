@@ -20,6 +20,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "mods"))
 import blank as B  # noqa: E402
 import ground as G  # noqa: E402
+import lamps as L  # noqa: E402
 import mountain as M  # noqa: E402
 import trees as T  # noqa: E402
 
@@ -27,11 +28,11 @@ NODE = r"""
 const fs = require("fs"), M = require(process.argv[2]), job = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const [G, T, R] = ["ground.js", "trees.js", "groups.js"].map(f => require(require("path").join(require("path").dirname(process.argv[2]), f)));
 const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.rails.flat(2),
-  ...s.objects.flatMap(([, p, turn, k]) => [...p, turn, k]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
+  ...s.objects.flatMap(([, p, turn, k, nx, nz]) => [...p, turn, k, nx, nz]), ...s.lamps.flatMap(([p, ...of]) => [...p, ...of]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
 const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); if (m.trees) await T.read(m.trees); return 0; } catch { return 1; } };
 const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20) * Math.cos(z / 30) };
 (async () => {
-  const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS };
+  const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS, foot: M.FOOT, nights: T.NIGHTS };
   for (const it of job.shapes) { const s = new M.Shapes(slope); s.add(1, it); out.shapes.push(flat(s)); }
   for (const [file, name, points] of job.levels) {
     const b = fs.readFileSync(file), t = new M.Terrain(await M.unzip(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), name));
@@ -96,7 +97,7 @@ def bad_groups():
     g = {"name": "Mine", "items": [{"kind": "jump", "x": 1, "z": 2}]}
     for groups in ([{**g, "items": []}], [{**g, "name": "<b>"}], [{**g, "items": [{"kind": "bomb", "x": 0, "z": 0}]}],
                    [{**g, "items": [{"kind": "jump", "x": "1", "z": 2}]}], [{**g, "items": g["items"] * 61}], [5],
-                   [{**g, "items": [{"kind": "lift", "x": 0, "z": 0, "script": "x"}]}]):
+                   [{**g, "items": [{"kind": "lift", "x": 0, "z": 0, "script": "x"}]}], [{**g, "items": [{"kind": "lamp", "x": 0, "z": 0, "reach": 900}]}]):
         yield {"format": "re-amped2-groups", "version": 1, "groups": groups}
     yield {"format": "x", "version": 1, "groups": [g]}
 
@@ -134,6 +135,8 @@ def bad_ground():
     yield but("photographer", photos=[{"x": 100}])
     yield but("half a style", items=[{"kind": "banner", "x": 90, "z": 90, "style": 1.5}])
     yield but("seven lifts", items=[{"kind": "lift", "x": 90, "z": 90, "length": 60}] * 7)
+    yield but("a lamp with a pitch", items=[{"kind": "lamp", "x": 90, "z": 90, "pitch": 5}])
+    yield but("a lamp of a fifth colour", items=[{"kind": "lamp", "x": 90, "z": 90, "colour": 5}])
     yield but("a banner with a pitch", items=[{"kind": "banner", "x": 90, "z": 90, "pitch": 5}])
 
 
@@ -184,7 +187,7 @@ def main():
         base = {"kind": kind, "x": 12.5, "z": -40.25, "rotation": 37, "lift": 0.3}
         items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[1] if k in M.WHOLE else v[2] * 1.2 for k, v in sizes.items() if k != "curve"},
                    **({"pitch": -7} if kind in M.TILTED else {})}]
-    wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level()), ("trees on a level", trees_on_a_level())]
+    wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level()), ("a lamp on a level", {**good(), "items": [{"kind": "lamp", "x": 90, "z": 90}]}), ("trees on a level", trees_on_a_level())]
     check_points = [[x * 7.3 + 1, z * 6.1 + 2] for x in range(54) for z in range(64)]
     levels = []
     for name in M.LEVELS + M.LATER:
@@ -211,6 +214,7 @@ def main():
             failed.append(what)
 
     check({k: {a: list(b) for a, b in v.items()} for k, v in M.KINDS.items()} == out["kinds"], "the tables of sizes differ")
+    check({k: list(v) for k, v in M.FOOT.items()} == out["foot"] and list(L.NIGHTS) == out["nights"], "the wheels or the nights differ")
     check(M.problems(good()) == [] and out["verdicts"][0] == 0, "a good mountain is refused: %s" % M.problems(good()))
     for (what, m), js in zip(wrong, out["verdicts"][1:]):
         check(M.problems(m), "the tool accepts: " + what)
@@ -221,7 +225,8 @@ def main():
         s.add(1, it)
         py = ([v for t, _, _ in s.show for p in t for v in p] + [v for t in s.ride for p in t for v in p]
               + [v for r in s.rails for p in r for v in p]
-              + [v for _, p, turn, k in s.objects for v in (*p, turn, k)]
+              + [v for _, p, turn, k, nx, nz in s.objects for v in (*p, turn, k, nx, nz)]
+              + [v for p, *of in s.lamps for v in (*p, *of)]
               + [v for line, kind in s.lifts for v in [q for p in line for q in p] + [kind]])
         corners += len(py) // 3
         check(len(py) == len(js) and all(abs(a - b) < 1e-6 for a, b in zip(py, js)), "the shapes differ: %s" % it)
