@@ -500,39 +500,54 @@ static void fill_hit(const Mountain *m, int t, float u, float w, uint32_t hit, i
     MEM32(hit + 0x3C) = 0;
 }
 
-/* ---- things that follow the slope ------------------------------------------ */
+/* ---- things that follow the slope, and their size -------------------------- */
 
-/* The game's objects only turn round the upright. A vehicle parked on a slope
- * has the way up there at the end of its name, "REA_7_T-0.1204_0.2210" (x and
- * z of a unit vector), and its matrix is turned that way the first time the
- * object is about to be drawn. The object's node is at +0x30 (0x00240850
- * makes both) and its matrix at +0x70 there, a row a direction, with the
- * place in the fourth. An upright one hasn't been done, so nothing is kept. */
+/* Two things the game's scripted objects don't do, put right in the matrix of
+ * a mountain's own (names that begin with REA_) the first time one is about to
+ * be drawn. The object's node is at +0x30 (0x00240850 makes both) and its
+ * matrix at +0x70 there, a row a direction, with the place in the fourth.
+ *
+ * ObjectScale is for the height alone, so a snowcat of half the size was as
+ * long and wide as ever. The other two rows get the length of the second.
+ *
+ * They only turn round the upright. A vehicle parked on a slope has the way up
+ * there at the end of its name, "REA_7_T-0.1204_0.2210" (x and z of a unit
+ * vector). An upright one hasn't been done, so nothing is kept. */
 void amped2_mountain_tilt(uint32_t obj)
 {
     uint32_t name = MEM32(obj + 8), node, at;
     const char *p;
-    float x, y, z, len;
-    int i;
+    float x, y, z, len, flat;
+    int i, k;
 
     if (name < 0x10000u || name >= 0x08000000u)
         return;
     p = (const char *)XBOX_PTR(name);
-    if (strncmp(p, "REA_", 4) != 0 || !(p = strstr(p + 4, "_T")) || sscanf(p + 2, "%f_%f", &x, &z) != 2)
+    if (strncmp(p, "REA_", 4) != 0)
         return;
     node = MEM32(obj + 0x30);
-    if (node < 0x10000u || node >= 0x08000000u || x * x + z * z >= 0.75f || x * x + z * z < 1e-6f)
+    if (node < 0x10000u || node >= 0x08000000u)
         return;
     at = node + 0x70;
-    len = MEMF(at + 0x14);
-    if (MEMF(at + 0x10) != 0.0f || MEMF(at + 0x18) != 0.0f || !(len > 0.0f))
+    len = sqrtf(MEMF(at + 0x10) * MEMF(at + 0x10) + MEMF(at + 0x14) * MEMF(at + 0x14) + MEMF(at + 0x18) * MEMF(at + 0x18));
+    flat = sqrtf(MEMF(at) * MEMF(at) + MEMF(at + 4) * MEMF(at + 4) + MEMF(at + 8) * MEMF(at + 8));
+    if (len > 0.01f && flat > 0.01f && fabsf(len / flat - 1.0f) > 0.0005f) {
+        for (i = 0; i < 3; i += 2)
+            for (k = 0; k < 3; k++)
+                MEMF(at + 0x10 * i + 4 * k) *= len / flat;
+        if (s_trace)
+            fprintf(stderr, "  [MOUNTAIN] %s is %.2f times its size\n", p, len);
+    }
+    if (!(p = strstr(p + 4, "_T")) || sscanf(p + 2, "%f_%f", &x, &z) != 2
+        || x * x + z * z >= 0.75f || x * x + z * z < 1e-6f
+        || MEMF(at + 0x10) != 0.0f || MEMF(at + 0x18) != 0.0f || !(MEMF(at + 0x14) > 0.0f))
         return;
     y = sqrtf(1.0f - x * x - z * z);
     for (i = 0; i < 3; i++, at += 0x10) {   /* the shortest turn that takes (0, 1, 0) to (x, y, z) */
-        float a = MEMF(at), b = MEMF(at + 4), c = MEMF(at + 8), k = (a * x + c * z) / (1.0f + y);
-        MEMF(at) = a + b * x - k * x;
+        float a = MEMF(at), b = MEMF(at + 4), c = MEMF(at + 8), t = (a * x + c * z) / (1.0f + y);
+        MEMF(at) = a + b * x - t * x;
         MEMF(at + 4) = b * y - a * x - c * z;
-        MEMF(at + 8) = c + b * z - k * z;
+        MEMF(at + 8) = c + b * z - t * z;
     }
     if (s_trace)
         fprintf(stderr, "  [MOUNTAIN] %s at %.1f %.1f %.1f follows the slope\n",
