@@ -623,6 +623,9 @@ objects are in [mountains.md](mountains.md). Three things that cost time:
 - The size test (`0x001412B0`, below) divides by the depth of an object's
   centre. A large object whose centre is behind the camera fails it and is
   not drawn, however much of it is in view.
+- To test a locked level, set the byte at `+0x1C` of its Level Select entry
+  (see "Starting a level and a drop point natively") in the test process:
+  the list then opens it, and no save is changed.
 - ML1 and ML2, and BR1 to BR4, have the same level box. The level that is
   loaded is known by the `.gfx` it opened.
 
