@@ -721,6 +721,8 @@ def set_runs(script, m, height):
         # An ID of its own: the level's string table has names for the others.
         n = order.index(ident)
         block = block.replace('ID = "%s"' % ident, 'ID = "%s"' % ids[n])
+        # Counted from 0: the screen of start points opens on that one.
+        block = re.sub(r"\bIndex = \d+", "Index = %d" % n, block)
         return set_name(block, "DisplayName", name if len(order) == 1 else "%s %d" % (name, n + 1))
 
     ids = ["Custom%d" % (n + 1) for n in range(len(order))]
