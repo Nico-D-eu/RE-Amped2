@@ -90,6 +90,10 @@ mountain in `content/mountains` is good.
 - Names for the start points, and scores kept from one visit to the next.
 - Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on the line can't be taken away; place around them.
+- A mountain with ground of its own, made from nothing in the editor. The
+  game's side of it works (2026-12-23): `tools/mods/ground.py` puts a grid of
+  heights in the place of a level's ground, and a custom run on it is ridden,
+  jumped and fallen on like any other. See "A ground of one's own" below.
 - Obstacles to ride into, more materials and colours, shadows.
 
 ## How the game finds the ground
@@ -152,3 +156,57 @@ the file a cell's +0x18 and +0x2C are the numbers of its vertex and index
 buffer. On ML1 that is 652 cells, starting where a record with buffer 0 and
 vertex size 28 is followed 72 bytes on by one with buffer 1. The ground is
 the cells with layer bit 1, vertex size 28 and strips.
+
+`tools/mods/ground.py` reads and writes all of it; `ground_test.py` checks it
+on the ten levels. What the image and the parts after it are:
+
+- **The image is the lookup (a `.hit` file).** Ten u32: 4, its size, and where
+  its parts start: level tree (40), its lists, cells, matrices, tiles' trees,
+  tiles' lists, the same again, powder. The parts stand in the order level
+  tree, lists, cells, tiles' trees, tiles' lists, powder, matrices.
+- **Level tree:** 48 bytes a node, parents first: box, axis (-1 in a leaf),
+  where it splits, cells under it, start in the lists (u16 cell numbers), two
+  children (0 in a leaf).
+- **A tile's tree:** 40 bytes a node: box, then axis, where it splits and two
+  children (counted from the tile's first node), or in a leaf the number of
+  triangles, their start in the tiles' lists (u16) and 0, 0.
+- **A leaf's list:** the triangles, numbered by their place in the tile's
+  strip. If the cell's +0x3C is 0xFFFF, runs of (triangles, surface) follow,
+  for the triangles in that order; otherwise +0x3C is the surface of the whole
+  tile.
+- **Surfaces:** 404 powder snow (slow: 13 m/s on a 22 degree slope where 400
+  gives 20), 403, 400, 151 rock, 150 on HD2.
+- **Powder:** a float a vertex, metres, 0 to about 0.4; the cell's +0x40 is
+  its first.
+- **Vertex, 28 bytes:** position, normal (11:11:10), texture u and v (about
+  0.15 a metre), 0. The sunlight picture is laid over the level by x and z:
+  its u runs against x, its v with z, from `LightInfo` in `LevelInfo.lua`. It
+  is white in the sun and black in the shade.
+- **Winding:** the first triangle of a strip is anticlockwise seen from
+  above with x to the right and z up. The other way round, the ground is
+  drawn all the same, but the rider hangs under it, upside down.
+- **After the names:** the draws, 48 bytes each: 0, first index, triangles, 6
+  (a strip), two material numbers, ... One for each material in a tile. Then a
+  record a buffer, 12 words, from byte 4: places in the lists of vertex and
+  index buffers, number of draws, place of the first, of its sphere, bytes a
+  vertex, **vertices**. With the wrong number of vertices the tile gets
+  colours from other memory.
+- A draw's material numbers can't be swapped for others; pick the draw that
+  has them.
+
+### A ground of one's own
+
+`ground.replace(model, Ground(...))` keeps a level's materials and sky, sets
+the new tiles in the buffers of the old ones and moves the level's buildings,
+lifts and rocks out of sight. NZ1 suits it: no trees. A tile is 40 x 40
+quads, and NZ1 has room for 39 (36 of 210 m were used).
+
+Ridden on 2026-12-23 on NZ1, 1.26 x 1.26 km, 115,200 triangles: the rider
+follows the ground within 1 cm, flies off a kicker made in the ground, falls
+on a bad landing, is stopped by a rock wall; a jump placed by `mountain.py`,
+photographers, goals and the results screen work.
+
+Still the level's own: its boundary (`<L>.bnd`; below it the run ends, so
+that is where a finish belongs), other riders' lines, sounds, the view from
+the start screen's camera, trees. More materials in a tile than the level's
+buffer has draws for takes writing the draws and records anew.

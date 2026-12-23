@@ -2703,6 +2703,12 @@ game's ground works.
    custom run has its own name, start and goals, and leaves the career alone.
 6. [x] Ridden on Android: a custom run with the on-screen controls on a
    Galaxy S25.
+7. [x] Proof that a mountain can have ground of its own instead of a level's
+   (`tools/mods/ground.py`, ridden on Windows 2026-12-23).
+8. [ ] The editor for it: a blank mountain, brushes to shape it, a tool that
+   carves a run along a line, start and finish, surfaces, props, wheel
+   controls, a preview of speed and jumps. The boundary file, trees, and a
+   file format with the heights in it.
 
 **MVP2:** Event mountains, a start point of its own, kept scores,
 walls that stop the rider, clearing trees off a line, more materials.
