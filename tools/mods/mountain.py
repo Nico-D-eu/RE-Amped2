@@ -12,10 +12,10 @@ the things on it and writes the pack mods\packs\mountain-<id>\:
 
 - mountain.bin: the surfaces that can be ridden (src/mountain.c);
 - loose\Levels\<L>\<L>.res\<L>.rl: the level's rails and the mountain's;
-- loose\Objects\Objects.gfx\REA_Mountain_<L>.pgf: what it all looks like,
-  this project's own shapes and texture in the game's model format;
-- <L>_ScriptedObjectsMap.scm.lua: the level's script, which also places that
-  model;
+- loose\Objects\Objects.gfx\REA_<material>_<L>.pgf: what it all looks like,
+  this project's own shapes and textures in the game's model format;
+- <L>_ScriptedObjectsMap.scm.lua: the level's script, which also places those
+  models;
 - <L>_Challenges.lua: the mountain's goals in the place of the level's pro
   and photo scores.
 
@@ -261,7 +261,8 @@ class Terrain:
 
 # ---- the shapes ------------------------------------------------------------------
 
-SNOW, WOOD, METAL, MARK = 0, 1, 2, 3    # the tiles of the texture
+SNOW, WOOD, METAL, MARK = "Snow", "Wood", "Metal", "Mark"
+EDGE = 0.25             # metres of a jump's sides and lip that are painted
 
 
 class Shapes:
@@ -269,11 +270,16 @@ class Shapes:
 
     def __init__(self, snow):
         self.snow = snow
-        self.ride, self.show, self.rails, self.notes = [], [], [], []
+        self.ride, self.show, self.rails = [], [], []
+        self.angle = 0.0        # of the element being made: its texture lies along it
 
-    def quad(self, a, b, c, d, tile, ride):
-        for t, uv in (((a, b, c), ((0, 0), (0, 1), (1, 1))), ((a, c, d), ((0, 0), (1, 1), (1, 0)))):
-            self.show.append((t, uv, tile))
+    def quad(self, a, b, c, d, tile, ride, out=(0, 1, 0)):
+        """Two triangles that face `out`: the game shows and lights one side."""
+        for t in ((a, b, c), (a, c, d)):
+            n = cross(*t)
+            if sum(p * q for p, q in zip(n, out)) < 0:
+                t = (t[0], t[2], t[1])
+            self.show.append((t, tile, self.angle))
             if ride:
                 self.ride.append(t)
 
@@ -282,6 +288,7 @@ class Shapes:
         s forward, t to the right, h above a plane laid on the slope."""
         x, z, r = it["x"], it["z"], math.radians(it.get("rotation", 0))
         fx, fz, rx, rz = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
+        self.angle, self.ahead, self.right = r, (fx, 0, fz), (rx, 0, rz)
         kind = it["kind"]
         length = size(it, "length") if "length" in KINDS[kind] else size(it, "height") * 1.3
         half = size(it, "width") / 2 if "width" in KINDS[kind] else 0.1
@@ -307,21 +314,51 @@ class Shapes:
             return (px, (h if h is not None else base) - 0.5, pz)
         return at, ground, length, half
 
-    def profile(self, at, ground, points, half, tile, side):
-        """A shape with one outline, `points` as (s, h), from side to side."""
-        cols = max(1, math.ceil(half * 2 / 6))
-        ts = [-half + 2 * half * k / cols for k in range(cols + 1)]
+    def profile(self, at, ground, points, half, tile, lips=()):
+        """A shape with one outline, `points` as (s, h), from side to side.
+        `lips`: where along it a painted band ends."""
+        painted = [(e - EDGE, e) for e in lips]
+        for p, _ in painted:
+            for k, ((s0, h0), (s1, h1)) in enumerate(zip(points, points[1:])):
+                if s0 + 1e-6 < p < s1 - 1e-6:
+                    points = points[:k + 1] + [(p, h0 + (h1 - h0) * (p - s0) / (s1 - s0))] + points[k + 1:]
+                    break
+        inner = half - EDGE if painted else half
+        cols = max(1, math.ceil(inner * 2 / 6))
+        ts = [-inner + 2 * inner * k / cols for k in range(cols + 1)]
+        if painted:
+            ts = [-half] + ts + [half]
+        back, left = [-v for v in self.ahead], [-v for v in self.right]
         for (s0, h0), (s1, h1) in zip(points, points[1:]):
-            for t0, t1 in zip(ts, ts[1:]):
-                if s1 > s0:
-                    self.quad(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0), tile, True)
-            for t in (-half, half):
-                if s1 > s0:
-                    self.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), side, False)
-        for s, h in (points[0], points[-1]):
+            if not s1 > s0:
+                continue
+            band = any(p - 1e-6 <= s0 and s1 <= e + 1e-6 for p, e in painted)
+            for k, (t0, t1) in enumerate(zip(ts, ts[1:])):
+                edge = painted and k in (0, len(ts) - 2)
+                self.quad(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0),
+                          MARK if band or edge else tile, True)
+            for t, out in ((-half, left), (half, self.right)):
+                self.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, False, out)
+        for (s, h), out in ((points[0], back), (points[-1], self.ahead)):
             if h > 0.05:
                 for t0, t1 in zip(ts, ts[1:]):
-                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), side, False)
+                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), tile, False, out)
+
+    def follow(self, at, bowl, length, rows):
+        """How far each row of a half-pipe is raised for its floor to lie on
+        the snow: slopes aren't flat for that long."""
+        lift = []
+        for k in range(rows + 1):
+            most = -1e9
+            for t, h in bowl:
+                x, y, z = at(length * k / rows, t, h)
+                g = self.snow.height(x, z)
+                if g is not None:
+                    most = max(most, g - y)
+            lift.append(most if most > -1e9 else 0.0)
+        for _ in range(4):                  # no steps in it, and never under the snow
+            lift = [max(v, (lift[max(k - 1, 0)] + lift[min(k + 1, rows)]) / 2) for k, v in enumerate(lift)]
+        return lift
 
     def add(self, n, it):
         kind = it["kind"]
@@ -330,38 +367,42 @@ class Shapes:
         if kind == "jump":
             c = size(it, "curve")
             pts = [(length * u, h * ((1 - c) * u + c * u * u)) for u in (k / 8 for k in range(9))]
-            self.profile(at, ground, pts, half, SNOW, MARK)
+            self.profile(at, ground, pts, half, SNOW, [length])
         elif kind == "tabletop":
             up = (length - size(it, "top")) / 2
             pts = [(up * u, h * (0.4 * u + 0.6 * u * u)) for u in (k / 6 for k in range(7))]
             pts += [(length - up * u, h * u) for u in (1, 0.5, 0)]
-            self.profile(at, ground, pts, half, SNOW, MARK)
+            self.profile(at, ground, pts, half, SNOW, [up])
         elif kind == "roller":
             pts = [(length * u, h * math.sin(math.pi * u) ** 2) for u in (k / 12 for k in range(13))]
-            self.profile(at, ground, pts, half, SNOW, SNOW)
+            self.profile(at, ground, pts, half, SNOW)
         elif kind == "quarter":
             pts = [(h * 1.3 * math.sin(a) / math.sin(1.3), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
                    for a in (1.3 * k / 10 for k in range(11))]
-            self.profile(at, ground, pts, half, SNOW, MARK)
+            self.profile(at, ground, pts, half, SNOW, [length])
         elif kind == "box":
-            self.profile(at, ground, [(0, h), (length / 2, h), (length, h)], half, WOOD, WOOD)
+            self.profile(at, ground, [(0, h), (length / 2, h), (length, h)], half, WOOD)
             for t in (-half, half):         # both edges can be ground
                 self.rail([at(0, t, h), at(length, t, h)])
         elif kind == "halfpipe":
             wall = min(h * 1.2, half - 0.5)
-            cross = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
+            back, left = [-v for v in self.ahead], [-v for v in self.right]
+            bowl = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
                      for a in (1.3 * k / 8 for k in range(8, -1, -1))]
-            cross += [(-t, y) for t, y in reversed(cross)]
-            rows = max(1, math.ceil(length / 8))
+            bowl += [(-t, y) for t, y in reversed(bowl)]
+            rows = max(1, math.ceil(length / 5))
+            lift = self.follow(at, bowl, length, rows)
+            pipe = lambda k, t, y: at(length * k / rows, t, y + lift[k])
             for k in range(rows):
                 s0, s1 = length * k / rows, length * (k + 1) / rows
-                for (t0, h0), (t1, h1) in zip(cross, cross[1:]):
-                    self.quad(at(s0, t0, h0), at(s1, t0, h0), at(s1, t1, h1), at(s0, t1, h1), SNOW, True)
-                for t in (-half, half):
-                    self.quad(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), SNOW, False)
-            for s in (0, length):
-                for (t0, h0), (t1, h1) in zip(cross, cross[1:]):
-                    self.quad(ground(s, t0), ground(s, t1), at(s, t1, h1), at(s, t0, h0), SNOW, False)
+                for i, ((t0, h0), (t1, h1)) in enumerate(zip(bowl, bowl[1:])):
+                    self.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1),
+                              MARK if i in (0, len(bowl) - 2) else SNOW, True)
+                for t, out in ((-half, left), (half, self.right)):
+                    self.quad(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, False, out)
+            for s, k, out in ((0, 0, back), (length, rows, self.ahead)):
+                for (t0, h0), (t1, h1) in zip(bowl, bowl[1:]):
+                    self.quad(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, False, out)
         elif kind == "rail":
             e = size(it, "endHeight") if "endHeight" in it else h
             steps = max(1, math.ceil(length / 6))
@@ -369,17 +410,21 @@ class Shapes:
             self.rail(top)
             r = math.radians(it.get("rotation", 0))
             wx, wz = 0.06 * math.cos(r), -0.06 * math.sin(r)
+            side = lambda k: [k * v for v in self.right]
+            faces = (((-1, 0), (1, 0), (0, 1, 0)), ((1, 0), (1, -0.12), side(1)),
+                     ((1, -0.12), (-1, -0.12), (0, -1, 0)), ((-1, -0.12), (-1, 0), side(-1)))
             for a, b in zip(top, top[1:]):
-                for (p, q), (u, v) in ((((-1, 0), (1, 0))), ((1, 0), (1, -0.12)), ((1, -0.12), (-1, -0.12)),
-                                       ((-1, -0.12), (-1, 0))):
+                for (p, q), (u, v), out in faces:
                     self.quad((a[0] + p * wx, a[1] + q, a[2] + p * wz), (b[0] + p * wx, b[1] + q, b[2] + p * wz),
                               (b[0] + u * wx, b[1] + v, b[2] + u * wz), (a[0] + u * wx, a[1] + v, a[2] + u * wz),
-                              METAL, False)
-            for k in range(steps + 1):
+                              METAL, False, out)
+            for k in range(steps + 1):          # posts, four sides
                 a, g = top[k], ground(length * k / steps, 0)
-                for dx, dz in ((wx, wz), (wz, -wx)):
-                    self.quad((g[0] - dx, g[1], g[2] - dz), (g[0] + dx, g[1], g[2] + dz),
-                              (a[0] + dx, a[1] - 0.1, a[2] + dz), (a[0] - dx, a[1] - 0.1, a[2] - dz), METAL, False)
+                for nx, nz in ((wx, wz), (wz, -wx), (-wx, -wz), (-wz, wx)):
+                    x0, x1, z0, z1 = nx - nz, nx + nz, nz + nx, nz - nx
+                    self.quad((g[0] + x0, g[1], g[2] + z0), (g[0] + x1, g[1], g[2] + z1),
+                              (a[0] + x1, a[1] - 0.1, a[2] + z1), (a[0] + x0, a[1] - 0.1, a[2] + z0),
+                              METAL, False, (nx, 0, nz))
 
     def rail(self, points):
         self.rails.append(points)
@@ -417,21 +462,21 @@ def add_rails(data, rails, material=300):
     return struct.pack("<3I", 1, len(head), 12 + len(out)) + out
 
 
-def texture():
-    """256x256 DXT1 with 9 levels, drawn here: packed snow, planks, steel and
-    the orange and white of course markers, a quarter each."""
-    def colour(tile, x, y):
+def texture(tile):
+    """256x256 DXT1 with 9 levels, drawn here, repeating every 4 m: packed
+    snow, planks, steel, or the orange and white of course markers."""
+    def colour(x, y):
         grain = ((x * 7919 + y * 104729 + x * y * 31) % 97) / 96.0
         if tile == SNOW:
-            v = 226 + 18 * grain - (10 if y % 16 == 0 else 0)
-            return v - 8, v - 2, v + 6
+            v = 232 + 12 * grain - (6 if y % 32 < 2 else 0)
+            return v - 6, v - 2, v + 8
         if tile == WOOD:
-            v = (0.72 + 0.2 * grain) * (0.55 if x % 32 < 2 else 1.0)
-            return 176 * v, 124 * v, 74 * v
+            v = (0.8 + 0.15 * grain) * (0.5 if x % 32 < 2 else 1.0)
+            return 186 * v, 134 * v, 84 * v
         if tile == METAL:
-            v = 120 + 40 * grain + (50 if 40 < x % 128 < 60 else 0)
+            v = 140 + 25 * grain
             return v, v, v + 8
-        return (232, 96, 24) if (x + y) % 64 < 32 else (236, 236, 236)
+        return (232, 96, 24) if y % 64 < 32 else (240, 240, 240)
 
     def to565(c):
         r, g, b = (min(255, max(0, int(v))) for v in c)
@@ -446,7 +491,7 @@ def texture():
                 for y in range(4):
                     for x in range(4):
                         X, Y = min(bx + x, side - 1) * step + step // 2, min(by + y, side - 1) * step + step // 2
-                        px.append(colour((X >= 128) + 2 * (Y >= 128), X % 128, Y % 128))
+                        px.append(colour(X, Y))
                 lum = [sum(p) for p in px]
                 a, b = to565(px[lum.index(max(lum))]), to565(px[lum.index(min(lum))])
                 if a < b:
@@ -460,12 +505,14 @@ def texture():
     return out
 
 
-def model(template, shapes, centre, name):
-    """The mountain as a model: the template's records (a one-mesh, one-texture
-    model from the player's Objects.gfx) round this mountain's own vertices."""
+def model(template, shapes, centre, tile):
+    """All that is of one material as a model: the template's records (a
+    one-mesh, one-texture model from the player's Objects.gfx) round this
+    mountain's own vertices. One texture a model, repeating, because the game
+    shifts this one's texture a little: tiles of a shared one would show."""
     mark = struct.pack("<I", 0x0FFF0001)
     head = list(struct.unpack_from("<8I", template, 0))
-    tex = texture()
+    tex = texture(tile)
     if head[5] != 1 or head[4] != len(tex):
         raise ValueError("the template model is not the one this tool knows")
     geom = template[52 + head[4]:]
@@ -483,23 +530,25 @@ def model(template, shapes, centre, name):
     turned = sum(x * y for x, y in zip(cross(pv[0], pv[1], pv[2]), unpack_normal(pv[0][3]))) < 0
 
     vdata, count = [], 0
-    for tri, uv, tile in shapes:
-        for flip in (False, True):          # both sides: some things are thin
-            n = cross(*tri)
-            length = math.sqrt(sum(v * v for v in n))
-            if length < 1e-9:
-                continue
-            n = [v / length * (-1 if flip else 1) for v in n]
-            order = (0, 2, 1) if flip != turned else (0, 1, 2)
-            for k in order:
-                u, v = ((tile & 1) + 0.04 + 0.92 * uv[k][0]) / 2, ((tile >> 1) + 0.04 + 0.92 * uv[k][1]) / 2
-                vdata.append(struct.pack("<3fI2f", *(p - q for p, q in zip(tri[k], centre)), pack_normal(n), u, v))
-                count += 1
+    for tri, angle in shapes:
+        n = cross(*tri)
+        length = math.sqrt(sum(v * v for v in n))
+        if length < 1e-9:
+            continue
+        n = [v / length for v in n]
+        fx, fz = math.sin(angle), math.cos(angle)
+        for p in (tri if not turned else (tri[0], tri[2], tri[1])):
+            q = [a - b for a, b in zip(p, centre)]
+            along, side = q[0] * fx + q[2] * fz, q[0] * fz - q[2] * fx
+            if abs(n[1]) < 0.5:                 # upright: its height goes up the picture
+                along, side = q[1], along if abs(n[0] * fx + n[2] * fz) < 0.7 else side
+            vdata.append(struct.pack("<3fI2f", *q, pack_normal(n), side / 4, along / 4))
+            count += 1
     if count > 65535:
         raise ValueError("too many shapes for one model (%d corners, the most is 65535)" % count)
     idx = struct.pack("<%dH" % count, *range(count)) + (b"\0\0" if count % 2 else b"")
     vdata = b"".join(vdata)
-    radius = max(math.dist(p, centre) for tri, _, _ in shapes for p in tri)
+    radius = max(math.dist(p, centre) for tri, _ in shapes for p in tri)
     struct.pack_into("<4f", rest, 0x12, 0, 0, 0, radius)
     struct.pack_into("<I", rest, 0xAA, count // 3)
     struct.pack_into("<I", rest, 0xFE, count)
@@ -536,15 +585,11 @@ OBJECT = """{
         Pos = {%(x).3f, %(y).3f, %(z).3f},
         YRotation = 0,
         ObjectScale = 1,
-        AlwaysUpdate = 1,
+        AlwaysUpdate = 0,
         ResetOnReset = 0,
-        ScriptName = "AutoRunAnimationNoSound",
+        ScriptName = "DoNothing",
         Variables = {
-          [1] = {
-            {Type = "object", Name = "varObject", TableValue = {0, 0, 0}, Value = -1, Reference = "%(name)s"},
-            {Type = "animation", Name = "varAnimation", TableValue = {0, 0, 0}, Value = -1, Reference = ""},
-            VariableGroupScript = "Default"
-          }
+          [1] = {VariableGroupScript = "Default"}
         },
         Parent = {Type = "None", Name = "", PositionID = 0},
         Triggers = {},
@@ -555,7 +600,10 @@ OBJECT = """{
 
 
 def place_object(script, name, centre):
-    at = script.index("Objects = {", script.index("ScriptedObjects = {") + 1) + len("Objects = {")
+    found = re.search(r"ScriptedObjects = \{.*?\bObjects = \{", script, re.S)
+    if not found:
+        raise ValueError("the level's script has no list of objects")
+    at = found.end()
     rest = script[at:]
     comma = "" if re.match(r"\s*\}", rest) else ","
     return script[:at] + "\n    " + OBJECT % {"name": name, "x": centre[0], "y": centre[1], "z": centre[2]} \
@@ -609,17 +657,23 @@ def build(project, m):
     shapes = Shapes(snow)
     for n, it in enumerate(m["items"], 1):
         shapes.add(n, it)
-    points = [p for tri, _, _ in shapes.show for p in tri]
-    centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
-    name = "REA_Mountain_" + level
+    models = {}
     scripts = Project(project, pack)
+    script = read(scripts.level_source(level, "ScriptedObjectsMap.scm"))
+    for tile in (SNOW, WOOD, METAL, MARK):
+        part = [(tri, angle) for tri, of, angle in shapes.show if of == tile]
+        if part:
+            points = [p for tri, _ in part for p in tri]
+            centre = [(min(p[k] for p in points) + max(p[k] for p in points)) / 2 for k in range(3)]
+            name = "REA_%s_%s" % (tile, level)
+            models["Objects/Objects.gfx/%s.pgf" % name] = model(template, part, centre, tile)
+            script = place_object(script, name, centre)
     new = {
         "Levels/%s/%s.res/%s" % (level, level, rails_name): add_rails(rails, shapes.rails),
-        "Levels/%s/%s.res/%s" % (level, level, map_name):
-            place_object(read(scripts.level_source(level, "ScriptedObjectsMap.scm")), name, centre).encode("latin-1"),
+        "Levels/%s/%s.res/%s" % (level, level, map_name): script.encode("latin-1"),
         "Levels/%s/%s.res/%s" % (level, level, goals_name):
             set_goals(read(scripts.level_source(level, "Challenges")), m).encode("latin-1"),
-        "Objects/Objects.gfx/%s.pgf" % name: model(template, shapes.show, centre, name),
+        **models,
     }
     shutil.rmtree(out, ignore_errors=True)
     for path, data in new.items():

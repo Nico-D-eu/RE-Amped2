@@ -2846,6 +2846,12 @@ void sub_001EDF30(void)
 
 static int g_marker_test;                   /* a marker's test is running */
 
+/* A player-made mountain's models (mountain.c; their names start with "REA_")
+ * are as large as the mountain, so their centre is often behind the rider.
+ * The size test divides by the centre's depth: negative there, "too small",
+ * and all of it vanished half-way down (2026-12-23). They always pass. */
+static int g_mountain_test;
+
 static float g_marker_depth;                /* of the last marker tested */
 
 static int amped2_marker_always(const char *e)
@@ -2925,6 +2931,8 @@ void sub_001412B0(void)
     }
     if (!g_marker_test || (scale = amped2_marker_scale()) == 1.0f) {
         sub_001412B0_gen();
+        if (g_mountain_test)
+            SET_LO8(g_eax, 1);
         return;
     }
     a = MEMF(AMPED2_SIZE_LIMIT);
@@ -2989,8 +2997,10 @@ extern void sub_001B1BC0_gen(void);
 
 void sub_001B1BC0(void)                     /* YetiScriptedObject */
 {
+    g_mountain_test = amped2_name_starts(MEM32(g_ecx + 8), "REA_");
     amped2_marker_vis(sub_001B1BC0_gen,
                       amped2_name_starts(MEM32(g_ecx + 8), "ExplorationItem"));
+    g_mountain_test = 0;
 }
 
 extern void sub_001A2460_gen(void);
@@ -3040,8 +3050,9 @@ void sub_0023C450(void)                     /* YetiScriptedObject render */
     if (fogless)
         amped2_pb_nop(0x52460001u);
     g_marker_test = snowman;                /* its nodes' tests (0x0015EB80) */
+    g_mountain_test = amped2_name_starts(MEM32(obj + 8), "REA_");
     sub_0023C450_gen();
-    g_marker_test = 0;
+    g_marker_test = g_mountain_test = 0;
     if (fogless)
         amped2_pb_nop(0x52460000u);         /* keeps the result in g_eax */
 }

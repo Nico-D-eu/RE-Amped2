@@ -11,7 +11,7 @@ const Mountain = (() => {
   const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR1", "BR2", "BR3", "BR4", "BK1", "BK2", "AU1", "AU2", "HD1", "HD2", "NZ1"];
   const RANKS = ["low", "medium", "high"];
   const MAX_ITEMS = 300, MAX_BYTES = 256 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
-  const SNOW = 0, WOOD = 1, METAL = 2, MARK = 3;
+  const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.25;
   // smallest, largest, default
   const KINDS = {
     jump: { length: [3, 40, 12], width: [2, 40, 8], height: [0.5, 12, 3], curve: [0, 1, 0.5] },
@@ -191,12 +191,19 @@ const Mountain = (() => {
   // ---- the shapes: as in mountain.py ----
   class Shapes {
     constructor(snow) { this.snow = snow; this.show = []; this.ride = []; this.rails = []; }
-    quad(a, b, c, d, tile, ride) {
-      for (const t of [[a, b, c], [a, c, d]]) { this.show.push([t, tile]); if (ride) this.ride.push(t); }
+    quad(a, b, c, d, tile, ride, out = [0, 1, 0]) {
+      for (let t of [[a, b, c], [a, c, d]]) {
+        const u = [0, 1, 2].map(k => t[1][k] - t[0][k]), v = [0, 1, 2].map(k => t[2][k] - t[0][k]);
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) t = [t[0], t[2], t[1]];
+        this.show.push([t, tile]);
+        if (ride) this.ride.push(t);
+      }
     }
     place(n, it) {
       const r = (it.rotation || 0) * Math.PI / 180, k = KINDS[it.kind];
       const fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+      this.ahead = [fx, 0, fz]; this.right = [rx, 0, rz]; this.back = [-fx, 0, -fz]; this.left = [-rx, 0, -rz];
       const length = k.length ? size(it, "length") : size(it, "height") * 1.3, half = k.width ? size(it, "width") / 2 : 0.1;
       const pt = (s, t) => [it.x + s * fx + t * rx, it.z + s * fz + t * rz];
       const at0 = (s, t) => {
@@ -212,64 +219,89 @@ const Mountain = (() => {
       const ground = (s, t) => { const [x, z] = pt(s, t), h = this.snow.height(x, z); return [x, (h === null ? base : h) - 0.5, z]; };
       return [at, ground, length, half];
     }
-    profile(at, ground, points, half, tile, side) {
-      const cols = Math.max(1, Math.ceil(half * 2 / 6)), ts = [];
-      for (let k = 0; k <= cols; k++) ts.push(-half + 2 * half * k / cols);
+    profile(at, ground, points, half, tile, lips = []) {
+      const painted = lips.map(e => [e - EDGE, e]);
+      for (const [p] of painted)
+        for (let k = 0; k + 1 < points.length; k++) {
+          const [s0, h0] = points[k], [s1, h1] = points[k + 1];
+          if (s0 + 1e-6 < p && p < s1 - 1e-6) { points = [...points.slice(0, k + 1), [p, h0 + (h1 - h0) * (p - s0) / (s1 - s0)], ...points.slice(k + 1)]; break; }
+        }
+      const inner = lips.length ? half - EDGE : half, cols = Math.max(1, Math.ceil(inner * 2 / 6));
+      let ts = Array.from({ length: cols + 1 }, (_, k) => -inner + 2 * inner * k / cols);
+      if (lips.length) ts = [-half, ...ts, half];
       for (let i = 0; i + 1 < points.length; i++) {
         const [s0, h0] = points[i], [s1, h1] = points[i + 1];
         if (!(s1 > s0)) continue;
-        for (let k = 0; k < cols; k++) this.quad(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), tile, true);
-        for (const t of [-half, half]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), side, false);
+        const band = painted.some(([p, e]) => p - 1e-6 <= s0 && s1 <= e + 1e-6);
+        for (let k = 0; k + 1 < ts.length; k++) {
+          const edge = lips.length && (k === 0 || k === ts.length - 2);
+          this.quad(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), band || edge ? MARK : tile, true);
+        }
+        for (const [t, out] of [[-half, this.left], [half, this.right]]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, false, out);
       }
-      for (const [s, h] of [points[0], points[points.length - 1]])
-        if (h > 0.05) for (let k = 0; k < cols; k++) this.quad(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), side, false);
+      for (const [[s, h], out] of [[points[0], this.back], [points[points.length - 1], this.ahead]])
+        if (h > 0.05) for (let k = 0; k + 1 < ts.length; k++) this.quad(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), tile, false, out);
+    }
+    follow(at, bowl, length, rows) {
+      let lift = [];
+      for (let k = 0; k <= rows; k++) {
+        let most = -1e9;
+        for (const [t, h] of bowl) { const [x, y, z] = at(length * k / rows, t, h), g = this.snow.height(x, z); if (g !== null) most = Math.max(most, g - y); }
+        lift.push(most > -1e9 ? most : 0);
+      }
+      for (let i = 0; i < 4; i++) lift = lift.map((v, k) => Math.max(v, (lift[Math.max(k - 1, 0)] + lift[Math.min(k + 1, rows)]) / 2));
+      return lift;
     }
     add(n, it) {
       const [at, ground, length, half] = this.place(n, it), h = size(it, "height"), S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
       const steps = (c, f) => Array.from({ length: c + 1 }, (_, k) => f(k / c));
       if (it.kind === "jump") {
         const c = size(it, "curve");
-        this.profile(at, ground, steps(8, u => [length * u, h * ((1 - c) * u + c * u * u)]), half, SNOW, MARK);
+        this.profile(at, ground, steps(8, u => [length * u, h * ((1 - c) * u + c * u * u)]), half, SNOW, [length]);
       } else if (it.kind === "tabletop") {
         const up = (length - size(it, "top")) / 2;
         const pts = steps(6, u => [up * u, h * (0.4 * u + 0.6 * u * u)]);
         for (const u of [1, 0.5, 0]) pts.push([length - up * u, h * u]);
-        this.profile(at, ground, pts, half, SNOW, MARK);
+        this.profile(at, ground, pts, half, SNOW, [up]);
       } else if (it.kind === "roller") {
-        this.profile(at, ground, steps(12, u => [length * u, h * Math.sin(Math.PI * u) ** 2]), half, SNOW, SNOW);
+        this.profile(at, ground, steps(12, u => [length * u, h * Math.sin(Math.PI * u) ** 2]), half, SNOW);
       } else if (it.kind === "quarter") {
-        this.profile(at, ground, steps(10, u => [h * 1.3 * Math.sin(1.3 * u) / S13, h * (1 - Math.cos(1.3 * u)) / C13]), half, SNOW, MARK);
+        this.profile(at, ground, steps(10, u => [h * 1.3 * Math.sin(1.3 * u) / S13, h * (1 - Math.cos(1.3 * u)) / C13]), half, SNOW, [length]);
       } else if (it.kind === "box") {
-        this.profile(at, ground, [[0, h], [length / 2, h], [length, h]], half, WOOD, WOOD);
+        this.profile(at, ground, [[0, h], [length / 2, h], [length, h]], half, WOOD);
         for (const t of [-half, half]) this.rails.push([at(0, t, h), at(length, t, h)]);
       } else if (it.kind === "halfpipe") {
         const wall = Math.min(h * 1.2, half - 0.5);
         const cross = steps(8, u => [-half + wall * (1 - Math.sin(1.3 * (1 - u)) / S13), h * (1 - Math.cos(1.3 * (1 - u))) / C13]);
         cross.push(...cross.map(([t, y]) => [-t, y]).reverse());
-        const rows = Math.max(1, Math.ceil(length / 8));
+        const rows = Math.max(1, Math.ceil(length / 5)), lift = this.follow(at, cross, length, rows);
+        const pipe = (k, t, y) => at(length * k / rows, t, y + lift[k]);
         for (let k = 0; k < rows; k++) {
           const s0 = length * k / rows, s1 = length * (k + 1) / rows;
           for (let i = 0; i + 1 < cross.length; i++) {
             const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
-            this.quad(at(s0, t0, h0), at(s1, t0, h0), at(s1, t1, h1), at(s0, t1, h1), SNOW, true);
+            this.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1), i === 0 || i === cross.length - 2 ? MARK : SNOW, true);
           }
-          for (const t of [-half, half]) this.quad(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), SNOW, false);
+          for (const [t, out] of [[-half, this.left], [half, this.right]]) this.quad(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, false, out);
         }
-        for (const s of [0, length]) for (let i = 0; i + 1 < cross.length; i++) {
+        for (const [s, k, out] of [[0, 0, this.back], [length, rows, this.ahead]]) for (let i = 0; i + 1 < cross.length; i++) {
           const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
-          this.quad(ground(s, t0), ground(s, t1), at(s, t1, h1), at(s, t0, h0), SNOW, false);
+          this.quad(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, false, out);
         }
       } else if (it.kind === "rail") {
         const e = has(it, "endHeight") ? it.endHeight : h, c = Math.max(1, Math.ceil(length / 6));
         const top = steps(c, u => at(length * u, 0, h + (e - h) * u)), r = (it.rotation || 0) * Math.PI / 180;
         this.rails.push(top);
         const wx = 0.06 * Math.cos(r), wz = -0.06 * Math.sin(r), off = (a, p, q) => [a[0] + p * wx, a[1] + q, a[2] + p * wz];
-        for (let i = 0; i < c; i++) for (const [[p, q], [u, v]] of [[[-1, 0], [1, 0]], [[1, 0], [1, -0.12]], [[1, -0.12], [-1, -0.12]], [[-1, -0.12], [-1, 0]]])
-          this.quad(off(top[i], p, q), off(top[i + 1], p, q), off(top[i + 1], u, v), off(top[i], u, v), METAL, false);
+        const faces = [[[-1, 0], [1, 0], [0, 1, 0]], [[1, 0], [1, -0.12], this.right], [[1, -0.12], [-1, -0.12], [0, -1, 0]], [[-1, -0.12], [-1, 0], this.left]];
+        for (let i = 0; i < c; i++) for (const [[p, q], [u, v], out] of faces)
+          this.quad(off(top[i], p, q), off(top[i + 1], p, q), off(top[i + 1], u, v), off(top[i], u, v), METAL, false, out);
         for (let k = 0; k <= c; k++) {
           const a = top[k], g = ground(length * k / c, 0);
-          for (const [dx, dz] of [[wx, wz], [wz, -wx]])
-            this.quad([g[0] - dx, g[1], g[2] - dz], [g[0] + dx, g[1], g[2] + dz], [a[0] + dx, a[1] - 0.1, a[2] + dz], [a[0] - dx, a[1] - 0.1, a[2] - dz], METAL, false);
+          for (const [nx, nz] of [[wx, wz], [wz, -wx], [-wx, -wz], [-wz, wx]]) {
+            const x0 = nx - nz, x1 = nx + nz, z0 = nz + nx, z1 = nz - nx;
+            this.quad([g[0] + x0, g[1], g[2] + z0], [g[0] + x1, g[1], g[2] + z1], [a[0] + x1, a[1] - 0.1, a[2] + z1], [a[0] + x0, a[1] - 0.1, a[2] + z0], METAL, false, [nx, 0, nz]);
+          }
         }
       }
     }

@@ -138,9 +138,10 @@
   }
 
   // ---- what is placed ----
-  const TILE = [[0.98, 0.99, 1], [0.72, 0.5, 0.3], [0.42, 0.45, 0.5], [0.93, 0.42, 0.12]], PICKED = [1, 0.74, 0.25];
+  const TILE = { Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12] }, PICKED = [1, 0.74, 0.25];
   function rebuild() {
     built = { corners: 0, errors: [] };
+    const each = {};            // corners a material: each is a model of its own in the game
     const pos = [], colours = [], lines = [];
     if (snow) doc.items.forEach((it, i) => {
       const s = new M.Shapes(snow);
@@ -150,8 +151,9 @@
         colours.push(i === selected ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
       }
       for (const r of s.rails) for (let k = 0; k + 1 < r.length; k++) lines.push(...r[k].map((v, a) => a === 1 ? v + 0.05 : v), ...r[k + 1].map((v, a) => a === 1 ? v + 0.05 : v));
-      built.corners += s.show.length * 6;
+      for (const [, tile] of s.show) each[tile] = (each[tile] || 0) + 3;
     });
+    built.corners = Math.max(0, ...Object.values(each));
     if (built.corners > M.MAX_CORNERS) built.errors.push("there is more on it than the game can show; remove something");
     if (gl) {
       mesh("items", pos, i => colours[Math.floor(i / 3)]);
