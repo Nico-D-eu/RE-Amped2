@@ -1,8 +1,9 @@
 r"""Player-made mountains: from a mountain's JSON file to a mod pack.
 
     python tools/mods/mountain.py check FILE...
-    python tools/mods/mountain.py build FILE... [--project DIR] [--off]
+    python tools/mods/mountain.py build FILE... [--project DIR]
     python tools/mods/mountain.py remove ID   [--project DIR]
+    python tools/mods/mountain.py menu        [--project DIR]
 
 A mountain (tools/mountain-editor makes them, docs/mountains.md describes
 them) says what stands where on one of the game's slopes, who made it and
@@ -16,8 +17,14 @@ the things on it and writes the pack mods\packs\mountain-<id>\:
   this project's own shapes and textures in the game's model format;
 - <L>_ScriptedObjectsMap.scm.lua: the level's script, which also places those
   models;
-- <L>_Challenges.lua: the mountain's goals in the place of the level's pro
-  and photo scores.
+- <L>_Challenges.lua: the mountain's pro and photo scores, the only goals on
+  it;
+- starts.lua, progress.lua: its start points, under its own name, and a
+  career's progress with those and the goals open. The game hands them out in
+  the place of the level's (src/mountain.c).
+
+`build` and `remove` end with `menu`, which writes mods\packs\mountains\: the
+screens where a player picks original or custom runs, and a mountain.
 
 DIR is a folder with game\ and mods\ in it: this checkout, or an installed
 copy of RE-Amped2. The level's scripts are decompiled on the way, which takes
@@ -34,6 +41,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import zipfile
 from pathlib import Path
 
@@ -643,6 +651,105 @@ def set_goals(script, m):
     return script
 
 
+# The goals a mountain keeps from the level's list: its own scores, the records
+# and the game's rule against repeating a trick. Sponsors, photo shoots, pros,
+# the legend and the level's tricks, gaps and snowmen belong to the disc's runs.
+KEPT_GOALS = re.compile(r"((High|Media)Score[123]|Record(HS|MS)|TrickDecay)$")
+FLOAT = r"-?\d+(?:\.\d+)?"
+
+
+def tables(script):
+    """The entries of a script's one list, as (start, end) with the comma: the
+    decompiler indents every entry by two spaces."""
+    return [m.span() for m in re.finditer(r"^  \{\r?\n.*?^  \},?\r?\n", script, re.S | re.M)]
+
+
+def keep_tables(script, change):
+    """The script with change(entry) in place of each entry; None drops it."""
+    out, at, kept = [], 0, []
+    for a, b in tables(script):
+        out.append(script[at:a])
+        at = b
+        new = change(script[a:b])
+        if new is not None:
+            kept.append(len(out))
+            out.append(new.rstrip().rstrip(",") + ",\n")
+    out.append(script[at:])
+    if not kept:
+        raise ValueError("nothing left of a script of the level")
+    out[kept[-1]] = out[kept[-1]].rstrip().rstrip(",") + "\n"
+    return "".join(out)
+
+
+def field(block, key):
+    m = re.search(r'\b%s = L?"?([^",\r\n]*)' % key, block)
+    return m.group(1) if m else ""
+
+
+def set_name(script, key, text):
+    new, n = re.subn(r'\b%s = L"[^"]*"' % key, lambda _: '%s = L"%s"' % (key, text), script, count=1)
+    if not n:
+        raise ValueError("the level has no %s" % key)
+    return new
+
+
+def set_runs(script, m, height):
+    """The level's start points, down to the ones above this mountain's pieces,
+    under the mountain's name: each piece counts for the closest start that is
+    higher up. height(x, z) is the snow's."""
+    starts = []
+    for a, b in tables(script):
+        block = script[a:b]
+        if field(block, "Type") == "Normal" and field(block, "SnowSkate") == "false":
+            at = [float(re.search(r"\bDropLoc%s = (%s)" % (c, FLOAT), block).group(1)) for c in "XYZ"]
+            if field(block, "IsDebugOnly") == "false":
+                starts.append((int(field(block, "Index")), field(block, "ID"), at))
+    if not starts:
+        raise ValueError("the level has no start points")
+    used = set()
+    for it in m["items"]:
+        y = height(it["x"], it["z"])
+        above = [s for s in starts if y is None or s[2][1] > y] or starts
+        used.add(min(above, key=lambda s: math.hypot(s[2][0] - it["x"], s[2][2] - it["z"]))[1])
+    order = [s[1] for s in sorted(starts) if s[1] in used]
+    name = shown(m["name"]) or mountain_id(m)
+
+    def change(block):
+        ident = field(block, "ID")
+        if ident not in used or field(block, "Type") != "Normal":
+            return None
+        # An ID of its own: the level's string table has names for the others.
+        n = order.index(ident)
+        block = block.replace('ID = "%s"' % ident, 'ID = "%s"' % ids[n])
+        return set_name(block, "DisplayName", name if len(order) == 1 else "%s %d" % (name, n + 1))
+
+    ids = ["Custom%d" % (n + 1) for n in range(len(order))]
+    return keep_tables(script, change), ids
+
+
+def own_goal(block, starts):
+    """A goal of the level's for the mountain's own starts (a goal names the
+    ones it counts from)."""
+    return re.sub(r"\bDropPoints = \{[^}]*\}",
+                  "DropPoints = {%s}" % ", ".join('"%s"' % s for s in starts), block)
+
+
+def progress(script, used):
+    """What a career holds for the level, new, and only for what is left: the
+    starts and the goals open from the beginning."""
+    entries = dict((m.group(1), m.group(0)) for m in
+                   re.finditer(r"^  (\w+) = \{(?:[^\r\n]*\},?\r?$|.*?^  \},?\r?$)", script, re.S | re.M))
+    out = ['  %s = {State = "Available", StateOnComplete = "Improve"}' % ident for ident in sorted(used)]
+    # They open nothing: an opened record goal would be shown in their place.
+    for ident in ["%s%d" % (g, n) for g in ("HighScore", "MediaScore") for n in (1, 2, 3)]:
+        out.append('  %s = {State = "Available", StateOnComplete = "Complete", ActivateWhenUnlocked = "AT_ONCE",'
+                   ' LockedByChallenge = {}, LockedByRank = 0, UnlockChallenge = {},'
+                   ' Parts = {{State = "Available", StateOnComplete = "Complete"}}}' % ident)
+        entries.pop(ident, None)
+    out += [e.rstrip().rstrip(",") for ident, e in entries.items() if KEPT_GOALS.match(ident)]
+    return "Progress = {\n" + ",\n".join(out) + "\n}\n"
+
+
 # ---- the pack -----------------------------------------------------------------------
 
 def entry(z, wanted):
@@ -652,13 +759,14 @@ def entry(z, wanted):
     raise ValueError("the level has no %s" % wanted)
 
 
-def enable(project, pack, on=True):
-    p = project / "mods" / "mods.json"
-    data = json.loads(p.read_text("utf-8")) if p.exists() else {}
-    # First, before the packs whose goals it was written over (below).
-    data["packs"] = ([pack] if on else []) + [q for q in data.get("packs", []) if q != pack]
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
+def packs_in_use(project):
+    """The other mod packs, as the game reads them (mods.json), and the
+    developer challenges, which an install lists only later."""
+    listed = project / "mods" / "mods.json"
+    packs = json.loads(listed.read_text("utf-8")).get("packs", []) if listed.exists() else []
+    if "dev-challenges" not in packs:
+        packs.append("dev-challenges")
+    return [project / "mods" / "packs" / p for p in packs if not p.startswith("mountain")]
 
 
 def decompile(data):
@@ -683,20 +791,78 @@ def decompile(data):
 def script_of(project, archive, z, name):
     """The script `name`, from the first pack in use that brings its own (the
     developer challenges add theirs to a level's list), else the game's."""
-    listed = project / "mods" / "mods.json"
-    packs = json.loads(listed.read_text("utf-8")).get("packs", []) if listed.exists() else []
-    if "dev-challenges" not in packs:           # built, and not listed yet, during an install
-        packs.append("dev-challenges")
-    for pack in packs:
-        folder = project / "mods" / "packs" / pack / "loose" / archive
-        if not pack.startswith("mountain-") and folder.is_dir():
+    for pack in packs_in_use(project):
+        folder = pack / "loose" / archive
+        if folder.is_dir():
             for p in folder.iterdir():
                 if p.name.lower() == name.lower():
                     return decompile(p.read_bytes())
     return decompile(z.read(name))
 
 
-def build(project, m, on=True):
+# ---- the menu -----------------------------------------------------------------------
+
+# Two Xbox Live screens nothing in the port opens (src/recomp_manual.c,
+# amped2_pushmenu, has the same names).
+CHOICE, LIST = "XBox_Live_PlayerStatus", "XBox_Live_FriendStatus"
+
+
+def shown(text):
+    """A name in the characters the game's fonts have."""
+    flat = "".join(c for c in unicodedata.normalize("NFKC", text)
+                   if " " <= c <= "\xff" and not "\x7f" <= c <= "\xa0" and c not in '"\\')
+    return " ".join(flat.split())
+
+
+def menu(project):
+    """The pack mods/packs/mountains: the screen between RIDE! and Level
+    Select, ORIGINAL RUNS or CUSTOM CREATED RUNS, and the list of the
+    mountains installed. The game uses it whenever a mountain is there."""
+    import dev_challenge
+    out = project / "mods" / "packs" / "mountains"
+    shutil.rmtree(out, ignore_errors=True)
+    found = []
+    for p in (project / "mods" / "packs").glob("mountain-*/mountain.json"):
+        if (p.parent / "mountain.bin").exists():
+            found.append((p.parent.name[len("mountain-"):], json.loads(p.read_text("utf-8"))))
+    if not found:
+        return
+    found.sort(key=lambda f: (LEVELS.index(f[1]["level"]), f[1]["name"].lower()))
+    like, like_help = "Career_ChangeGear", "Career_ChangeGear_Help"
+    strings = {
+        "Mountains_Original": (like, "ORIGINAL RUNS"),
+        "Mountains_Original_Help": (like_help, "Ride the mountains that came with the game."),
+        "Mountains_Custom": (like, "CUSTOM CREATED RUNS"),
+        "Mountains_Custom_Help": (like_help, "Ride runs built by other players. Your career doesn't change."),
+        "Mountains_Title": (like, "CUSTOM CREATED RUNS")}
+    items = []
+    for n, (ident, m) in enumerate(found, 1):
+        key = "Mountains_%d" % n
+        strings[key] = (like, shown(m["name"]).upper() or ident.upper())
+        strings[key + "_Help"] = (like_help, "By %s, on the slope of %s. Pro score %s, photo score %s." % (
+            shown(m["creator"]) or "unknown", dev_challenge.MOUNTAINS[m["level"]],
+            format(m["proScores"]["high"], ","), format(m["photoScores"]["high"], ",")))
+        items.append(("$" + key, key, key + "_Help", [
+            "$FlyButton", 'StartMountain("%s")' % ident, 'SetActiveControl("")', "FlyEverythingOff()",
+            "WaitForFlyEverythingOff()", "Yield()", "Yield()", "LaunchGame()"]))
+    choice = [("$" + key, key, key + "_Help", ["$FlyButton", 'PushMenu("%s")' % to])
+              for key, to in (("Mountains_Original", "OriginalRuns"), ("Mountains_Custom", LIST))]
+    game, base = project / "game", "GuiPackages/Base.rui"
+    files = {}
+    for screen, its in ((CHOICE, choice), (LIST, items)):
+        files.update(dev_challenge.scene_files(game, its, screen, "player-made mountains (tools/mods/mountain.py)"))
+    # A string table is one file: ours is the one in use, with these added.
+    built = project / "mods" / "build" / "game" / base
+    files.update(dev_challenge.string_tables(built if built.exists() else game / base, strings,
+                                             [p / "loose" / base for p in packs_in_use(project)]))
+    for name, data in files.items():
+        p = out / "loose" / base / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    print("CUSTOM CREATED RUNS lists %d mountain(s)" % len(items))
+
+
+def build(project, m):
     level, ident = m["level"], mountain_id(m)
     pack = "mountain-" + ident
     out = project / "mods" / "packs" / pack
@@ -711,6 +877,9 @@ def build(project, m, on=True):
         where = "Levels/%s/%s.res" % (level, level)
         script = script_of(project, where, z, map_name)
         goals = set_goals(script_of(project, where, z, goals_name), m)
+        runs, starts = set_runs(decompile(z.read(entry(z, level + "_DropPoints.lua"))), m, snow.height)
+        goals = keep_tables(goals, lambda b: own_goal(b, starts) if KEPT_GOALS.match(field(b, "ID")) else None)
+        new_career = progress(decompile(z.read(entry(z, level + "_Progress.lua"))), starts)
     with zipfile.ZipFile(project / "game" / "Objects" / "Objects.gfx") as z:
         template = z.read(entry(z, "CapitaArt.pgf"))
     shapes = Shapes(snow)
@@ -737,20 +906,16 @@ def build(project, m, on=True):
         p = out / "loose" / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(data)
+    (out / "starts.lua").write_bytes(runs.encode("latin-1"))
+    (out / "progress.lua").write_bytes(new_career.encode("latin-1"))
     (out / "mountain.bin").write_bytes(
-        b"A2MT" + struct.pack("<I4s6fI", 1, level.encode(), *snow.box, len(shapes.ride))
+        b"A2MT" + struct.pack("<I4s44s6fI", 2, level.encode(), (shown(m["name"]) or ident).encode("latin-1"),
+                              *snow.box, len(shapes.ride))
         + b"".join(struct.pack("<9f", *a, *b, *c) for a, b, c in shapes.ride))
     (out / "mountain.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", "utf-8")
-    if not on:
-        enable(project, pack, False)
-    # One mountain a level: another one for the same level goes off.
-    for other in sorted((project / "mods" / "packs").glob("mountain-*/mountain.json")):
-        if on and other.parent.name != pack and json.loads(other.read_text("utf-8")).get("level") == level:
-            enable(project, other.parent.name, False)
-    if on:
-        enable(project, pack)
-    print("%s by %s on %s: %d things, %d surfaces to ride, %d rails -> mods/packs/%s"
-          % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.rails), pack))
+    print("%s by %s on %s: %d things, %d surfaces to ride, %d rails, %d start(s) -> mods/packs/%s"
+          % (m["name"], m["creator"], level, len(m["items"]), len(shapes.ride), len(shapes.rails),
+             len(starts), pack))
 
 
 def main():
@@ -761,9 +926,10 @@ def main():
     p = sub.add_parser("build", help="make the mod pack from the player's own game files")
     p.add_argument("files", nargs="+")
     p.add_argument("--project", type=Path, default=ROOT)
-    p.add_argument("--off", action="store_true", help="don't turn it on in mods.json")
     p = sub.add_parser("remove", help="take a mountain out again")
     p.add_argument("id")
+    p.add_argument("--project", type=Path, default=ROOT)
+    p = sub.add_parser("menu", help="make the menu's list of the installed mountains again")
     p.add_argument("--project", type=Path, default=ROOT)
     a = ap.parse_args()
     if a.cmd == "check":
@@ -779,16 +945,20 @@ def main():
     if a.cmd == "remove":
         if not re.fullmatch(r"[a-z0-9-]+", a.id):
             sys.exit("no such mountain")
-        enable(a.project, "mountain-" + a.id, False)
         shutil.rmtree(a.project / "mods" / "packs" / ("mountain-" + a.id), ignore_errors=True)
+        menu(a.project)
+        return 0
+    if a.cmd == "menu":
+        menu(a.project)
         return 0
     failed = 0
     for f in a.files:
         try:
-            build(a.project, load(f), not a.off)
+            build(a.project, load(f))
         except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
             failed += 1
             print("%s: %s" % (f, e), file=sys.stderr)
+    menu(a.project)
     return 1 if failed else 0
 
 

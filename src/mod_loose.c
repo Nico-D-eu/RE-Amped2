@@ -35,6 +35,7 @@
 #endif
 
 #define LOOSE_CACHE HOST_PATH3("mods", "cache", "loose")
+#define MOUNTAIN_CACHE HOST_PATH3("mods", "cache", "mountain")
 #define MAX_ARCHIVES 256
 
 static const char *const k_archive_exts[] = { ".gfx", ".res", ".rui", ".ruirr" };
@@ -551,14 +552,14 @@ done:
 
 /* Delete merged archives whose loose folder is gone: the cache is an
  * overlay, so a stale one would go on standing in for the game's. */
-static void prune(const char *rel, char (*keep)[MAX_PATH], int nkeep)
+static void prune(const char *cache_dir, const char *rel, char (*keep)[MAX_PATH], int nkeep)
 {
     char dir[MAX_PATH];
     DirIter it;
     const char *fn;
     int isdir;
 
-    snprintf(dir, sizeof dir, LOOSE_CACHE "%s%s", *rel ? HOST_SEPS : "", rel);
+    snprintf(dir, sizeof dir, "%s%s%s", cache_dir, *rel ? HOST_SEPS : "", rel);
     if (!dir_open(&it, dir))
         return;
     while ((fn = dir_next(&it, dir, &isdir)) != NULL) {
@@ -567,7 +568,7 @@ static void prune(const char *rel, char (*keep)[MAX_PATH], int nkeep)
         int i, kept = 0;
         snprintf(sub, sizeof sub, "%s%s%s", rel, *rel ? HOST_SEPS : "", fn);
         if (isdir) {
-            prune(sub, keep, nkeep);
+            prune(cache_dir, sub, keep, nkeep);
             continue;
         }
         if (!is_archive_name(fn) || n < 4)
@@ -576,11 +577,12 @@ static void prune(const char *rel, char (*keep)[MAX_PATH], int nkeep)
             if (!_stricmp(keep[i], sub)) { kept = 1; break; }
         if (!kept) {
             char path[MAX_PATH];
-            snprintf(path, sizeof path, LOOSE_CACHE HOST_SEPS "%s", sub);
+            snprintf(path, sizeof path, "%s" HOST_SEPS "%s", cache_dir, sub);
             remove(path);
             strncat(path, ".sig", sizeof path - strlen(path) - 1);
             remove(path);
-            fprintf(stderr, "  [MODS] loose: %s has no loose entries any more\n", sub);
+            if (!strcmp(cache_dir, LOOSE_CACHE))
+                fprintf(stderr, "  [MODS] loose: %s has no loose entries any more\n", sub);
         }
     }
     dir_close(&it);
@@ -591,8 +593,9 @@ static void prune(const char *rel, char (*keep)[MAX_PATH], int nkeep)
 /* loose_roots: ';'-separated loose folders, highest priority first.
  * overlays: the ';'-separated overlay folders the game will read through
  * (the base archive is the first of those that has it, else game\).
+ * cache_dir gets the merged archives, and loses the ones not merged now.
  * Returns the number of archives served from the cache. */
-int mod_loose_build(const char *loose_roots, const char *overlays)
+static int build_into(const char *cache_dir, const char *loose_roots, const char *overlays)
 {
     char roots[16][MAX_PATH], archives[MAX_ARCHIVES][MAX_PATH];
     int nroots = 0, narch = 0, i, served = 0;
@@ -663,7 +666,7 @@ int mod_loose_build(const char *loose_roots, const char *overlays)
             memcpy(sig + siglen, line, (size_t)len + 1);
             siglen += (size_t)len;
         }
-        snprintf(cache, sizeof cache, LOOSE_CACHE HOST_SEPS "%s", archives[i]);
+        snprintf(cache, sizeof cache, "%s" HOST_SEPS "%s", cache_dir, archives[i]);
         snprintf(sigpath, sizeof sigpath, "%s.sig", cache);
         {
             FILE *f = fopen(sigpath, "rb");
@@ -704,6 +707,40 @@ int mod_loose_build(const char *loose_roots, const char *overlays)
         free(sig);
         free(list.v);
     }
-    prune("", kept, served);
+    prune(cache_dir, "", kept, served);
     return served;
+}
+
+int mod_loose_build(const char *loose_roots, const char *overlays)
+{
+    return build_into(LOOSE_CACHE, loose_roots, overlays);
+}
+
+/* ---- the mountain being ridden (mountain.c) ------------------------------ */
+
+/* Its archives have a cache of their own, the first overlay folder, filled
+ * when the player picks it in the menu: the game opens a level's archives
+ * each time it loads the level, so nothing has to be started again.
+ * loose: the pack's loose folder, or NULL for none (the disc's own runs). */
+int mod_loose_mountain(const char *loose, const char *overlays)
+{
+    make_dirs(MOUNTAIN_CACHE HOST_SEPS "x");
+    return build_into(MOUNTAIN_CACHE, loose, overlays);
+}
+
+/* Every installed mountain: add(its folder under mods\packs). None without
+ * the menu's own pack, which is how one is picked. */
+void mod_loose_each_mountain(void (*add)(const char *pack))
+{
+    DirIter it;
+    const char *fn;
+    int isdir;
+
+    if (!is_dir(HOST_PATH2("mods", "packs") HOST_SEPS HOST_PATH2("mountains", "loose"))
+        || !dir_open(&it, HOST_PATH2("mods", "packs")))
+        return;
+    while ((fn = dir_next(&it, HOST_PATH2("mods", "packs"), &isdir)) != NULL)
+        if (isdir && !strncmp(fn, "mountain-", 9))
+            add(fn);
+    dir_close(&it);
 }

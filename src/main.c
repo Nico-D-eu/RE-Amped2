@@ -1216,9 +1216,6 @@ static const char k_ini_default[] =
     "; Use the mod packs (mods\\mods.json) and loose entries (mods\\loose):\r\n"
     "; 1 on, 0 off. Options and Mods -> Mods switches it as well.\r\n"
     ";ModPacks=1\r\n"
-    "; Player-made mountains to ride, by their folder in mods\\packs without\r\n"
-    "; \"mountain-\", with commas between; one for each of the game's levels.\r\n"
-    ";Mountains=\r\n"
     "; Use the texture pack in mods\\texture_pack (the asset toolkit's\r\n"
     "; tex-pack) when it is there: 1 on, 0 shows the original textures.\r\n"
     ";TexturePack=1\r\n"
@@ -1591,7 +1588,6 @@ static void load_settings(void)
         { "Game",    "PlayMovies",     "AMPED2_PLAY_MOVIES" },
         { "Game",    "Mods",           "AMPED2_MODS" },
         { "Game",    "ModPacks",       "AMPED2_MOD_PACKS" },
-        { "Game",    "Mountains",      "AMPED2_MOUNTAINS" },
         { "Game",    "TexturePack",    "AMPED2_TEXTURE_PACK" },
         { "Game",    "MoviePack",      "AMPED2_MOVIE_PACK" },
         { "Game",    "MarkerDistance", "AMPED2_MARKER_DISTANCE" },
@@ -2166,19 +2162,6 @@ static void mod_packs(void)
 
     if (mods && *mods == '0')
         return;
-    /* [Game] Mountains=<id>,<id>: before the other packs, because a mountain's
-     * goals are written over the ones they bring (tools/mods/mountain.py). */
-    if (use_packs) {
-        const char *m = getenv("AMPED2_MOUNTAINS");
-        while (m && *m && n < 16) {
-            size_t len;
-            m += strspn(m, ", ");
-            len = strcspn(m, ", ");
-            if (len && len < 50 && strspn(m, "abcdefghijklmnopqrstuvwxyz0123456789-") >= len)
-                snprintf(names[n++], sizeof names[0], "mountain-%.*s", (int)len, m);
-            m += len;
-        }
-    }
     f = use_packs ? fopen("mods" HOST_SEPS "mods.json", "rb") : NULL;
     if (!use_packs)
         fprintf(stderr, "  mod packs and loose entries off (ModPacks=0)\n");
@@ -2205,7 +2188,7 @@ static void mod_packs(void)
             }
             p = r;
         }
-        fprintf(stderr, "  mods.json: %d pack(s), the mountains included\n", n);
+        fprintf(stderr, "  mods.json: %d pack(s)\n", n);
     }
     for (i = 0; i < n; i++) {
         char one[160];
@@ -2213,11 +2196,6 @@ static void mod_packs(void)
         strncat(overlays, one, sizeof overlays - strlen(overlays) - 1);
         snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "textures;", names[i]);
         strncat(packs, one, sizeof packs - strlen(packs) - 1);
-        {
-            extern void amped2_mountain_add(const char *path);
-            snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "mountain.bin", names[i]);
-            amped2_mountain_add(one);
-        }
     }
     strncat(overlays, "mods" HOST_SEPS "build" HOST_SEPS "game", sizeof overlays - strlen(overlays) - 1);
     strncat(packs, "mods" HOST_SEPS "texture_pack", sizeof packs - strlen(packs) - 1);
@@ -2227,6 +2205,10 @@ static void mod_packs(void)
     if (use_packs) {
         extern int mod_loose_build(const char *loose_roots, const char *overlays);
         char roots[2048] = "", with_cache[2048];
+        /* The mountains' menu, there when a mountain is (tools/mods/mountain.py);
+         * first, because its string tables start from the other packs'. */
+        strncat(roots, "mods" HOST_SEPS "packs" HOST_SEPS "mountains" HOST_SEPS "loose;",
+                sizeof roots - strlen(roots) - 1);
         for (i = 0; i < n; i++) {
             char one[160];
             snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "loose;", names[i]);
@@ -2236,6 +2218,15 @@ static void mod_packs(void)
         if (mod_loose_build(roots, overlays) > 0) {
             snprintf(with_cache, sizeof with_cache, "mods" HOST_SEPS "cache" HOST_SEPS "loose;%s", overlays);
             snprintf(overlays, sizeof overlays, "%s", with_cache);
+        }
+        /* Player-made mountains (mountain.c): the one picked in the menu goes
+         * before everything else. */
+        if (!getenv("RECOMP_OVERLAY_DIR")) {
+            extern int amped2_mountains_find(const char *overlays);
+            if (amped2_mountains_find(overlays)) {
+                snprintf(with_cache, sizeof with_cache, "mods" HOST_SEPS "cache" HOST_SEPS "mountain;%s", overlays);
+                snprintf(overlays, sizeof overlays, "%s", with_cache);
+            }
         }
     }
     if (!getenv("RECOMP_OVERLAY_DIR"))

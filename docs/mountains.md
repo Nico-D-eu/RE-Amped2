@@ -25,17 +25,19 @@ It takes the source code of RE-Amped2, Python 3, Java, and `unluac.jar` in
     python tools/mods/mountain.py build my-mountain.json --project "C:\Games\RE-Amped2"
 
 `--project` is the folder of an installed RE-Amped2; without it, the
-checkout's own `game` and `mods`. The mountain is on from the next start.
-`mountain.py remove my-mountain` takes it out again.
+checkout's own `game` and `mods`. Start the game again, pick *Ride!* in Career
+or Free Ride, then *Custom created runs*, and the mountain is in the list.
+`mountain.py remove my-mountain` takes it out again. Without any mountain the
+menus are the game's own.
 
-Mountains that came with RE-Amped2 are already built and off. `[Game]
-Mountains=first-tracks` in `amped2.ini` turns one on, `first-tracks,another`
-two. A level takes one mountain at a time; of two for the same level, the
-first one's things are seen and its goals used.
+A custom run has the mountain's name, its own start and its own two goals,
+Pro and Photo score. The slope's sponsors, photo shoots, pros, gaps, tricks
+and snowmen are left out. The run uses a copy of the career that is thrown
+away, so nothing reached on it counts, and the career's own progress stays
+as it is. All goals are open from the start of each visit.
 
-A mountain's goals take the place of the level's own Pro and Photo score
-goals, and reaching them counts in the career like those. Use a separate
-rider to keep a career as it is.
+The start is the slope's own start point that is closest uphill of the first
+thing placed. With several lines down the slope there is one start for each.
 
 ## The file
 
@@ -85,7 +87,7 @@ mountain in `content/mountains` is good.
 - Event mountains (`"type": "event"`): a start, gates, a time or a score to
   beat, on one line of the slope. With them, the game's event slopes.
 - A start point of the mountain's own.
-- Picking a mountain in the game's menus.
+- Names for the start points, and scores kept from one visit to the next.
 - Walls: an element's sides are drawn, and a rider goes through them.
 - Trees and rocks on the line can't be taken away; place around them.
 - Obstacles to ride into, more materials and colours, shadows.

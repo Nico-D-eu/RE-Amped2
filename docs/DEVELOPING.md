@@ -358,7 +358,6 @@ environment variable that is already set wins over the file.
 | `[Game]` | `PlayMovies` | `1` (default), `0` skips the intro movies | `AMPED2_PLAY_MOVIES` |
 | | `Mods` | `1` (default), `0` plays the original data | `AMPED2_MODS` |
 | | `ModPacks` | `1` (default), `0` leaves out the `mods.json` packs and `mods\loose` | `AMPED2_MOD_PACKS` |
-| | `Mountains` | player-made mountains to turn on, `id,id` ([mountains.md](mountains.md)) | `AMPED2_MOUNTAINS` |
 | | `TexturePack` | `1` (default; uses `mods\texture_pack\` if present), `0` off | `RECOMP_TEXTURE_PACK` |
 | | `MoviePack` | `1` (default; uses `mods\movie_pack\` if present), `0` off | `AMPED2_MOVIE_PACK` |
 | `[Advanced]` | any `RECOMP_…=value` | passed through as written | |
@@ -634,6 +633,38 @@ objects are in [mountains.md](mountains.md). Three things that cost time:
   the list then opens it, and no save is changed.
 - ML1 and ML2, and BR1 to BR4, have the same level box. The level that is
   loaded is known by the `.gfx` it opened.
+
+### Custom runs in the menus (2026-12-23)
+
+`src/mountain.c` and "Player-made mountains" in `src/recomp_manual.c`. The
+game knows nothing of mountains; a custom run is an ordinary run of the
+slope's level with these things handed to it:
+
+- **The screens.** The choice and the list are two Xbox Live screens the port
+  doesn't use (`XBox_Live_PlayerStatus`, `XBox_Live_FriendStatus`), given the
+  plain menu vtable `0x00356068`. PushMenu("LevelSelect") goes to the choice
+  while a mountain is installed. `StartMountain("<id>")` sets the level and
+  merges the mountain's archives; reading `Shell.rui` again ends it.
+- **The career.** A career file opened as `U:\<career>\<file>` (`0x00253D2B`)
+  becomes a copy on Z:, made at the first opening. A progress file that has
+  been edited isn't accepted (`career.sig`), so the mountain's own progress is
+  handed out where Lua reads the text (`getS`, `0x000F3640`).
+- **Start points** come from `Levels.res`, opened once when the game starts,
+  so a pack's `<L>_DropPoints.lua` in `<L>.res` isn't read. They too are
+  handed out in `getS`. They need IDs of their own: the level's string table
+  names the game's (`Evergreen`), and goals list the starts they count from.
+- **The name** of the level is the wide String `[[0x003ACDC8]+0x24]+0x60`,
+  set by `0x00023FF0` from the level's string table (`LevelName`). It is
+  replaced when the start point screen is about to open.
+- **Goals.** A goal missing from `<L>_Challenges.lua` counts as done, so the
+  card before a run (`0x00133450`, lines `Line_03`-`05`) and the pause menu's
+  checklist (`0x001102B0`) have those rows hidden. A control is hidden through
+  its drawing node (`+0x20`, vtable `+0x30`, 0). A list shows as many rows as
+  it has entries (`+0x50`), whatever its nodes were told before. The list
+  outlives its screen, count and all, so the set-up mustn't fill in rows past
+  the count when it is opened again (`0x00110650`).
+- An open `RecordHS`/`RecordMS` goal is shown in the place of the pro and
+  photo scores, so nothing opens them.
 
 ### Marker distance: snowmen and gaps (2026-11-06)
 

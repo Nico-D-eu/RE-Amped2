@@ -1,6 +1,11 @@
 /*
  * mountain.c - player-made mountains: things to ride on top of the disc's.
  *
+ * The menu's CUSTOM CREATED RUNS list starts one (StartMountain in
+ * recomp_manual.c); until the menu comes back it is the only one there is,
+ * and the disc's own runs have none. A run on it can't change the career:
+ * see amped2_mountain_career.
+ *
  * tools/mods/mountain.py turns a mountain (a JSON file from the mountain
  * editor: names, goals and placements, nothing of the game's) into a mod
  * pack on the player's own machine. Most of the pack is loose archive
@@ -21,9 +26,9 @@
  * what the ground is made of; they stay as the level's own answer has them,
  * so a jump rides and sounds like the snow it stands on.
  *
- * mountain.bin, little-endian: "A2MT", u32 version (1), the level's name (4
- * bytes: "ML1"), its box as its collision tree has it (6 floats), u32
- * triangle count, then per triangle three vertices of 3 floats, clockwise or
+ * mountain.bin, little-endian: "A2MT", u32 version (2), the level's name (4
+ * bytes: "ML1"), the mountain's (44 bytes, Latin-1), the level's box as its
+ * collision tree has it (6 floats), u32 triangle count, then per triangle three vertices of 3 floats, clockwise or
  * not. The box alone doesn't tell the level: ML1 and ML2 are the same slope,
  * and so are the other pairs. So the level is the one whose files the game
  * opened last, and the box only says that the pack fits this copy of it.
@@ -38,10 +43,10 @@
 #include "recomp/gen/recomp_types.h"
 #include "recomp/gen/recomp_funcs.h"
 #include "host.h"
+#include "kernel.h"
+#include "xbox_memory_layout.h"
 
-extern void (*g_xbox_path_hook)(const char *xbox_path);     /* the toolkit's kernel.h */
-
-#define MTN_MAX_FILES 16
+#define MTN_MAX_FILES 64
 #define MTN_MAX_TRIS  20000
 #define MTN_VERTEX    28            /* the level's vertex: position, normal, colour */
 #define MTN_STEP      0.9f          /* how far below a surface the rider may be and still ride onto it */
@@ -50,7 +55,9 @@ extern void (*g_xbox_path_hook)(const char *xbox_path);     /* the toolkit's ker
 
 typedef struct { float v[3][3]; float n[3]; float lo[2], hi[2]; } MtnTri;
 typedef struct {
+    char id[56];                    /* the pack, without "mountain-" */
     char level[4];
+    char name[44];                  /* Latin-1, for the screens in the level */
     float box[6];
     int count;
     MtnTri *tri;
@@ -62,7 +69,14 @@ typedef struct {
 
 static Mountain s_mtn[MTN_MAX_FILES];
 static int s_count, s_trace;
+static int s_on = -1;                   /* the one picked in the menu, or -1 */
+static char s_overlays[2048];           /* where the game reads its archives from without one */
 static char s_level[4];                 /* the level loaded, "" before the first */
+static char s_seed[64][32];             /* career files copied for this mountain */
+static int s_seeded, s_goals_kept;
+#define SCRIPT_MAX 0x8000u
+#define MTN_SCRIPTS 2
+static uint32_t s_script_size[MTN_SCRIPTS];       /* of the scripts read for this mountain */
 static void (*s_prev_hook)(const char *xbox_path);
 
 static int same(const char *a, const char *b, int n)
@@ -73,6 +87,7 @@ static int same(const char *a, const char *b, int n)
 }
 
 /* Any path the game opens: "D:\\Levels\\ML1\\ML1.gfx" is a level being loaded. */
+static void amped2_mountain_stop(void);
 static void on_path(const char *path)
 {
     const char *p;
@@ -80,6 +95,10 @@ static void on_path(const char *path)
 
     if (s_prev_hook)
         s_prev_hook(path);
+    /* The menu loads: the custom run is over, and the game is about to read
+     * the career again, the real one. */
+    if (s_on >= 0 && (p = strrchr(path, '\\')) != NULL && same(p, "\\Shell.rui", 11))
+        amped2_mountain_stop();
     for (p = path; *p; p++) {
         if ((*p != '\\' && *p != '/') || strlen(p) != 12 || (p[4] != '\\' && p[4] != '/')
             || !same(p + 1, p + 5, 3) || !same(p + 8, ".gfx", 4))
@@ -122,21 +141,23 @@ static int grid_add(Mountain *m, int t)
     return 1;
 }
 
-/* A pack's mountain.bin, at start-up. Missing is normal: most packs have none. */
-void amped2_mountain_add(const char *path)
+/* A pack's mountain.bin, at start-up. */
+static void mountain_add(const char *pack)
 {
-    FILE *f = fopen(path, "rb");
+    char path[160];
+    FILE *f;
     Mountain *m = &s_mtn[s_count];
     char magic[4];
     uint32_t version = 0, count = 0, i;
     int k, j;
 
-    if (!f)
+    snprintf(path, sizeof path, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "mountain.bin", pack);
+    if (s_count == MTN_MAX_FILES || strlen(pack + 9) >= sizeof m->id || !(f = fopen(path, "rb")))
         return;
-    if (s_count == MTN_MAX_FILES
-        || fread(magic, 1, 4, f) != 4 || memcmp(magic, "A2MT", 4) != 0
-        || fread(&version, 4, 1, f) != 1 || version != 1
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "A2MT", 4) != 0
+        || fread(&version, 4, 1, f) != 1 || version != 2
         || fread(m->level, 1, 4, f) != 4 || m->level[3] != 0
+        || fread(m->name, 1, sizeof m->name, f) != sizeof m->name || m->name[sizeof m->name - 1] != 0
         || fread(m->box, 4, 6, f) != 6
         || fread(&count, 4, 1, f) != 1 || count == 0 || count > MTN_MAX_TRIS) {
         fprintf(stderr, "  [MOUNTAIN] %s: not a mountain file this version reads\n", path);
@@ -181,12 +202,168 @@ void amped2_mountain_add(const char *path)
         memset(m, 0, sizeof *m);
         return;
     }
+    snprintf(m->id, sizeof m->id, "%s", pack + 9);
     s_trace = getenv("AMPED2_MOUNTAIN_TRACE") != NULL;
     fprintf(stderr, "  [MOUNTAIN] %s: %s, %d triangles\n", path, m->level, m->count);
     if (!s_count++) {
         s_prev_hook = g_xbox_path_hook;
         g_xbox_path_hook = on_path;
     }
+}
+
+/* ---- picking one ---------------------------------------------------------- */
+
+extern int mod_loose_mountain(const char *loose, const char *overlays);
+extern void mod_loose_each_mountain(void (*add)(const char *pack));
+
+/* At start-up: which mountains there are. overlays: the folders the game's
+ * archives are read from without one. */
+int amped2_mountains_find(const char *overlays)
+{
+    snprintf(s_overlays, sizeof s_overlays, "%s", overlays);
+    mod_loose_each_mountain(mountain_add);
+    if (s_count)
+        mod_loose_mountain(NULL, s_overlays);   /* one left by a game that was killed */
+    return s_count;
+}
+
+int amped2_mountain_count(void) { return s_count; }
+int amped2_mountain_on(void) { return s_on >= 0; }
+const char *amped2_mountain_name(void) { return s_on >= 0 ? s_mtn[s_on].name : ""; }
+
+/* The one the menu picked: its archives go in place, the game reads them when
+ * it loads the level. Returns the level's name, or NULL. */
+const char *amped2_mountain_start(const char *id)
+{
+    char loose[160];
+    int i;
+
+    for (i = 0; i < s_count && strcmp(s_mtn[i].id, id) != 0; i++)
+        ;
+    if (i == s_count)
+        return NULL;
+    snprintf(loose, sizeof loose, "mods" HOST_SEPS "packs" HOST_SEPS "mountain-%s" HOST_SEPS "loose", id);
+    if (mod_loose_mountain(loose, s_overlays) <= 0)
+        return NULL;
+    s_on = i;
+    s_seeded = 0;
+    s_goals_kept = 0;
+    memset(s_script_size, 0, sizeof s_script_size);
+    fprintf(stderr, "  [MOUNTAIN] %s on %s\n", id, s_mtn[i].level);
+    return s_mtn[i].level;
+}
+
+static void amped2_mountain_stop(void)
+{
+    fprintf(stderr, "  [MOUNTAIN] %s: over\n", s_mtn[s_on].id);
+    s_on = -1;
+    mod_loose_mountain(NULL, s_overlays);
+}
+
+/* ---- the career ------------------------------------------------------------ */
+
+/* A custom run must not change the career: its goals are the maker's, and
+ * would tick off the disc's own on that level, with rank and records. So
+ * until the menu is back the game reads and writes the career's files
+ * (U:\\<id>\\...) in a copy on the cache partition, each copied when it is
+ * first opened. The menu then reads the real ones again, as it always does.
+ * Other saves (replays) are left alone.
+ *
+ * name: the path a guest CreateFile got; career: the career's own folder.
+ * Returns 1 with the path to open instead in out. */
+#define CAREER_COPY "Z:\\rea_mtn_"
+
+static int copy_file(const char *from, const char *to)
+{
+    xbox_host_char a[MAX_PATH], b[MAX_PATH];
+    char buf[16384];
+    FILE *in, *out;
+    size_t n;
+    int ok = 1;
+
+    if (!xbox_translate_path(from, a, MAX_PATH) || !xbox_translate_path(to, b, MAX_PATH))
+        return 0;
+#ifdef _WIN32
+    in = _wfopen(a, L"rb");
+    out = _wfopen(b, L"wb");
+#else
+    in = fopen(a, "rb");
+    out = fopen(b, "wb");
+#endif
+    while (in && out && ok && (n = fread(buf, 1, sizeof buf, in)) > 0)
+        ok = fwrite(buf, 1, n, out) == n;
+    ok = ok && in && out;
+    if (in) fclose(in);
+    if (out && fclose(out)) ok = 0;
+    if (!ok && out) {                       /* no such file in the career: nor here */
+#ifdef _WIN32
+        _wremove(b);
+#else
+        remove(b);
+#endif
+    }
+    return ok;
+}
+
+int amped2_mountain_career(const char *name, const char *career, int writes, char *out, size_t size)
+{
+    static const char dev[] = "\\Device\\Harddisk0\\Partition1\\UDATA\\4d530041\\";
+    char from[MAX_PATH], to[MAX_PATH];
+    const char *file;
+    int i;
+
+    if (s_on < 0 || !career || strlen(career) != 12 || !same(name, "U:\\", 3)
+        || !same(name + 3, career, 12) || name[15] != '\\')
+        return 0;
+    file = name + 16;
+    if (!*file || strlen(file) >= sizeof s_seed[0] || strchr(file, '\\'))
+        return 0;
+    snprintf(out, size, CAREER_COPY "%s", file);
+    for (i = 0; i < s_seeded && !(strlen(s_seed[i]) == strlen(file) && same(s_seed[i], file, (int)strlen(file))); i++)
+        ;
+    if (i == s_seeded) {
+        if (s_seeded == (int)(sizeof s_seed / sizeof s_seed[0])) {
+            fprintf(stderr, "  [MOUNTAIN] too many career files\n");
+            return 1;
+        }
+        snprintf(s_seed[s_seeded++], sizeof s_seed[0], "%s", file);
+        snprintf(from, sizeof from, "%s%s\\%s", dev, career, file);
+        snprintf(to, sizeof to, "\\Device\\Harddisk0\\Partition5\\rea_mtn_%s", file);
+        i = copy_file(from, to);
+        if (s_trace)
+            fprintf(stderr, "  [MOUNTAIN] career: %s in the copy%s\n", file, i ? "" : ", new");
+    }
+    if (s_trace && writes)
+        fprintf(stderr, "  [MOUNTAIN] career: %s written to the copy\n", file);
+    if (writes && strlen(file) == 16 && same(file + 3, "_Progress.lua", 13))
+        s_goals_kept = 1;
+    return 1;
+}
+
+/* The scripts a custom run gets instead of the level's, in guest memory: its
+ * start points (starts.lua), and what a new career holds for them and its
+ * goals, all open (progress.lua). The progress only until a run here has
+ * been saved; from then on the copy knows better. */
+enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/recomp_manual.c */
+int amped2_mountain_script(int what, uint32_t *va, uint32_t *size)
+{
+    static uint32_t room[MTN_SCRIPTS];      /* one of each is read at a time */
+    char path[160];
+    FILE *f;
+
+    if (s_on < 0 || (what == MTN_PROGRESS && s_goals_kept))
+        return 0;
+    if (!room[what] && !(room[what] = xbox_HeapAlloc(SCRIPT_MAX, 16)))
+        return 0;
+    snprintf(path, sizeof path, "mods" HOST_SEPS "packs" HOST_SEPS "mountain-%s" HOST_SEPS "%s.lua",
+             s_mtn[s_on].id, what == MTN_STARTS ? "starts" : "progress");
+    if (!s_script_size[what] && (f = fopen(path, "rb")) != NULL) {
+        s_script_size[what] = (uint32_t)fread((void *)XBOX_PTR(room[what]), 1, SCRIPT_MAX, f);
+        fclose(f);
+    }
+    *va = room[what];
+    *size = s_script_size[what];
+    return *size != 0;
 }
 
 /* The mountain for this level. A level set is {count, ?, ?,
@@ -197,50 +374,41 @@ static Mountain *mountain_for(uint32_t set)
     static uint32_t last_nodes;
     static Mountain *last;
     uint32_t coll, nodes;
-    int i, k;
+    int k;
 
-    if (!s_count || !set || (int32_t)MEM32(set) <= 0)
+    if (s_on < 0 || !set || (int32_t)MEM32(set) <= 0)
         return NULL;
     coll = MEM32(set + 0xC);
     nodes = coll ? MEM32(coll + 8) : 0;
     if (!nodes)
         return NULL;
-    if (nodes == last_nodes && last && memcmp(last->level, s_level, 4) == 0
+    if (memcmp(s_mtn[s_on].level, s_level, 4) != 0)
+        return NULL;
+    if (nodes == last_nodes && last == &s_mtn[s_on]
         && MEMF(nodes) == last->box[0] && MEMF(nodes + 0x14) == last->box[5])
         return last;
-    for (i = s_count - 1; i >= 0; i--) {
-        if (memcmp(s_mtn[i].level, s_level, 4) != 0)
-            continue;
-        for (k = 0; k < 6 && fabsf(MEMF(nodes + 4 * k) - s_mtn[i].box[k]) < 0.01f; k++)
-            ;
-        if (k == 6)
-            break;
-    }
-    if (i < 0)
+    for (k = 0; k < 6 && fabsf(MEMF(nodes + 4 * k) - s_mtn[s_on].box[k]) < 0.01f; k++)
+        ;
+    if (k < 6)
         return NULL;
-    last = &s_mtn[i];
+    last = &s_mtn[s_on];
     last_nodes = nodes;
     fprintf(stderr, "  [MOUNTAIN] this level has a mountain: %d triangles\n", last->count);
     return last;
 }
 
-extern void sub_0002CFD0(void);         /* operator new(size, tag) */
 extern void sub_000411C0(void);         /* the normal of a hit: eax = hit, edi = out */
 
-/* The vertices live in guest memory, because hit records point at them. */
+/* The vertices live in guest memory, because hit records point at them. From
+ * the toolkit, not the game: they are kept from one ride to the next. */
 static int guest_vertices(Mountain *m)
 {
-    uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, esp = g_esp, p;
+    uint32_t p;
     int i, j, k;
 
     if (m->guest)
         return m->guest != 1;
-    g_esp -= 4; MEM32(g_esp) = 0;
-    g_esp -= 4; MEM32(g_esp) = (uint32_t)m->count * 3 * MTN_VERTEX;
-    g_esp -= 4; MEM32(g_esp) = 0;
-    sub_0002CFD0();
-    p = g_eax;
-    g_eax = eax; g_ecx = ecx; g_edx = edx; g_esp = esp;
+    p = xbox_HeapAlloc((uint32_t)m->count * 3 * MTN_VERTEX, 16);
     m->guest = p ? p : 1;
     if (!p)
         return 0;

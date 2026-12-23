@@ -2698,9 +2698,11 @@ game's ground works.
    levels on Windows, and on ML1 in a full Linux install (WSL).
 4. [x] A GitHub form to send one in; the installers build what is in
    `content/mountains`.
-5. [ ] Ridden on Android.
+5. [x] Picked in the menus: *Ride!* asks for original or custom runs. A
+   custom run has its own name, start and goals, and leaves the career alone.
+6. [ ] Ridden on Android.
 
-**MVP2:** Event mountains, a start point, picking a mountain in the menus,
+**MVP2:** Event mountains, a start point of its own, kept scores,
 walls that stop the rider, clearing trees off a line, more materials.
 
 **Exit:** a mountain sent in by a player is ridden on Windows and Linux and

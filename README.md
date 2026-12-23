@@ -403,10 +403,9 @@ challenges from your own game files.
 
 A mountain is a set of jumps, pipes, rails and boxes on one of the game's
 slopes, with its own Pro and Photo scores. *First Tracks*, on Millicent 1,
-comes with RE-Amped2. To ride it, set `Mountains=first-tracks` under `[Game]`
-in `amped2.ini` and start the game. While it is on, its scores stand in for
-the level's own Pro and Photo scores, so use a separate rider if you want to
-keep your career as it is.
+comes with RE-Amped2. To ride one, pick *Ride!* in Career or Free Ride, then
+*Custom created runs*. *Original runs* takes you to the game's own mountains.
+Your career stays as it is: what you do on a custom run isn't saved.
 
 To make your own, open
 [`tools/mountain-editor/index.html`](tools/mountain-editor/index.html) in a
@@ -450,7 +449,6 @@ writes it the first time it starts, with each line commented out. Remove the
 | `[Game]` | `PlayMovies` | `1` (default), `0` skips the intro movies |
 | | `Mods` | `1` (default), `0` plays the original game data |
 | | `ModPacks`, `TexturePack`, `MoviePack` | `1` (default) or `0` |
-| | `Mountains` | player-made mountains to ride, such as `first-tracks` |
 
 ### Mods and texture packs
 
