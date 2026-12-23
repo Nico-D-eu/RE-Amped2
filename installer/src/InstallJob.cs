@@ -490,6 +490,7 @@ namespace Amped2Installer
             CopyDirectory(built, target);
             r.MenuModInstalled = true;
             BuildDevChallenges(r);
+            BuildMountains(r);
             SetFraction(1);
         }
 
@@ -521,6 +522,40 @@ namespace Amped2Installer
             if (Directory.Exists(Path.Combine(built, "textures")))
                 CopyDirectory(Path.Combine(built, "textures"), Path.Combine(pack, "textures"));
             r.DevChallengesInstalled = true;
+        }
+
+        /// <summary>
+        /// The players' mountains that ship with the release (content\mountains,
+        /// placements only), built on the player's own levels by
+        /// tools\mods\mountain.py into mods\packs\mountain-&lt;id&gt;. After the
+        /// developer challenges, whose lists of a level's goals they keep. They
+        /// change a level, so each stays off until the player names it in
+        /// amped2.ini ([Game] Mountains).
+        /// </summary>
+        void BuildMountains(InstallResult r)
+        {
+            var source = Path.Combine(Amped2, @"content\mountains");
+            var files = Directory.Exists(source) ? Directory.GetFiles(source, "*.json") : new string[0];
+            if (files.Length == 0)
+                return;
+            Detail = "Adding the players' mountains";
+            var env = PythonEnv();
+            env["PATH"] = Path.GetDirectoryName(_tools.JavaExe) + ";" + Environment.GetEnvironmentVariable("PATH");
+            int code = ProcessRunner.Run(VenvPython,
+                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " build --off " +
+                string.Join(" ", files.Select(ProcessRunner.Quote)), Amped2, Log, Ct, env);
+            if (code != 0)
+                r.Warnings.Add("Some of the players' mountains couldn't be added (the install log has the details).");
+            var packs = Path.Combine(Amped2, @"mods\packs");
+            if (!Directory.Exists(packs))
+                return;
+            foreach (var built in Directory.GetDirectories(packs, "mountain-*"))
+            {
+                var pack = Path.Combine(Dest, @"mods\packs", Path.GetFileName(built));
+                if (Directory.Exists(pack))
+                    Directory.Delete(pack, true);
+                CopyDirectory(built, pack);
+            }
         }
 
         /// <summary>

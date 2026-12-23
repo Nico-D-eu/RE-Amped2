@@ -1,0 +1,82 @@
+{
+ "format": "re-amped2-mountain",
+ "version": 1,
+ "name": "First Tracks",
+ "creator": "RE-Amped2",
+ "type": "regular",
+ "level": "ML1",
+ "proScores": {
+  "low": 10000,
+  "medium": 20000,
+  "high": 40000
+ },
+ "photoScores": {
+  "low": 4000,
+  "medium": 10000,
+  "high": 20000
+ },
+ "items": [
+  {
+   "kind": "jump",
+   "x": 1130,
+   "z": 16,
+   "rotation": -88,
+   "length": 12,
+   "width": 10,
+   "height": 2.5
+  },
+  {
+   "kind": "rail",
+   "x": 1096,
+   "z": 14,
+   "rotation": -88,
+   "length": 20,
+   "height": 0.7
+  },
+  {
+   "kind": "box",
+   "x": 1082,
+   "z": 20.4,
+   "rotation": -88,
+   "length": 12,
+   "width": 5,
+   "height": 0.5
+  },
+  {
+   "kind": "roller",
+   "x": 1062,
+   "z": 21.6,
+   "rotation": -90,
+   "length": 14,
+   "width": 14,
+   "height": 1.5
+  },
+  {
+   "kind": "tabletop",
+   "x": 1040,
+   "z": 21,
+   "rotation": -90,
+   "length": 30,
+   "width": 14,
+   "height": 2.5,
+   "top": 10
+  },
+  {
+   "kind": "halfpipe",
+   "x": 1000,
+   "z": 22.5,
+   "rotation": -90,
+   "length": 40,
+   "width": 22,
+   "height": 4
+  },
+  {
+   "kind": "quarter",
+   "x": 950,
+   "z": 12,
+   "rotation": -90,
+   "width": 30,
+   "height": 4
+  }
+ ]
+}
