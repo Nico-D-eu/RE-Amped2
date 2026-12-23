@@ -45,6 +45,7 @@ param(
     [switch]$Pack,                      # RE-Amped2-android-pack.zip in -Out: needs -Game
     [string]$Python = 'python',         # for -Pack
     [switch]$PackOnly,                  # reuse an existing libmain.so in -Work (testing)
+    [string]$Keystore = '',             # sign with this key (testing): the one the phone's app was signed with
     [switch]$KeepTools                  # keep the SDK, JDK and build folders afterwards (about 3.8 GB)
 )
 $ErrorActionPreference = 'Stop'
@@ -231,6 +232,7 @@ $aligned = Join-Path $W 'aligned.apk'
 Run (Join-Path $Bt 'zipalign.exe') @('-f', '-p', '4', $base, $aligned) 'zipalign'
 # The player's own signing key, made once on this PC and kept in -Work.
 $Ks = Join-Path $Work 're-amped2.keystore'
+if ($Keystore) { $Ks = (Resolve-Path $Keystore).Path }
 if (-not (Test-Path $Ks)) {
     Run (Join-Path $Jdk 'bin\keytool.exe') @('-genkeypair', '-keystore', $Ks, '-storepass', 'reamped2',
          '-keypass', 'reamped2', '-alias', 're-amped2', '-keyalg', 'RSA', '-keysize', '2048',
