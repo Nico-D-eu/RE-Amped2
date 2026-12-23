@@ -6,6 +6,90 @@ goals. It is a JSON file with placements and names in it and nothing else,
 so it can be shared, checked and shipped. Everything of the game's comes
 from the player's own copy when the mountain is built into a mod pack.
 
+## Making one
+
+1. Open `tools/mountain-editor/index.html` in a browser (Chrome, Edge or
+   Firefox; it needs no server and sends nothing anywhere).
+2. *Open level…*: `game\Levels\ML1\ML1.gfx` from your own copy, or any
+   other level. Add `ML1.res` to see the level's own rails in blue.
+3. Pick a thing, click on the slope, drag it, turn it with R. The side view
+   shows how it sits on the snow.
+4. Give it a name, a creator and its goals, and save it.
+5. *Copy and submit…* opens the *Submit a mountain* form on GitHub.
+
+## Trying one
+
+It takes the source code of RE-Amped2, Python 3, Java, and `unluac.jar` in
+`tools/bin` ([tools/assets/README.md](../tools/assets/README.md)):
+
+    python tools/mods/mountain.py build my-mountain.json --project "C:\Games\RE-Amped2"
+
+`--project` is the folder of an installed RE-Amped2; without it, the
+checkout's own `game` and `mods`. The mountain is on from the next start.
+`mountain.py remove my-mountain` takes it out again.
+
+Mountains that came with RE-Amped2 are already built and off. `[Game]
+Mountains=first-tracks` in `amped2.ini` turns one on, `first-tracks,another`
+two. A level takes one mountain at a time; of two for the same level, the
+first one's things are seen and its goals used.
+
+A mountain's goals take the place of the level's own Pro and Photo score
+goals, and reaching them counts in the career like those. Use a separate
+rider to keep a career as it is.
+
+## The file
+
+    {
+     "format": "re-amped2-mountain", "version": 1,
+     "name": "First Tracks", "creator": "RE-Amped2",
+     "type": "regular", "level": "ML1",
+     "proScores": {"low": 10000, "medium": 20000, "high": 40000},
+     "photoScores": {"low": 4000, "medium": 10000, "high": 20000},
+     "items": [
+      {"kind": "jump", "x": 1130, "z": 16, "rotation": -88,
+       "length": 12, "width": 10, "height": 2.5}
+     ]
+    }
+
+- `x` and `z` are metres on the level, the middle of the edge where a rider
+  comes on. The height is the snow's; `lift` raises or lowers a thing.
+- `level` is `ML1`, `ML2`, `LX1`, `LX2`, `BR2`, `BR4`, `BK1`, `AU2`, `HD2` or
+  `NZ1`. The other five are the game's slopes for events (`BR1`, `BR3`,
+  `BK2`, `AU1`) and lessons (`HD1`), which have no Pro and Photo scores.
+- `rotation` is the riding direction in degrees, clockwise from +z.
+- Kinds: `jump` (`curve`), `tabletop` (`top`), `roller`, `quarter`,
+  `halfpipe`, `box` and `rail` (`endHeight`). Their sizes and limits are in
+  `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
+- At most 300 things and 256 KB. Anything the format doesn't know, an
+  unknown field included, is refused: a mountain can't carry anything else.
+
+The page and the tool share these rules. `python
+tools/mountain-editor/test.py` checks that they agree, and that every
+mountain in `content/mountains` is good.
+
+## Taking a submission in
+
+1. Copy the JSON from the issue into `content/mountains/<id>.json`, where
+   `<id>` is the name in small letters with dashes. Take the text only,
+   never an attached file.
+2. `python tools/mods/mountain.py check content/mountains/<id>.json`. This
+   refuses anything that isn't names, goals and placements.
+3. Read the name and the creator; they are shown to players.
+4. `python tools/mods/mountain.py build content/mountains/<id>.json`, then
+   ride it: every element, both goals, and once past the last thing.
+5. `python tools/mountain-editor/test.py`, commit the JSON file and close the
+   issue. The installers build every file in `content/mountains`.
+
+## Not yet (MVP2)
+
+- Event mountains (`"type": "event"`): a start, gates, a time or a score to
+  beat, on one line of the slope. With them, the game's event slopes.
+- A start point of the mountain's own.
+- Picking a mountain in the game's menus.
+- Walls: an element's sides are drawn, and a rider goes through them.
+- Trees and rocks on the line can't be taken away; place around them.
+- Obstacles to ride into, more materials and colours, shadows.
+
 ## How the game finds the ground
 
 Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).

@@ -358,6 +358,7 @@ environment variable that is already set wins over the file.
 | `[Game]` | `PlayMovies` | `1` (default), `0` skips the intro movies | `AMPED2_PLAY_MOVIES` |
 | | `Mods` | `1` (default), `0` plays the original data | `AMPED2_MODS` |
 | | `ModPacks` | `1` (default), `0` leaves out the `mods.json` packs and `mods\loose` | `AMPED2_MOD_PACKS` |
+| | `Mountains` | player-made mountains to turn on, `id,id` ([mountains.md](mountains.md)) | `AMPED2_MOUNTAINS` |
 | | `TexturePack` | `1` (default; uses `mods\texture_pack\` if present), `0` off | `RECOMP_TEXTURE_PACK` |
 | | `MoviePack` | `1` (default; uses `mods\movie_pack\` if present), `0` off | `AMPED2_MOVIE_PACK` |
 | `[Advanced]` | any `RECOMP_…=value` | passed through as written | |

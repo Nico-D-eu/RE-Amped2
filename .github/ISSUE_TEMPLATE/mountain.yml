@@ -1,0 +1,81 @@
+name: Submit a mountain
+description: Share a mountain you made in the mountain editor. Good ones ship with the next release.
+title: "[Mountain] "
+labels: ["mountain"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Made with the mountain editor (`tools/mountain-editor/index.html`)? Its **Copy and submit** button fills in this form and copies the mountain. All that's left is to paste it below.
+
+        A mountain is only names, goals and placements. **Never attach game files, mods, code or your disc image.** They will be removed.
+  - type: input
+    id: name
+    attributes:
+      label: Mountain name
+    validations:
+      required: true
+  - type: input
+    id: creator
+    attributes:
+      label: Creator
+      description: The name shown with the mountain. It is public, so a nickname is fine.
+    validations:
+      required: true
+  - type: dropdown
+    id: type
+    attributes:
+      label: Mountain type
+      description: Event mountains come later.
+      options:
+        - Regular
+      default: 0
+    validations:
+      required: true
+  - type: input
+    id: level
+    attributes:
+      label: Level
+      description: The slope it is on.
+      placeholder: "ML1"
+    validations:
+      required: true
+  - type: input
+    id: pro
+    attributes:
+      label: Pro scores
+      description: Low / Medium / High
+      placeholder: "10000 / 20000 / 40000"
+    validations:
+      required: true
+  - type: input
+    id: photo
+    attributes:
+      label: Photo scores
+      description: Low / Medium / High
+      placeholder: "4000 / 10000 / 20000"
+    validations:
+      required: true
+  - type: textarea
+    id: mountain
+    attributes:
+      label: The mountain
+      description: Paste it here (Ctrl+V), or paste the text of the `.json` file you saved.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: about
+    attributes:
+      label: How do you ride it?
+      description: Where to start, the line you had in mind, and anything we should try. A picture from the editor or the game helps.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I made this mountain myself, and it holds no game files or code.
+          required: true
+        - label: RE-Amped2 may change it, include it in releases under the project's MIT licence, and name me as its creator.
+          required: true
+        - label: I have ridden it in the game.

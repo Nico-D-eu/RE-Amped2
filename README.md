@@ -399,6 +399,21 @@ Wins are kept in `devchallenges.json` in the install folder. The runs ship
 as recordings in `content/dev-challenges`; the installer builds the
 challenges from your own game files.
 
+### Player-made mountains
+
+A mountain is a set of jumps, pipes, rails and boxes on one of the game's
+slopes, with its own Pro and Photo scores. *First Tracks*, on Millicent 1,
+comes with RE-Amped2. To ride it, set `Mountains=first-tracks` under `[Game]`
+in `amped2.ini` and start the game. While it is on, its scores stand in for
+the level's own Pro and Photo scores, so use a separate rider if you want to
+keep your career as it is.
+
+To make your own, open
+[`tools/mountain-editor/index.html`](tools/mountain-editor/index.html) in a
+browser and load a level from your copy of the game. *Copy and submit* sends
+it to us as an issue, and the good ones ship in later releases.
+[docs/mountains.md](docs/mountains.md) has the details.
+
 ### Settings
 
 With the RE-Amped2 menus, **Options and Mods › Game Options** has *Window*
@@ -435,6 +450,7 @@ writes it the first time it starts, with each line commented out. Remove the
 | `[Game]` | `PlayMovies` | `1` (default), `0` skips the intro movies |
 | | `Mods` | `1` (default), `0` plays the original game data |
 | | `ModPacks`, `TexturePack`, `MoviePack` | `1` (default) or `0` |
+| | `Mountains` | player-made mountains to ride, such as `first-tracks` |
 
 ### Mods and texture packs
 
