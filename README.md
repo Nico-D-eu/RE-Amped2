@@ -152,8 +152,8 @@ Measured on a riding level (ML1, frame rate unlimited, average and slowest
 
 | PC | OS | 720p | 1440p | 4K |
 |---|---|---|---|---|
-| Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 97 fps (96) | 103 fps (100) | 101 fps (97) |
-| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 89 fps (85) | 81 fps (77) | 48 fps (46) |
+| Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 184 fps (172) | 187 fps (187) | 188 fps (180) |
+| Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 104 fps (100) | 80 fps (77) | 46 fps (45) |
 | Galaxy S25 (2025 phone) | Android | 58–60 fps at 60 | | |
 | Huawei Mate 10 Pro (2017 phone) | Android | about 19 fps | | |
 
@@ -163,7 +163,7 @@ frame rate):
 
 | Range | Example | Expect |
 |---|---|---|
-| Entry | Windows: Core i5-4590 or Ryzen 5 1600, GTX 1050 or RX 560 | 60 fps at 1080p. Little room above 60 |
+| Entry | Windows: Core i5-4590 or Ryzen 5 1600, GTX 1050 or RX 560 | 60 fps at 1080p, with some room above |
 | Entry | Linux: Ryzen 5 5500U laptop, Radeon integrated graphics (Mesa) | 60 fps at 720p–1080p |
 | Mid | Windows: Core i5-12400 or Ryzen 5 5600, RTX 3060 or RX 6600 | 60 fps at 4K; over 100 fps uncapped |
 | Mid | Linux: Ryzen 5 5600, Radeon RX 6600 (Mesa) | 60 fps at 1440p–4K; over 100 fps uncapped |
@@ -173,7 +173,8 @@ frame rate):
 The higher frame rates hold best in the menus; busy stretches of a level
 dip first. Whatever the frame rate, the game plays at its normal speed.
 On Linux you need OpenGL 3.3 (4.2 for the RE-Amped2 look). Linux has only
-been measured under WSL2 so far, where it holds 60 fps on the laptop above.
+been measured under WSL2 so far: 40 to 60 fps on the laptop above, held back
+by WSL's own graphics layer.
 
 ### Install
 
