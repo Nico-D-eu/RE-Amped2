@@ -92,6 +92,12 @@ From PowerShell in this directory:
 The disassembler rewrites `functions.json` from scratch each time, which drops
 the Ghidra names; the script re-applies them after step 3 for that reason.
 
+Both regen scripts pass `--local-registers`, which keeps the guest's registers
+in C locals. For code that reads like the disassembly, to debug one function
+say, add `-RecompArgs '--no-local-registers'`. After a change to what the
+lifter writes, compare the old and the new code with the toolkit's
+`tools.conformance.gen_diff`, with gcc **and** MSVC: they find different bugs.
+
 ## Building
 
 Requires Visual Studio with the **Desktop development with C++** workload (MSVC
@@ -1920,6 +1926,33 @@ and the flush is only a memory barrier:
   the next frame once the walk has finished the previous swap: 2.6-2.7.
 
 `RECOMP_GPU=upstream` reports no releases, so it keeps the old way.
+
+### Registers in locals, and sound chip access without faults (2026-12-24)
+
+Three threads share a frame: the game's code, the pushbuffer walk and
+drawing. Uncapped, all three were about 90% busy, so each needed work. ML1
+uncapped on the i7-8750H with the RTX 2070 went from about 97 to 170-190 fps.
+
+- **Registers in locals.** The lifter kept `eax` and the others in
+  thread-local memory, written around every instruction. With
+  `--local-registers` a function holds them in locals and writes back only
+  what changed, at calls. The .exe went from 31.6 to 23 MB and a full build
+  from about 9 to 4 minutes.
+- **The sound chip.** DirectSound reads and writes APU registers
+  (`0xFE800000`-`0xFE87FFFF`), and each access was an access violation that
+  the handler decoded. Generated code now calls the APU directly where the
+  address is known (`xbox_SetDirectMmio`, `main.c`). The profiler gave the
+  faults only 6% of the thread, but removing the last of them took ML1 from
+  about 160 to 190 fps. `RECOMP_APU_TRACE` puts the faults back, since it
+  lists them.
+- **The pushbuffer walk.** A command of indices, inline vertices, shader
+  constants or program words goes to the executor in one call.
+- **An MSVC bug on the way.** At `/O1` and `/O2`, MSVC 19.52 made one
+  division of `/` and `%` on the same operands and returned the quotient for
+  both (`0x00261871`, a CRT helper for number parsing). The scripts read
+  numbers wrongly, stopped with "table index is NaN", and the game left for
+  `Boom.xbe` while a level loaded. The lifter now works the remainder out
+  from the quotient.
 
 ### Loading screen black (fixed, 2026-10-01)
 
