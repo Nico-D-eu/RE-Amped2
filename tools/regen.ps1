@@ -127,7 +127,11 @@ try {
             Get-Content $forceFile | ForEach-Object { ($_ -split '#')[0].Trim() } |
                 Where-Object { $_ } | ForEach-Object { $manualArgs += @('--force-return', $_) }
         }
+        # --local-registers: each function keeps the guest's registers in C locals,
+        # which the compiler can hold in machine registers. For generated code
+        # that reads like the disassembly, pass -RecompArgs '--no-local-registers'.
         Invoke-Python -m tools.recomp $Xbe --all --split 250 --game-name 'Amped 2' `
+            --local-registers `
             --gen-dir $GenDir `
             --exclude-manual (Join-Path $Project 'src\recomp_manual.c') `
             @manualArgs @RecompArgs

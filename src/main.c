@@ -1944,6 +1944,18 @@ static int amped2_run(void)
         }
         fprintf(stderr, "[BOOT] emulated APU %s\n",
                 g_apu_state ? "up" : "FAILED to initialise");
+        /* DirectSound's registers at fixed addresses, without a fault each.
+         * RECOMP_APU_TRACE lists accesses from the fault handler, so it keeps
+         * them there. */
+        if (g_apu_state && !getenv("RECOMP_APU_TRACE")) {
+            extern uint32_t apu_direct_read32(uint32_t va);
+            extern void apu_direct_write32(uint32_t va, uint32_t value);
+            extern void xbox_SetDirectMmio(uint32_t base, uint32_t end,
+                                           uint32_t (*read32)(uint32_t),
+                                           void (*write32)(uint32_t, uint32_t));
+            xbox_SetDirectMmio(APU_TRAP_BASE, APU_TRAP_END,
+                               apu_direct_read32, apu_direct_write32);
+        }
     }
 
     /* USB: the controllers the gamepad hangs off. After the memory layout,
