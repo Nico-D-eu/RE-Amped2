@@ -12,7 +12,9 @@ end. The tarball is built with `tools/linux/package.sh` (DEVELOPING,
   check `glxinfo -B` (package `mesa-utils`, `mesa-demos` or `glx-utils`)
   first. Mesa's software renderer, llvmpipe, starts the game but draws a
   few frames a second at most. VirtualBox and VMware without 3D
-  acceleration fall into that case.
+  acceleration fall into that case. Under WSL2 the lamps on night slopes
+  have no glow or flare: Mesa's D3D12 driver crashes on the visibility
+  tests they need, so the game skips those there.
 - **Copy over:** the tarball, its `.sha256` and your disc image. Check the
   tarball with `sha256sum -c RE-Amped2-*-linux-source.tar.gz.sha256`.
 - **Note:** the distro and version, desktop (GNOME, KDE, ...), X11 or
