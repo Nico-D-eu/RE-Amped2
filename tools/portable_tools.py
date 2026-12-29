@@ -404,15 +404,18 @@ def fetch_linux(dest, part):
             os.chmod(os.path.join(bindir, name), 0o755)
     if part == "kit":
         # build-kit.sh built it under KIT_PREFIX; its .pc and CMake files
-        # name that path.
+        # name that path. The .pc files find it from their own folder:
+        # pkg-config escapes that path, while one written out here breaks
+        # in two at a space ("drm free/...").
         for root, _, files in os.walk(os.path.join(out, "lib")):
             for name in files:
                 if name.endswith((".pc", ".cmake")):
                     p = os.path.join(root, name)
                     s = open(p, encoding="utf-8", errors="surrogateescape").read()
                     if KIT_PREFIX in s:
+                        prefix = "${pcfiledir}/../.." if name.endswith(".pc") else out
                         with open(p, "w", encoding="utf-8", errors="surrogateescape") as f:
-                            f.write(s.replace(KIT_PREFIX, out))
+                            f.write(s.replace(KIT_PREFIX, prefix))
     say(f"progress {part}: {len(data) >> 20} MB")
 
 

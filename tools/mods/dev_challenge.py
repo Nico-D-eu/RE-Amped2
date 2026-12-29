@@ -539,8 +539,9 @@ def lua_list(name, items, indent="        "):
     return "%s%s = {\r\n%s  %s\r\n%s}" % (indent, name, indent, body, indent)
 
 
-def scene_files(game: Path, items):
-    """The DEVELOPER CHALLENGES scene: {entry in SCENE_ARCHIVE: bytes}.
+def scene_files(game: Path, items, screen=SCENE_NAME, made_by="developer challenges (tools/mods/dev_challenge.py)"):
+    """The DEVELOPER CHALLENGES scene (or another list, on another unused
+    `screen`): {entry in SCENE_ARCHIVE: bytes}.
 
     items: (action, text ID, help ID, statements), statements as GUI action
     text, e.g. ['$FlyButton', 'PushMenu("LevelSelect")']. The list looks
@@ -550,7 +551,7 @@ def scene_files(game: Path, items):
              lua_list("HelpTextIDs", [h for _, _, h, _ in items]),
              lua_list("Start", [a for a, _, _, _ in items]),
              lua_list("TextIDs", [t for _, t, _, _ in items])]
-    scene = ("Scenes." + SCENE_NAME + " = {\r\n"
+    scene = ("Scenes." + screen + " = {\r\n"
              '  ButtonLegendID = "ButtonLegend_AB",\r\n'
              "  Controls = {\r\n"
              "    [1] = {\r\n"
@@ -571,10 +572,9 @@ def scene_files(game: Path, items):
         f.actions.append(rui_actions.Action(action.lstrip("$"), [], [(b"", [
             action_tokens(f, s) for s in stmts])]))
     f.actions.sort(key=lambda a: a.name)      # the game looks them up sorted
-    return {SCENE + ".scene": ("-- RE-Amped2 developer challenges (tools/mods/dev_challenge.py)\r\n"
-                               + scene).encode("latin-1"),
-            SCENE + ".sceneData": layout,
-            SCENE + ".actions": rui_actions.write(f)}
+    return {"Scenes/%s.scene" % screen: ("-- RE-Amped2 %s\r\n" % made_by + scene).encode("latin-1"),
+            "Scenes/%s.sceneData" % screen: layout,
+            "Scenes/%s.actions" % screen: rui_actions.write(f)}
 
 
 def action_tokens(f, stmt: str) -> bytes:
@@ -586,13 +586,15 @@ def action_tokens(f, stmt: str) -> bytes:
     return out + stmt[i:].encode("ascii")
 
 
-def string_tables(base_rui: Path, strings):
-    """Base.rui's string tables with strings = {key: (like, text)} added."""
+def string_tables(base_rui: Path, strings, loose=()):
+    """Base.rui's string tables with strings = {key: (like, text)} added.
+    loose: folders with a pack's own tables; the first there is the start."""
     out = {}
     with zipfile.ZipFile(base_rui) as z:
         for lang in LANGS:
             entry = "StringTables/%s/StringTable.dat" % lang
-            table = string_table.read(z.read(entry))
+            own = [p / entry for p in loose if (p / entry).exists()]
+            table = string_table.read(own[0].read_bytes() if own else z.read(entry))
             for key, (like, text) in strings.items():
                 table.set(key, text[lang] if isinstance(text, dict) else text, like)
             out[entry] = string_table.write(table)
@@ -1078,6 +1080,10 @@ def cmd_build(proj: Project, args):
     if data["challenges"]:
         menu(proj, data["challenges"], drop_names, loose)
     enable(proj, bool(data["challenges"]))
+    # The mountains' menu has a copy of the strings just written.
+    if (proj.root / "mods" / "packs" / "mountains").is_dir():
+        import mountain
+        mountain.menu(proj.root)
 
 
 def start_statements(dev: dict):

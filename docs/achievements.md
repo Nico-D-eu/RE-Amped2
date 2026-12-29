@@ -45,6 +45,9 @@ which read as no progress.
 A thread checks the save folders' file times every two seconds and reads a
 career again once the game has written it and the files have settled.
 
+A custom run ([mountains.md](mountains.md)) saves to a copy of the career
+elsewhere, so it earns no achievements and sends no scores.
+
 ## The table the rules read
 
 The memory rules don't read the Xbox's memory. The SDK checks them about 60

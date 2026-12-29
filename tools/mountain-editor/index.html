@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>RE-Amped2 mountain editor</title>
+<style>
+:root { color-scheme:light dark; --bg:#eef2f6; --panel:#ffffff; --ink:#17212b; --soft:#5b6b7a; --line:#d3dce4; --accent:#c9480f; --accent-ink:#ffffff; --field:#f6f8fa; --good:#1d7a46; --bad:#b3261e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#10161c; --panel:#18212a; --ink:#e6edf3; --soft:#96a6b5; --line:#2b3844; --accent:#f07a3c; --accent-ink:#1a0f08; --field:#111920; --good:#5cc98a; --bad:#ff8a80; } }
+* { box-sizing:border-box; } [hidden] { display:none !important; }
+html, body { height:100%; margin:0; }
+body { display:grid; grid-template-columns:250px minmax(0,1fr) 300px; grid-template-rows:auto minmax(0,1fr); background:var(--bg); color:var(--ink); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+header { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+header button, header .file { padding:5px 9px; } header h1 { font-size:16px; margin:0 4px 0 0; font-weight:650; }
+header .gap { flex:1; }
+aside { background:var(--panel); overflow:auto; padding:14px; min-height:0; }
+#left { border-right:1px solid var(--line); } #right { border-left:1px solid var(--line); }
+h2 { font-size:13px; margin:0 0 8px; font-weight:650; } section { margin-bottom:20px; }
+button, .file { font:inherit; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; padding:5px 11px; cursor:pointer; display:inline-block; position:relative; }
+button:hover:not(:disabled), .file:hover { border-color:var(--accent); } button:disabled { opacity:.45; cursor:default; }
+button:focus-visible, input:focus-visible, select:focus-visible, .file:focus-within, #view:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+button.on, button.main { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.file input { position:absolute; opacity:0; width:1px; height:1px; }
+label { display:block; margin-bottom:9px; color:var(--soft); font-size:12.5px; }
+input, select { font:inherit; width:100%; margin-top:2px; padding:5px 8px; color:var(--ink); background:var(--field); border:1px solid var(--line); border-radius:6px; }
+.three { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .tools button { text-align:left; padding:5px 9px; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .tick { display:flex; gap:7px; align-items:center; } .tick input { width:auto; margin:0; }
+input[type=range] { padding:0; accent-color:var(--accent); } output { float:right; color:var(--ink); font-variant-numeric:tabular-nums; }
+.off { opacity:.45; pointer-events:none; }
+body:not(.blank) .forBlank { display:none; }
+#ride { position:absolute; left:10px; right:10px; bottom:44px; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 12px; } #ride p { margin:0; } #rideView { width:100%; height:130px; display:block; margin:6px 0; }
+#legend { position:absolute; right:10px; top:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 10px; display:flex; gap:12px; font-size:12.5px; } #legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:2px; background:var(--c); margin-right:5px; }
+dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:20px 24px; min-width:320px; } dialog::backdrop { background:rgba(10,16,22,.45); } dialog h2 { font-size:16px; }
+#stage { position:relative; min-width:0; min-height:0; }
+#view { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+#hello { position:absolute; inset:0; display:grid; place-items:center; padding:24px; }
+#hello > div { max-width:470px; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:22px 24px; }
+#hello p { margin:0 0 12px; } #hello p:last-child { margin:0; color:var(--soft); }
+#where { position:absolute; left:10px; bottom:10px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:3px 9px; font-variant-numeric:tabular-nums; font-size:12.5px; }
+#where:empty { display:none; }
+#side { width:100%; height:120px; display:block; background:var(--field); border:1px solid var(--line); border-radius:6px; }
+#list { list-style:none; margin:0; padding:0; max-height:210px; overflow:auto; border:1px solid var(--line); border-radius:6px; }
+#list button { width:100%; border:0; border-radius:0; text-align:left; background:none; } #list button.on { background:var(--accent); }
+#list li:empty { display:none; }
+#groups { list-style:none; margin:0; padding:0; } #groups li { display:flex; gap:4px; margin-bottom:4px; } #groups button:first-child { flex:1; text-align:left; }
+.four { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:5px; } .four button { padding:5px 0 5px; font-size:12.5px; border-bottom:4px solid var(--c); } .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--c); margin-right:6px; border:1px solid var(--line); }
+#gradeText { margin:8px 0 0; }
+#check { margin:0; padding-left:18px; color:var(--bad); } .ok { color:var(--good); } .hint { color:var(--soft); font-size:12.5px; margin:6px 0 0; }
+.row { display:flex; flex-wrap:wrap; gap:6px; }
+#realBox { width:min(820px,96vw); } #realBox code { font-size:12.5px; } #realMap { width:100%; display:block; background:var(--field); border:1px solid var(--line); border-radius:6px; touch-action:none; cursor:grab; } #realBusy { position:absolute; left:10px; top:6px; background:var(--panel); border-radius:4px; padding:1px 7px; margin:0; }
+#guide { width:min(980px,94vw); height:min(820px,90vh); max-width:none; max-height:none; padding:0; overflow:hidden; } #guide[open] { display:flex; flex-direction:column; }
+#guideTop { display:flex; align-items:center; justify-content:space-between; padding:14px 22px; border-bottom:1px solid var(--line); } #guideTop h2 { margin:0; }
+#guideBody { flex:1; min-height:0; display:grid; grid-template-columns:210px minmax(0,1fr); } #guideNav { overflow:auto; padding:14px 10px; border-right:1px solid var(--line); }
+#guideNav a { display:block; padding:5px 12px; border-radius:6px; color:var(--ink); text-decoration:none; } #guideNav a:hover { background:var(--field); } #guideNav a.on { background:var(--accent); color:var(--accent-ink); }
+#guideText { overflow:auto; padding:6px 30px 40px; font-size:15px; line-height:1.55; outline:none; } #guideText section { max-width:620px; margin:0 0 30px; } #guideText h3 { font-size:18px; margin:18px 0 8px; } #guideText p { margin:0 0 10px; }
+#guideText a { color:var(--accent); } #guideText li { margin-bottom:6px; } #guideText ol, #guideText ul { padding-left:22px; margin:0 0 12px; } #guideText table { border-collapse:collapse; width:100%; margin:0 0 12px; } #guideText th, #guideText td { text-align:left; vertical-align:top; padding:6px 12px 6px 0; border-bottom:1px solid var(--line); }
+#guideText code { background:var(--field); border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:13.5px; } #guideText dt { font-weight:650; margin-top:12px; } #guideText dd { margin:2px 0 0; }
+@media (max-width:900px) { #guideBody { grid-template-columns:1fr; } #guideNav { display:none; } #guideText { padding:6px 18px 30px; } }
+@media (max-width:900px) { body { grid-template-columns:1fr; grid-template-rows:auto 60vh auto auto; } html, body { height:auto; } #stage { grid-row:2; } #left, #right { border:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mountain editor</h1>
+  <button id="help" title="F1">Guide</button>
+  <button id="newBlank">New blank mountain…</button>
+  <button id="newReal" title="From measured heights">Real mountain…</button>
+  <label class="file" style="margin:0;font-size:14px">Open level…<input id="openLevel" type="file" multiple accept=".gfx,.res"></label>
+  <label class="file" style="margin:0;font-size:14px">Open mountain…<input id="openJson" type="file" accept=".json"></label>
+  <button id="save" class="main">Save mountain</button>
+  <span class="gap"></span>
+  <button id="undo" title="Ctrl+Z">Undo</button><button id="redo" title="Ctrl+Y">Redo</button>
+  <button id="noTrees" class="forBlank" title="T">Hide trees</button> <button id="steep" class="forBlank" title="G">Steepness</button><button id="rideOn" class="forBlank" title="P">Ride preview</button>
+  <button id="mode" title="M">3D view</button>
+</header>
+<aside id="left">
+  <section class="forBlank"><h2>Shape the mountain</h2><div id="brushes" class="tools"></div>
+    <h2 style="margin-top:12px">Paint</h2><div id="surfaces" class="tools"></div>
+    <div id="brushBox" class="off" style="margin-top:10px"><label>Size <output id="radiusText"></output><input id="radius" type="range" min="3" max="200" step="1"></label>
+      <label id="strengthBox"><span id="strengthName">Strength</span> <output id="strengthText"></output><input id="strength" type="range" min="0.05" max="1" step="0.05"></label></div>
+    <p class="hint" id="toolHint"></p>
+    <button id="rockSteep" title="Everything steeper than 38 degrees">Rock where it's steep</button></section>
+  <section class="forBlank"><h2>Trees</h2><label>Forest<select id="forest"></select></label><div id="trees" class="tools"></div>
+    <div id="treeBox" hidden style="margin-top:10px"><label>Tree size <output id="treeSizeText"></output><input id="treeSize" type="range" min="0.6" max="1.3" step="0.05"></label>
+      <label class="tick"><input id="keepClear" type="checkbox" checked> Keep runs and placed things clear</label></div>
+    <p class="hint" id="treeCount"></p><div class="row"><button id="grow" title="Takes the place of the trees that are there">Plant the whole mountain</button><button id="clearWay" title="Takes the trees off runs, marks and what is placed">Clear the way</button><button id="cut">Remove all trees</button></div></section>
+  <section class="forBlank"><h2>Runs and marks</h2><div id="markers" class="tools"></div>
+    <div id="runBox" hidden style="margin-top:10px"><div class="two"><label>Width (m)<input id="runWidth" type="number" min="4" max="120" value="24"></label><label>Depth (m)<input id="runDepth" type="number" min="0" max="20" step="0.5" value="1"></label></div>
+      <label class="tick"><input id="groomed" type="checkbox" checked> Groom it</label><label class="tick"><input id="ends" type="checkbox" checked> Put the start and the finish at its ends</label></div>
+    <p class="hint" id="marksList"></p><div class="row"><button id="lightRuns" title="Lamps down both sides, beside a run as wide as is set above">Light the runs</button><button id="dropRun">Remove the last run line</button></div></section>
+  <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div>
+    <p class="hint" style="margin:10px 0 4px">How hard a jump is</p><div id="grades" class="four"></div>
+    <div id="pipeBox" hidden style="margin-top:10px"><div class="two"><label>Pipe width (m)<input id="pipeWidth" type="number" min="8" max="40" value="22"></label><label>Wall height (m)<input id="pipeHeight" type="number" min="1" max="8" step="0.5" value="6"></label></div>
+      <p class="hint" id="pipeSays"></p></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
+    <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
+  <section><h2>Saved groups</h2><ul id="groups"></ul><p class="hint">Pick several things with Ctrl and click, or with Pick an area, and save them under a name. Then place them again here or on another mountain.</p>
+    <div class="row" style="margin-top:8px"><button id="area">Pick an area</button><button id="groupsOut">Save to a file</button><label class="file" style="margin:0;font-size:14px">Open file…<input id="groupsIn" type="file" accept=".json"></label></div></section>
+  <section><h2>Placed</h2><ul id="list"></ul><p class="hint" id="budget"></p></section>
+  <section><h2>Moving around</h2>
+    <p class="hint">Drag: move the map, or turn in 3D (right button or Shift: move). Wheel: zoom. Drag a thing to move it. R and Shift+R turn it, Delete removes it, F goes to it, the arrow keys nudge it.</p>
+    <p class="hint">With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and wheel pitches it, Ctrl+Shift and wheel raises it. Ctrl+D copies it. With several picked, all of this goes for them together.</p></section>
+</aside>
+<main id="stage">
+  <canvas id="view" tabindex="0" aria-label="The slope"></canvas>
+  <div id="hello"><div>
+    <p><b>Start with a blank mountain, or on one of the game's slopes.</b></p>
+    <div class="row" style="margin-bottom:14px"><button id="newBlank2" class="main">New blank mountain…</button><button id="newReal2">Real mountain…</button><button id="resume" hidden></button></div>
+    <p>New here? <button id="help2">Open the guide</button> Your first mountain takes about ten minutes.</p>
+    <p>For one of the game's slopes, use <i>Open level…</i>. In your game folder, go to <code>Levels</code>, then the level (for example <code>ML1</code>), and choose its <code>.gfx</code> file. Choose the <code>.res</code> file as well to see the level's own rails.</p>
+    <p id="helloNote">Everything stays on this computer. A saved mountain holds names, goals and placements, and nothing from the game.</p>
+  </div></div>
+  <div id="where" hidden></div>
+  <div id="legend" hidden><span style="--c:#bfccd9">under 8°</span><span style="--c:#73c780">8–16°</span><span style="--c:#599eeb">16–25°</span><span style="--c:#e66152">25–35°</span><span style="--c:#383842">steeper</span></div>
+  <div id="ride" hidden><label class="tick" style="float:right"><input id="crouch" type="checkbox"> Crouching (A held)</label><p id="rideText"></p><canvas id="rideView" aria-label="The ride: height, speed and jumps"></canvas><p class="hint">Grey: the snow. Green: speed. Orange: in the air. Along the first run line without tricks. A turn costs speed, and so the real ride is a little slower.</p></div>
+  <dialog id="newBox"><form method="dialog"><h2>New blank mountain</h2>
+    <label>Size<select id="newSize"></select></label><label>Shape<select id="newShape"></select></label>
+    <label>Steepness<select id="newSteep"><option value="12">Gentle, 12°</option><option value="19" selected>Medium, 19°</option><option value="27">Steep, 27°</option></select></label>
+    <label>Sky and mountains around<select id="newSky"></select></label>
+    <label class="tick"><input id="newRough" type="checkbox" checked> Natural bumps</label><label class="tick"><input id="newTrees" type="checkbox" checked> A forest beside the run</label>
+    <div class="row"><button value="make" class="main">Make it</button><button value="no">Cancel</button></div></form></dialog>
+  <dialog id="realBox"><h2>Real mountain</h2>
+    <div id="realHow"><p>Makes a mountain from measured heights: a GeoTIFF of the ground (called DTM), in metres. Open one of the treetops (DOM or DSM) with it, and the real forest comes along.</p>
+      <p><b>Norway:</b> with Python, in the folder this page is in, this fetches a place by its latitude and longitude:</p><p><code>python norway.py 61.3096 12.2154 --name trysil</code></p>
+      <p>Or take the files from hoydedata.no. Many other countries give theirs away as well.</p></div>
+    <div id="realPick" hidden><div style="position:relative"><canvas id="realMap" width="760" height="350" aria-label="The map: the frame is the piece you take"></canvas><span id="realBusy" class="hint" hidden>Reading…</span></div>
+      <p class="hint" style="margin-bottom:8px">Drag the frame to move it, the map to move that. Wheel: zoom. Ctrl and wheel: turn the frame. The arrow points down the hill.</p>
+      <div class="three"><label>Length <output id="realLongText"></output><input id="realLong" type="range" min="2" max="13" step="1"></label>
+        <label>Width <output id="realWideText"></output><input id="realWide" type="range" min="2" max="13" step="1"></label>
+        <label>Heights every <output id="realStepText"></output><input id="realStep" type="range" min="2.5" max="6" step="0.25"></label>
+        <label>Turned <output id="realTurnText"></output><input id="realTurn" type="range" min="0" max="359" step="1"></label>
+        <label>Snow evens out <output id="realSnowText"></output><input id="realSnow" type="range" min="0" max="8" step="0.5" value="2"></label>
+        <label>Steeper than it is <output id="realSteepText"></output><input id="realSteep" type="range" min="1" max="2.5" step="0.1" value="1.8" title="Real runs are 10 to 15 degrees steep, the game's own 20 to 28"></label>
+        <label>Sky and mountains around<select id="realSky"></select></label></div>
+      <div class="two"><label class="tick"><input id="realTrees" type="checkbox" checked> The real trees</label><label class="tick"><input id="realGroom" type="checkbox" checked> Groom the snow between them</label></div>
+      <label>Whose heights are they? Shown with the mountain<input id="realCredit" maxlength="80" placeholder="© the agency that measured them"></label></div>
+    <p id="realSays" class="hint" style="color:var(--bad)"></p>
+    <div class="row" style="margin-top:10px"><label class="file" style="margin:0;font-size:14px">Open height files…<input id="realFiles" type="file" multiple accept=".tif,.tiff"></label><button id="realMake" class="main" disabled>Make it</button><button id="realNo">Cancel</button></div></dialog>
+<dialog id="guide" aria-labelledby="guideTitle"><div id="guideTop"><h2 id="guideTitle">How to build a mountain</h2><button id="guideClose">Close</button></div>
+<div id="guideBody"><nav id="guideNav" aria-label="In this guide"></nav><div id="guideText" tabindex="0">
+<section id="g-first"><h3>Your first mountain</h3>
+  <p>This takes about ten minutes. Nothing here can break your game, and <b>Undo</b> (Ctrl+Z) takes back any mistake.</p>
+  <ol>
+    <li>Click <b>New blank mountain…</b>, leave everything as it is, and click <b>Make it</b>. You get a snowy mountain with a forest, a start (green arrow) at the top and a finish at the bottom.</li>
+    <li>On the left, click <b>Draw a run</b>. Click a few points down the hill, from the top to the bottom. Double-click the last one. The run is cut into the snow and groomed, and the trees in the way are gone.</li>
+    <li>Under <b>Jumps and rails</b>, click <b>Jump</b>, then click on the run. It turns downhill by itself. Add a <b>Tabletop</b> further down, and a <b>Rail</b> beside it.</li>
+    <li>Click <b>Ride preview</b> at the top. It works out a ride down your run: how fast, how far you fly, and whether you hit something.</li>
+    <li>On the right, give it a <b>Mountain name</b> and put your nickname under <b>Creator</b>.</li>
+    <li>Click <b>Save mountain</b>. The file lands in your browser's downloads folder.</li>
+  </ol>
+  <p>Now <a href="#g-ride">ride it in the game</a>. Then come back and make it better: that is how good runs are made.</p></section>
+<section id="g-look"><h3>Looking around</h3>
+  <p>You start in 3D. <b>Map</b> at the top (or the M key) shows the mountain from above, which is easier for placing things exactly.</p>
+  <table>
+    <tr><th>To…</th><th>Do this</th></tr>
+    <tr><td>Turn the view (3D)</td><td>Drag with the left button. With a brush in your hand, drag with the right one.</td></tr>
+    <tr><td>Move the view</td><td>Drag with the right button, or hold Shift and drag. On the map, just drag.</td></tr>
+    <tr><td>Zoom</td><td>Mouse wheel</td></tr>
+    <tr><td>Put a tool away</td><td>Esc, or click the tool again</td></tr>
+  </table></section>
+<section id="g-shape"><h3>Shaping the snow</h3>
+  <p>Pick a tool under <b>Shape the mountain</b>, hold the left button and move over the snow. <b>Size</b> is how wide it works, <b>Strength</b> how fast.</p>
+  <ul>
+    <li><b>Raise</b> and <b>Lower</b> make hills and hollows. Hold Shift to do the opposite.</li>
+    <li><b>Smooth</b> takes out bumps. When something looks wrong, this usually fixes it.</li>
+    <li><b>Flatten</b> pulls the snow to the height where you press, <b>Even slope</b> to the slope where you press. Even slope is the best tool for a clean landing.</li>
+    <li><b>Widen</b>, <b>Narrow</b> and <b>Roughen</b> change ridges, gullies and the feel of the snow.</li>
+  </ul>
+  <p>Under <b>Paint</b>, choose what the snow is. <b>Groomed</b> is fast, <b>Powder</b> is slow, and <b>Rock</b> and <b>Ice</b> are for the wild parts. <b>Rock where it's steep</b> does all the cliffs at once.</p></section>
+<section id="g-runs"><h3>Runs, start and finish</h3>
+  <ul>
+    <li><b>Draw a run</b> also moves the start and the finish to its ends. Untick that for a second run if you want to keep them where they are.</li>
+    <li>You can have up to four <b>starts</b>. The player picks one in the game.</li>
+    <li>There is one <b>finish</b>. The ride ends inside its frame, so every run has to lead there.</li>
+    <li><b>Photographers</b> give the photo score. Put them where the big jumps are, 6 to 11 m from the run. Where a run has none for 80 m, the game gets one there by itself.</li>
+  </ul></section>
+<section id="g-jumps"><h3>Jumps, pipes and rails</h3>
+  <p>Click a thing, then click on the snow. Hold Shift while you click to place several. Click something you placed to change its size on the right, drag it to move it, and press R to turn it.</p>
+  <p>The four buttons under <b>How hard a jump is</b> work like the signs in a real park:</p>
+  <table>
+    <tr><th></th><th>What it's like</th><th>The lip</th></tr>
+    <tr><td><b>Green</b></td><td>A small hop</td><td>up to 1.2 m high</td></tr>
+    <tr><td><b>Blue</b></td><td>Easy air, room for one trick</td><td>up to 2.2 m</td></tr>
+    <tr><td><b>Red</b></td><td>Big air, two or three spins</td><td>up to 3.6 m</td></tr>
+    <tr><td><b>Black</b></td><td>As big as it gets. Needs speed and a long, steep landing</td><td>higher</td></tr>
+  </table>
+  <ul>
+    <li><b>Draw a pipe:</b> click where it starts, click along its middle, and double-click to end it. It has to go downhill, 15 degrees or more, or the rider runs out of speed.</li>
+    <li><b>Rails</b> can be straight, curved, S-shaped, kinked or a rainbow. Pick one and look under <b>Shape</b>. Keep the ends lower than 1 m so riders can get on.</li>
+  </ul></section>
+<section id="g-looks"><h3>Trees, sky and scenery</h3>
+  <ul>
+    <li><b>Trees:</b> choose a forest, then paint with it, or use <b>Plant the whole mountain</b>. Runs and jumps stay clear.</li>
+    <li><b>Sky and mountains around</b> (on the right) sets the light and what you see in the distance. Two of the ten are nights.</li>
+    <li><b>Lamps</b> only shine at night. <b>Light the runs</b> puts them all the way down for you.</li>
+    <li>Cabins, lifts, fences, banners and snowcats make a slope feel alive. Riders crash into them, so keep them off the line.</li>
+  </ul></section>
+<section id="g-goals"><h3>Setting the scores</h3>
+  <p>A player beats your mountain by reaching three <b>Pro scores</b> and three <b>Photo scores</b>. Ride it yourself a few times first. A good start: <b>Low</b> is what you get on a calm run, <b>Medium</b> a good one, and <b>High</b> close to your best. As a guide, Trysil Park has 125,000, 200,000 and 300,000 for Pro.</p></section>
+<section id="g-ride"><h3>Riding it in the game</h3>
+  <ol>
+    <li>Save the mountain and close RE-Amped2.</li>
+    <li>Open the folder RE-Amped2 is installed in. Drag the saved file onto <b>Add my mountains</b>. A window shows that it is being made, which takes a few seconds.</li>
+    <li>Start the game and choose <b>Ride!</b> in Career or Free Ride, then <b>Custom created runs</b>. Your mountain is in the list.</li>
+  </ol>
+  <p><b>On Linux,</b> put the file in the <code>my-mountains</code> folder and run <code>./add-my-mountains.sh</code> in the game's folder.</p>
+  <p>Changed something? Save again under the same name and do the same: the new one replaces the old. To take a mountain out, delete its file in the <code>my-mountains</code> folder and run <b>Add my mountains</b> again.</p>
+  <p class="hint">It needs the RE-Amped2 menus. If you left them out, run the installer again and tick them.</p></section>
+<section id="g-share"><h3>Sharing it with everyone</h3>
+  <p>The best mountains come with the next version of RE-Amped2, with your name on them. You need a free GitHub account, and everything you send is public.</p>
+  <ol>
+    <li>Look at <b>Ready to share?</b> on the right. It lists what is still missing.</li>
+    <li>Click <b>Copy and submit…</b>. The mountain is copied, and a form opens on GitHub with most of it filled in.</li>
+    <li>Click in the box <b>The mountain</b> and press Ctrl+V.</li>
+    <li>If the editor says it is too long to paste, drag your saved file into the box <b>How do you ride it?</b> instead, and write "attached" in the first one. If GitHub won't take the file, change the end of its name from <code>.json</code> to <code>.txt</code>.</li>
+    <li>Tell us which line you like best, tick the boxes and send it.</li>
+  </ol>
+  <p>We ride every mountain before it goes in, and may ask you to change something. Just want to show a friend? Send them the file. They add it the same way as you did.</p>
+  <p>The file only holds names, scores and placements. There is nothing from the game in it, and nothing about you except the name you typed.</p></section>
+<section id="g-tips"><h3>What makes a run fun</h3>
+  <ul>
+    <li><b>Steep enough.</b> Turn on <b>Steepness</b>: the game's own runs are mostly 20 to 28 degrees, the blue and red colours. Green feels slow.</li>
+    <li><b>No long gaps.</b> Put the next thing 20 to 30 m after a landing. More than 40 m feels empty.</li>
+    <li><b>Always a choice.</b> A jump with a rail on one side and a box on the other is worth riding three times.</li>
+    <li><b>Land on a slope.</b> A landing that falls away keeps the speed. A flat one kills it.</li>
+    <li><b>Start easy.</b> Small jumps first, the biggest one where everybody can see it.</li>
+    <li><b>Save a line you like.</b> Pick several things with Ctrl and click, then <b>Save as a group</b>. You can use it on your next mountain.</li>
+  </ul></section>
+<section id="g-more"><h3>Other ways to start</h3>
+  <ul>
+    <li><b>On one of the game's slopes:</b> <b>Open level…</b>, then in your game folder <code>game\Levels\ML1\ML1.gfx</code>, or another level. You can place things there, but not change the snow.</li>
+    <li><b>From one that's there:</b> <b>Open mountain…</b> opens any saved mountain, to look at or to change.</li>
+    <li><b>A real place:</b> <b>Real mountain…</b> builds from measured heights of real slopes. Trysil, Geilo and Tryvann Park were made this way. It is the most work, so try it when you know the rest.</li>
+  </ul></section>
+<section id="g-keys"><h3>All the keys</h3>
+  <table>
+    <tr><th>Key</th><th>What it does</th></tr>
+    <tr><td>Ctrl+S</td><td>Save</td></tr>
+    <tr><td>Ctrl+Z, Ctrl+Y</td><td>Undo, redo</td></tr>
+    <tr><td>Ctrl+D, Delete</td><td>Copy or remove what is picked</td></tr>
+    <tr><td>R, Shift+R</td><td>Turn it</td></tr>
+    <tr><td>Arrow keys</td><td>Nudge it (with Shift: further)</td></tr>
+    <tr><td>F</td><td>Go to it</td></tr>
+    <tr><td>Ctrl, Shift, Alt or Ctrl+Shift and wheel</td><td>Turn, size, tilt or raise it</td></tr>
+    <tr><td>[ and ]</td><td>Smaller or larger brush</td></tr>
+    <tr><td>Ctrl or Shift and wheel, with a brush</td><td>Size, strength</td></tr>
+    <tr><td>M, T, G, P</td><td>Map or 3D, hide trees, steepness, ride preview</td></tr>
+    <tr><td>Enter, Esc</td><td>End a line, put the tool away</td></tr>
+  </table></section>
+<section id="g-help"><h3>When something's wrong</h3>
+  <dl>
+    <dt>I closed the page. Is it gone?</dt><dd>No. Open the editor again and click <b>Go on with…</b> on the first screen. That copy is in this browser only, so save to a file as well.</dd>
+    <dt>The rider stops half-way.</dt><dd>It is too flat there. Look with <b>Steepness</b>, and use <b>Lower</b> below it or <b>Even slope</b>.</dd>
+    <dt>My jump sends riders into the trees.</dt><dd>Paint over them with <b>Remove trees</b>, or click <b>Clear the way</b>.</dd>
+    <dt>My mountain isn't in the game's list.</dt><dd>Close the game, run <b>Add my mountains</b> again and read what its window says. Two mountains can't have the same name.</dd>
+    <dt>Something else?</dt><dd>Ask on the <a href="https://discord.gg/e2SfPrMK" target="_blank" rel="noopener">RE-Amped2 Discord</a>.</dd>
+  </dl></section>
+</div></div></dialog>
+</main>
+<aside id="right">
+  <section id="markBox" hidden><h2 id="markTitle"></h2><div id="markFields"></div><p class="hint" id="markHint"></p><div class="row" style="margin-top:8px"><button id="markDel">Remove</button></div></section>
+  <section id="groupBox" hidden><h2 id="groupTitle"></h2><p class="hint" style="margin-bottom:8px">Drag one to move them all.</p>
+    <label>Name<input id="groupName" maxlength="40" placeholder="My jump line"></label>
+    <div class="row"><button id="groupSave" class="main">Save as a group</button><button id="groupCopy">Duplicate</button><button id="groupDel">Remove</button></div></section>
+  <section id="itemBox" hidden><h2 id="itemTitle"></h2><canvas id="side" aria-label="Side view"></canvas><p class="hint">From the side: the snow, and what you placed.</p>
+    <p id="gradeText" hidden></p><p class="hint" id="bendHint" hidden>Drag the round marks to bend it. To make it longer, pick Draw a pipe and begin at one of its ends.</p>
+    <div id="fields" style="margin-top:10px"></div>
+    <div class="row"><button id="copy">Duplicate</button><button id="downhill">Face downhill</button><button id="del">Remove</button></div></section>
+  <section><h2>Mountain</h2>
+    <label>Mountain name<input id="name" maxlength="40"></label>
+    <label>Creator<input id="creator" maxlength="40"></label>
+    <label id="creditBox">Heights from<input id="credit" maxlength="80"></label>
+    <label>Type<select id="type"><option value="regular">Regular</option><option value="event" disabled>Event (later)</option></select></label>
+    <label>Level<input id="level" readonly></label>
+    <label class="forBlank">Sky and mountains around<select id="sky"></select></label><p class="hint" id="lampNote" hidden>Your lamps only shine under a night sky.</p></section>
+  <section><h2>Pro scores</h2><div class="three" id="pro"></div><h2 style="margin-top:8px">Photo scores</h2><div class="three" id="photo"></div></section>
+  <section><h2>Ready to share?</h2><ul id="check"></ul><p id="allGood" class="ok" hidden>Yes, nothing is missing.</p>
+    <div class="row" style="margin-top:8px"><button id="submit">Copy and submit…</button></div>
+    <p class="hint">Copies the mountain and opens the form on GitHub, mostly filled in. Paste the mountain into it.</p>
+    <p class="hint" id="rideHint">Save it, and ride it first: <button id="help3">How to ride it</button></p></section>
+</aside>
+<script src="ground.js"></script>
+<script src="trees.js"></script>
+<script src="survey.js"></script>
+<script src="mountain.js"></script>
+<script src="groups.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

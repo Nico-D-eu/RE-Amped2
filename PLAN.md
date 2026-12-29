@@ -2301,8 +2301,15 @@ Open:
   while a DirectSound critical section is taken).
 - [ ] Frame rate and screen shape in the RE-Amped2 menus (planned in
   Phase 31, 0.6.4).
-- [ ] The save indicator still draws at the far right on wide screens
-  (outside the 16:9 middle).
+- [x] The save indicator still draws at the far right on wide screens
+  (outside the 16:9 middle). **Fixed 2026-12-22** with the rest of the
+  edges: menus, film strips and the loading screen fill the screen, and
+  what the title parks past the 16:9 edge (the save icon, the media
+  score's `{0}`) stays hidden (`amped2_gui_draw`, recomp_manual.c).
+- [ ] ML1 now and then has a bad ten seconds of pacing: `suite.ps1 -Cases
+  ml1` had 38 resyncs in 5 bursts on the build before 2026-12-22's changes
+  and none on its next run; the build after them had 18, 1 and 8 (limits 15
+  resyncs, 1 burst).
 - [ ] Faster levels at high frame rates: the guest code plus the push-buffer
   executor take ~13 ms a frame in ML1.
 
@@ -2412,28 +2419,27 @@ today), and a suite case that plays ML1 the way a player does. Planned
 
 ### Phase 32: 0.7.0, the next major version (roadmap, 2026-12-04)
 
-**Goal:** RE-Amped2 on more platforms through one portable renderer, the
-game on the PS5, and smoother play on modest hardware. Decided with the
-maintainer on 2026-12-04 (the update at the top of this file).
+**Goal:** RE-Amped2 on more platforms through one portable renderer, and
+smoother play on modest hardware. Decided with the maintainer on
+2026-12-04 (the update at the top of this file).
 
-**Order.** Cheap items that inform the rest come first. The PS5 track
-runs beside the renderer work, because its first milestone needs no GPU.
+**Update 2026-12-22 (maintainer): the PS5 is not part of the next
+release.** Its work stays on branches of its own (`after-064` here,
+`ps5-runtime` in the toolkit) and Phase 14 goes on after it. The next
+release has the speed work (Phase 35), Android with touch controls
+(Phase 34) and what is ready of the items below.
+
+**Order.** Cheap items that inform the rest come first.
 
 1. **Profile ML1** (Phase 35, step 1). One session. It ranks the speed
-   work, and the PS5 and phones are where CPU cost matters most.
+   work, and phones are where CPU cost matters most.
 2. **Renderer split** (Phase 12, step 3): a front end that turns NV2A
    state into abstract draws, and back ends under it. D3D11 and GL move
    onto it first, with no change in behaviour (the suite stays green).
    Both Vulkan and the PS5's GPU back end build on it.
 3. **Vulkan back end** (Phase 22): Linux and Android first (real
    hardware, not WSL), then macOS through MoltenVK (Phase 36).
-4. **PS5 track** (Phase 14), beside steps 2 and 3:
-   - the research spike, written up in `docs/ps5.md` (go/no-go);
-   - the FreeBSD platform layer, starting from the Linux build's POSIX
-     code;
-   - milestone P1: the title screen with the software rasteriser, on the
-     maintainer's PS5.
-   The GPU back end (P2, P3) likely lands after 0.7.0, as its own release.
+4. ~~PS5 track~~ (Phase 14): moved out of this release, see above.
 5. **RecompLauncher and Android** (Phase 34): more leaderboards, the
    Android launcher, touch controls. Small items, taken whenever a release
    goes out.
@@ -2443,10 +2449,16 @@ runs beside the renderer work, because its first milestone needs no GPU.
    can come earlier.
 
 **Not in 0.7.0:** practice save state (dropped), our own online scores
-(replaced by RecompLauncher), Xbox Dev Mode (on hold), the RecompLauncher
+(replaced by RecompLauncher), the PS5 (its own branches, see above),
+Xbox Dev Mode (on hold), the RecompLauncher
 mods loader (waits for the launcher team), split-screen (Phase 19; after
 the renderer split, which per-viewport state needs anyway), new content
 (Phase 8).
+
+**What 0.7.0 became (2026-12-29):** the speed work (1), Android with touch
+controls and an app that can be published (5), and player-made mountains
+(Phase 37). The renderer split, Vulkan, the install footprint and macOS
+(2, 3, 6, 7) move to the next release, and so do the criteria below.
 
 **Release criteria:** Vulkan at parity with GL on Linux and Android
 (ML1 at 60 fps on the S25, no shader failures, suite green), the Android
@@ -2506,7 +2518,11 @@ waitlist, 2026-12).
    Phase 23's session lifecycle (run end, results screen).
 2. **More boards** from the same hook, if the hub takes them: per-level
    high score and photo score.
-3. **The Android launcher.** RecompLauncher's docs (checked 2026-12-04)
+3. **The Android launcher.** **Built (2026-12-22, `docs/android.md`):** an app
+   without the game in it, which a release can carry, and a pack the player
+   makes on a PC. Open: the release signing key, and the Save Door class,
+   whose licence has to be asked for. The original note:
+   RecompLauncher's docs (checked 2026-12-04)
    cover Android only for cloud saves: `android_saves`,
    `android_saves_shared` (shared storage only), and the "Save Door", a
    `ContentProvider` class (`com.recomplauncher.savedoor.RecompSaveDoor`)
@@ -2522,7 +2538,10 @@ waitlist, 2026-12).
    shape: the PC launcher's setup builds it (the `android` option on
    branch `launcher-hub-features`) and the Android launcher installs and
    starts it.
-4. **Touch controls** (Phase 27 open item). A phone launcher's players
+4. **Touch controls** (Phase 27 open item). **Built (2026-12-22):** left
+   stick, A/B/X/Y and a trigger above each; in the air the four buttons are
+   the right stick. Played on a Galaxy S25 on 2026-12-23: plays well.
+   The original note: A phone launcher's players
    will expect them. An on-screen pad drawn by the host over the game,
    feeding the emulated Duke pad; layout and opacity in amped2.ini.
 5. **Rumble on Android 14+:** SDL's HIDAPI fails over the receiver-export
@@ -2530,7 +2549,9 @@ waitlist, 2026-12).
 6. **SDL2 to SDL3** (RecompLauncher recommends SDL3 for input): better
    Android and macOS support. Toolkit work; keep SDL2 builds working until
    SDL3 is in every installer path.
-7. **A signing key that survives a new install folder.** Today an APK
+7. **A signing key that survives a new install folder.** **Solved for the
+   published app (2026-12-22):** one release key, and new code arrives as a
+   pack. The original note: Today an APK
    built from another PC (or a new install folder) has a new key, and
    installing it wipes the phone's save. Keep the keystore with the
    player's saves, or let the installer import an existing one.
@@ -2584,6 +2605,40 @@ manages about 19 fps for the same reason.
    the push-buffer executor, the driver and fault traps, with
    `tools/sample_threads.py` or WPR on Windows and simpleperf on Android.
    Rank the items below by it.
+   **Done 2026-12-05** (`tools/sample_threads.py --top 25`, ML1 uncapped,
+   about 81-87 fps on the RTX 2070 Max-Q laptop): the game's main thread
+   is the bottleneck. It spends 78% in recompiled game code (15% of it in
+   D3D's CPU/GPU sync spin `sub_0031EC30`, waiting for the executor), 8%
+   asleep, 5% in native `strchr`, about 1% in fault traps. The executor
+   sleeps about half the time and the render thread waits 63%, so they
+   have room. (The `strchr` was `getenv` in the C runtime, found 2026-12-22
+   with `sample_threads.py --callers strchr`: two switches read on every
+   APU access and every marker. Both are read once now.)
+   **Done 2026-12-22:** lean pixel shaders (Intel UHD 630 at 4K: about 33
+   to 46 fps; 1440p now 67) and 16-byte guest vector moves (72.4 to 75.4
+   fps on the RTX, the matrix multiply `sub_0002D786` from 6% to under 1%).
+   Tried and dropped, no gain: lean vertex shaders, faster full clears,
+   upstream 6ad8199 and 3bdc89a.
+   **Done 2026-12-22, the largest single item:** the sync spin
+   (`sub_0031EC30`, 14-18% of the main thread). D3D now gets exact fences,
+   the pushbuffer walk answers its software methods in place, and the spin
+   is a memory barrier (`docs/DEVELOPING.md`, "Exact fences"). ML1
+   uncapped, same build with it off and on: RTX about 73 to 100 fps, Intel
+   UHD 630 70 to 92 at 720p and 63 to 81 at 1440p; 4K is limited by the
+   Intel chip and unchanged. arm64 boots under qemu as before, and
+   the game plays well on a Galaxy S25 (2026-12-23, by feel: no frame
+   rates taken).
+   The game's main thread now spends 87% in game code, no function above
+   7%, so items 9, 6 and 5 are what is left there.
+   **OpenGL has the lean shaders too (2026-12-22, toolkit "OpenGL: lean
+   pixel shaders"):** about 16% less GPU time a frame in the menu at 6x on
+   an RTX 2070 under WSLg (9.28 against 11.10 ms); no difference where the
+   CPU is the limit. Not measured on a phone.
+   Also open: about 5 ms more at 4K on the UHD 630.
+   Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
+   `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
+   (3% of the thread on every indirect call; about +4% fps, amped2
+   2788986).
 
 **Low effort:**
 
@@ -2635,6 +2690,51 @@ crash handler's Apple register names. It has never run on a Mac.
    sound, pad, saves. GL tops out at 4.1 there, which the back end
    handles; MoltenVK through Phase 22 is the long-term path.
 
+### Phase 37: player-made mountains (2026-12-23)
+
+**Status:** in 0.7.0.
+[docs/mountains.md](docs/mountains.md) has the format, the guide and how the
+game's ground works.
+
+1. [x] An editor page: a level from the player's own copy, seven kinds of
+   things to place, goals, save and submit.
+2. [x] A JSON file with names, goals and placements only, checked by the
+   same rules on the page and in `tools/mods/mountain.py`.
+3. [x] In the game: ground, rails, looks, goals. Ridden on all ten
+   levels on Windows, and on ML1 in a full Linux install (WSL).
+4. [x] A GitHub form to send one in; the installers build what is in
+   `content/mountains`.
+5. [x] Picked in the menus: *Ride!* asks for original or custom runs. A
+   custom run has its own name, start and goals. What the rider earns there
+   (goals, best scores, skill points) is kept beside the career's own files.
+6. [x] Ridden on Android: a custom run with the on-screen controls on a
+   Galaxy S25.
+7. [x] Proof that a mountain can have ground of its own instead of a level's
+   (`tools/mods/ground.py`, ridden on Windows 2026-12-23).
+8. [x] The editor for it: a blank mountain in four sizes and six shapes,
+   brushes to shape and paint it, a tool that carves a run along a line,
+   starts, finish, photographers, lifts and other scenery, wheel controls, a
+   preview of speed and jumps, autosave. The file has the heights in it, and
+   `tools/mods/blank.py` writes the boundary, lifts and the rest.
+9. [x] Trees on a blank mountain from the game's six forests, with their
+   shadows (`tools/mods/trees.py`); the sky, light and mountains of any of the
+   ten slopes, two of them nights; groups of things saved to be placed again.
+10. [x] Vehicles that follow the slope, and lamps for the two night skies: they
+    light snow, rider and what is placed (`tools/mods/lamps.py`), one at a
+    time or along every run.
+11. [x] Riders run into what is placed: vehicles in any size, posts, fences,
+    banners, snowmen, lift masts, and the high sides of jumps, boxes and
+    half-pipes. The preview warns of what stands in the way.
+12. [x] Real mountains from measured heights. *Trysil Park*, *Geilo Park* and
+    *Tryvann Park* ship, with cabins, bent rails and pipes that ride as pipes.
+13. [ ] The pale pink New Zealand's sun gives bark up close.
+
+**MVP2:** Event mountains, snowman, gap and trick goals, clearing trees off a
+level's line, more materials.
+
+**Exit:** a mountain sent in by a player is ridden on Windows and Linux and
+ships.
+
 ## Risks
 
 | Risk | Impact | Mitigation |
@@ -2652,6 +2752,7 @@ crash handler's Apple register names. It has never run on a Mac.
 | Undone gaps and snowmen don't come back cleanly (freed objects, HUD drift) | A challenge can't be finished after a restore | Map the progress state fully in Phase 23; per-type fallback to "found stays found" |
 | Recorded runs contain game data (`.ActionMap`) | Can't ship developer challenges | Check the format; copy game-derived parts from the player's disc at install time |
 | Online scores: cheating, privacy, a service to keep running | Fake records, broken "no network" promise, cost | Honor system with the replay as proof on every entry, report and moderator delete; opt-in and off by default, minimal data; free-tier hosting the maintainer owns, replays kept only while on a board |
+| Something of the game's is sent in with a mountain | Can't be published | The format refuses unknown fields; only the JSON text is taken from an issue, checked by `mountain.py check` |
 | A downloaded replay doesn't play back as recorded (version or mod differences) | Records can't be verified | Store the game version and mod list with each entry; play back only with a matching version; Phase 23 maps the replay format first |
 
 ## Working agreements

@@ -57,7 +57,7 @@ if [ "$SKIP_ANALYSIS" = 0 ]; then
     fi
 fi
 
-# --exclude-manual / --manual-functions / --force-return: see tools/regen.ps1.
+# --exclude-manual / --manual-functions / --force-return / --local-registers: see tools/regen.ps1.
 manual_args=()
 [ -f "$PROJECT/config/manual_functions.json" ] &&
     manual_args+=(--manual-functions "$PROJECT/config/manual_functions.json")
@@ -70,6 +70,7 @@ if [ -f "$PROJECT/config/force_return.txt" ]; then
 fi
 step 'Step 5: recompile' \
     "$PYTHON" -m tools.recomp "$XBE" --all --split 250 --game-name 'Amped 2' \
+        --local-registers \
         --gen-dir "$GEN_DIR" \
         --exclude-manual "$PROJECT/src/recomp_manual.c" \
         "${manual_args[@]}" "${RECOMP_ARGS[@]}"

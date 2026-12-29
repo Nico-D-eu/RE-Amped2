@@ -336,7 +336,11 @@ namespace Amped2Installer
                 Say("The HD movies are being made in a minimised window (a few hours). Play meanwhile; they show once it's done. " +
                     "\"Convert HD movies.cmd\" in the game's folder starts it again if it's closed.");
             if (r.AndroidApk != null)
-                Say("The Android app: " + r.AndroidApk + ". Copy it to your phone and open it there to install it.");
+                Say("The Android app: " + r.AndroidApk + ". Copy it to your phone and open it there to install it" +
+                    " (or install RE-Amped2 with RecompLauncher on the phone).");
+            if (r.AndroidPack != null)
+                Say("The game for it: " + r.AndroidPack + ". Copy it to the phone too; the app asks for it when it opens. " +
+                    "It has your copy of the game in it, so keep it to yourself.");
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(marker));

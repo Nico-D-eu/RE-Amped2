@@ -44,7 +44,7 @@ RE-Amped2 is public only because it contains none of Amped 2. Keep it that way.
   sibling folder `../xboxrecomp`. Run the pipeline tools from inside it.
   `tools/regen.ps1` wraps pipeline steps 2–5.
 - Build: `cmake --build build --config Release --parallel`. A full rebuild
-  takes 20–40 minutes, so rebuild only what changed.
+  takes about 5 minutes on a 6-core laptop, so rebuild only what changed.
 - Hand-written code in `src/recomp_manual.c` must use `g_eax`/`g_esp`. The
   bare `eax`/`esp` aliases exist only under `RECOMP_GENERATED_CODE`.
 - New functions found at run time go into `config/seed_functions.json`

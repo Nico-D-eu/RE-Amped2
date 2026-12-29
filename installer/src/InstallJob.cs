@@ -37,6 +37,7 @@ namespace Amped2Installer
         public string MenuModNote;                       // why the menu improvements were skipped
         public bool HdMoviesReady, HdMoviesStarted;      // tools in place; conversion running
         public string HdMoviesNote;                      // why the HD movies were skipped
+        public string AndroidPack;      // the game for the Android app, one file (make_pack.py)
         public string AndroidApk, AndroidNote;           // the APK built; why it wasn't, or what is left to do
         public bool AndroidOnPhone;
         public List<string> Warnings = new List<string>();
@@ -489,6 +490,7 @@ namespace Amped2Installer
             CopyDirectory(built, target);
             r.MenuModInstalled = true;
             BuildDevChallenges(r);
+            BuildMountains(r);
             SetFraction(1);
         }
 
@@ -520,6 +522,116 @@ namespace Amped2Installer
             if (Directory.Exists(Path.Combine(built, "textures")))
                 CopyDirectory(Path.Combine(built, "textures"), Path.Combine(pack, "textures"));
             r.DevChallengesInstalled = true;
+        }
+
+        /// <summary>
+        /// The players' mountains that ship with the release (content\mountains,
+        /// placements only), built on the player's own levels by
+        /// tools\mods\mountain.py into mods\packs\mountain-&lt;id&gt;. After the
+        /// developer challenges, whose menus and strings they keep. The player
+        /// picks one in the game, under RIDE! and CUSTOM CREATED RUNS; that
+        /// list is made last, from every mountain in the install folder, so
+        /// the player's own stay in it.
+        /// </summary>
+        void BuildMountains(InstallResult r)
+        {
+            var source = Path.Combine(Amped2, @"content\mountains");
+            var files = Directory.Exists(source) ? Directory.GetFiles(source, "*.json") : new string[0];
+            if (files.Length == 0)
+                return;
+            Detail = "Adding the players' mountains";
+            var env = PythonEnv();
+            env["PATH"] = Path.GetDirectoryName(_tools.JavaExe) + ";" + Environment.GetEnvironmentVariable("PATH");
+            int code = ProcessRunner.Run(VenvPython,
+                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " build " +
+                string.Join(" ", files.Select(ProcessRunner.Quote)), Amped2, Log, Ct, env);
+            if (code != 0)
+                r.Warnings.Add("Some of the players' mountains couldn't be added (the install log has the details).");
+            var packs = Path.Combine(Amped2, @"mods\packs");
+            if (!Directory.Exists(packs))
+                return;
+            foreach (var built in Directory.GetDirectories(packs, "mountain-*"))
+            {
+                var pack = Path.Combine(Dest, @"mods\packs", Path.GetFileName(built));
+                if (Directory.Exists(pack))
+                    Directory.Delete(pack, true);
+                CopyDirectory(built, pack);
+            }
+            code = ProcessRunner.Run(VenvPython,
+                ProcessRunner.Quote(Path.Combine(Amped2, @"tools\mods\mountain.py")) + " menu --project " +
+                ProcessRunner.Quote(Dest), Amped2, Log, Ct, env);
+            if (code != 0)
+                r.Warnings.Add("The players' mountains couldn't be put in the menus (the install log has the details).");
+        }
+
+        /// <summary>
+        /// The mountain editor, for the player to use: the page itself in
+        /// mountain-editor\, "Mountain editor.html" beside the game that opens
+        /// it, and "Add my mountains.cmd", which makes what is in my-mountains\
+        /// (or dropped on it) ready to ride. That runs tools\mods\mountain.py
+        /// with its few helpers, standard library only, with this Python and
+        /// Java. The player's own are made again after an update.
+        /// </summary>
+        void InstallMountainEditor(InstallResult r)
+        {
+            Detail = "Adding the mountain editor";
+            try
+            {
+                var page = Path.Combine(Dest, "mountain-editor");
+                Directory.CreateDirectory(page);
+                foreach (var name in new[] { "index.html", "editor.js", "ground.js", "groups.js", "mountain.js", "survey.js", "trees.js", "norway.py" })
+                    File.Copy(Path.Combine(Amped2, @"tools\mountain-editor", name), Path.Combine(page, name), true);
+                File.WriteAllText(Path.Combine(Dest, "Mountain editor.html"),
+                    "<!DOCTYPE html>\r\n<meta charset=\"utf-8\">\r\n<title>RE-Amped2 mountain editor</title>\r\n" +
+                    "<meta http-equiv=\"refresh\" content=\"0; url=mountain-editor/index.html\">\r\n" +
+                    "<p><a href=\"mountain-editor/index.html\">Open the mountain editor</a></p>\r\n", new UTF8Encoding(false));
+                foreach (var name in new[] { @"mods\mountain.py", @"mods\blank.py", @"mods\ground.py", @"mods\lamps.py", @"mods\trees.py", @"mods\dev_challenge.py",
+                                             @"assets\lua50beta.py", @"assets\rui_actions.py", @"assets\string_table.py", @"bin\unluac.jar" })
+                {
+                    var to = Path.Combine(Dest, "tools", name);
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    File.Copy(Path.Combine(Amped2, "tools", name), to, true);
+                }
+                var java = _tools.JavaExe == null ? "" : Path.GetDirectoryName(_tools.JavaExe);
+                var add = Path.Combine(Dest, "Add my mountains.cmd");
+                var text = new StringBuilder()
+                    .AppendLine("@echo off")
+                    .AppendLine("chcp 65001 >nul")
+                    .AppendLine("rem RE-Amped2: makes the mountains in my-mountains (and files dropped on this) ready to ride.")
+                    .AppendLine("title RE-Amped2: adding your mountains")
+                    .AppendLine("cd /d \"%~dp0\"")
+                    .AppendLine("%SystemRoot%\\System32\\tasklist.exe /fi \"imagename eq " + ExeName + "\" 2>nul | %SystemRoot%\\System32\\find.exe /i \"" + ExeName + "\" >nul")
+                    .AppendLine("if not errorlevel 1 (echo RE-Amped2 is running. Close it first, then run this again.& goto end)")
+                    .AppendLine($"set \"PY={_tools.PythonExe}\"")
+                    .AppendLine($"set \"JAVA={java}\"")
+                    .AppendLine("if exist \"%JAVA%\\java.exe\" set \"PATH=%JAVA%;%PATH%\"")
+                    .AppendLine("if exist \"%PY%\" goto own")
+                    .AppendLine("py -3 -I tools\\mods\\mountain.py mine %*")
+                    .AppendLine("goto end")
+                    .AppendLine(":own")
+                    .AppendLine("\"%PY%\" -I tools\\mods\\mountain.py mine %*")
+                    .AppendLine(":end")
+                    .AppendLine("echo.")
+                    .AppendLine("if not defined RE_AMPED2_NO_PAUSE pause");
+                File.WriteAllText(add, text.ToString(), new UTF8Encoding(false));
+
+                var own = Path.Combine(Dest, "my-mountains");
+                Directory.CreateDirectory(own);
+                if (r.MenuModInstalled && Directory.GetFiles(own, "*.json").Length > 0)
+                {
+                    var env = PythonEnv();
+                    env["PATH"] = java + ";" + Environment.GetEnvironmentVariable("PATH");
+                    int code = ProcessRunner.Run(_tools.PythonExe,
+                        "-I " + ProcessRunner.Quote(Path.Combine(Dest, @"tools\mods\mountain.py")) + " mine", Dest, Log, Ct, env);
+                    if (code != 0)
+                        r.Warnings.Add("Some of your own mountains couldn't be added. Run \"Add my mountains.cmd\" in the install folder to see why.");
+                }
+            }
+            catch (IOException e)
+            {
+                Log("Mountain editor: " + e);
+                r.Warnings.Add("The mountain editor couldn't be added (the install log has the details).");
+            }
         }
 
         /// <summary>
@@ -602,6 +714,13 @@ namespace Amped2Installer
                              "they're done, copy the install folder's mods\\movie_pack folder to " +
                              "Android/data/org.reamped2.app/files/mods on the phone.";
             }
+            else
+            {
+                // No phone connected: one file with everything, for the app
+                // to take on the phone.
+                args += $" -Pack -Game {ProcessRunner.Quote(GameDir)} -Mods {ProcessRunner.Quote(Path.Combine(Dest, "mods"))}";
+            }
+            args += $" -Python {ProcessRunner.Quote(VenvPython)}";
             double frac = 0;
             string last = "";
             int code = ProcessRunner.Run(PowerShellExe, args, Amped2, line =>
@@ -624,6 +743,9 @@ namespace Amped2Installer
                 r.AndroidApk = apk;
                 r.AndroidOnPhone = code == 0 && _o.AndroidToPhone;
             }
+            var pack = Path.Combine(Dest, "RE-Amped2-android-pack.zip");
+            if (code == 0 && !_o.AndroidToPhone && File.Exists(pack))
+                r.AndroidPack = pack;
             if (code == 0 && hdNote != null)
                 r.AndroidNote = hdNote;
             if (code != 0)
@@ -679,6 +801,7 @@ namespace Amped2Installer
             TryDelete(Path.Combine(GameDir, "default_analysis.json"));   // written by the recompiler
             var licenses = Path.Combine(Dest, "licenses");
             Log($"Licence texts: {Payload.ExtractLicenses(licenses)} written to {licenses}");
+            InstallMountainEditor(r);
             WriteReadme();
             WriteInstallInfo();
             SetFraction(0.6);
@@ -820,6 +943,11 @@ namespace Amped2Installer
                 .AppendLine("  are kept in devchallenges.json in this folder.")
                 .AppendLine("  amped2.ini in this folder holds every setting; it is created the first time")
                 .AppendLine("  the game starts. Remove the ; in front of a line to use it.")
+                .AppendLine()
+                .AppendLine("Make your own mountain")
+                .AppendLine("  \"Mountain editor.html\" opens the editor in your browser. Its Guide button")
+                .AppendLine("  explains everything. Drag a mountain you saved onto \"Add my mountains.cmd\",")
+                .AppendLine("  then ride it: Ride! > Custom created runs.")
                 .AppendLine()
                 .AppendLine("Your saves")
                 .AppendLine("  Career progress is saved in game\\UDATA in this folder. Back it up before")

@@ -11,17 +11,15 @@ Early access
   this folder; it is rewritten on every start, so copy it before starting
   the game again.
 
-  So far the Linux build has only been tested under WSL2 (Ubuntu 24.04 on
-  Windows), not on a real Linux PC, and not with a controller. Reports
-  from any distribution help, including "it works".
+  It is played on the Steam Deck, and tested under WSL2 (Ubuntu 24.04 on
+  Windows). Reports from any distribution help, including "it works".
 
   Mod packs, texture packs and loose files work as on Windows. The game
   draws with OpenGL 3.3 or newer; packs made of BC7 textures (the
   RE-Amped2 look is) need OpenGL 4.2.
 
 Controls
-  An Xbox-style controller should work out of the box (through SDL; not
-  yet tested on Linux).
+  An Xbox-style controller works out of the box.
   Keyboard: arrow keys = d-pad, Z X A S = A B X Y, Enter = Start,
   Backspace = Back, Q/E = white/black, 1/3 = triggers,
   number pad = left stick, I J K L = right stick.
@@ -51,6 +49,11 @@ Developer challenges
   photo shoots against the developer's own runs. Every 3 wins give a stat
   point; wins are kept in devchallenges.json in this folder.
 
+Make your own mountain
+  "Mountain editor.html" opens the editor in your browser. Its Guide button
+  explains everything. Put a mountain you saved in my-mountains and run
+  ./add-my-mountains.sh, then ride it: Ride! > Custom created runs.
+
 Your saves
   Career progress is saved in game/UDATA in this folder. Back it up before
   deleting the folder. Running the installer again keeps it.
@@ -62,8 +65,9 @@ New versions
   https://github.com/Nico-D-eu/RE-Amped2/releases
   Unpack the new version and run ./install.sh --rebuild in it (with this
   folder after it if it isn't ~/Games/RE-Amped2): it builds the new
-  version from the game files here, without the disc image. From the AUR
-  (package re-amped2): re-amped2-install --rebuild after an upgrade.
+  version from the game files here, without the disc image. From the
+  community AUR package re-amped2: re-amped2-setup --rebuild after an
+  upgrade.
 
 About
   RE-Amped2 is an unofficial, free fan project. It is not affiliated with or

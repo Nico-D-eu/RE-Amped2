@@ -93,8 +93,8 @@
       },
       {
         "id": "android",
-        "label": "Also build the Android app",
-        "note": "RE-Amped2.apk for an Android phone or handheld, in the game's folder. Downloads Java, the Android SDK and NDK (about 3 GB) into the game's folder.",
+        "label": "Also build for Android",
+        "note": "RE-Amped2-android-pack.zip in the game's folder (about 4 GB): your game, for the RE-Amped2 app on a phone or handheld. Copy it there and choose it in the app. Downloads Java, the Android SDK and NDK (about 3 GB) while it builds.",
         "args": [
           "--android",
           "--accept-android-licenses"
@@ -119,7 +119,8 @@
     "{install}/game/UDATA",
     "{install}/game/TDATA",
     "{install}/amped2.ini",
-    "{install}/devchallenges.json"
+    "{install}/devchallenges.json",
+    "{install}/my-mountains"
   ],
   "config": [
     {
@@ -505,6 +506,11 @@
       {
         "path": "{install}/mods"
       }
+    ],
+    "mountains": [
+      {
+        "path": "{install}/my-mountains"
+      }
     ]
   },
   "actions": [
@@ -517,6 +523,12 @@
       "id": "open_mods",
       "label": "Open the mods folder",
       "open": "mods"
+    },
+    {
+      "id": "open_mountains",
+      "label": "Open your own mountains",
+      "help": "The mountain editor is in the folder above: open \"Mountain editor.html\". Its Guide explains the rest.",
+      "open": "mountains"
     },
     {
       "id": "clear_crash",

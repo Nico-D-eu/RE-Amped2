@@ -44,7 +44,7 @@
           "UDATA\\\\4d530041\\\\[0-9A-F]+\\\\Career\\.progress",
           "levels\\\\ml1\\\\ml1\\.res"
         ],
-        "fps": { "after": "levels\\\\ml1\\\\ml1\\.res", "skip_s": 40, "min": 58, "min_10s": 50, "window_s": 110, "resyncs_max": 3 },
+        "fps": { "after": "levels\\\\ml1\\\\ml1\\.res", "skip_s": 40, "min": 58, "min_10s": 50, "window_s": 110, "resyncs_max": 15, "resync_bursts_max": 1 },
         "memory": { "after": "levels\\\\ml1\\\\ml1\\.res", "skip_s": 40, "tolerance": 0.05 },
         "shots": [
           { "index": 5, "what": "on the mountain", "min_brightness": 30, "golden": false }

@@ -286,6 +286,8 @@ extern int  xbox_OhciOwnsAddress(uint32_t xbox_va);
 extern int  xbox_OhciHandleMmio(void *ctx, uint32_t xbox_va);
 
 void amped2_stderr_drain(void);
+void amped2_d3d_fences_init(void);         /* recomp_manual.c */
+void amped2_touch_init(void);
 
 #if defined(_WIN32)
 static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
@@ -1194,6 +1196,12 @@ static const char k_ini_default[] =
     ";DeadZone=0.1\r\n"
     "; Controller rumble: 1 on, 0 off.\r\n"
     ";Rumble=1\r\n"
+    "; On-screen controls on a phone or tablet: auto (default: there until a\r\n"
+    "; controller is used, back at the next touch), on or off. Size in percent,\r\n"
+    "; 60 to 160; opacity 10 to 100.\r\n"
+    ";TouchControls=auto\r\n"
+    ";TouchSize=100\r\n"
+    ";TouchOpacity=45\r\n"
     "\r\n"
     "[Audio]\r\n"
     "; Master volume, 0 to 100.\r\n"
@@ -1573,6 +1581,9 @@ static void load_settings(void)
         { "Input",   "KeyMap",         "RECOMP_KEYMAP" },
         { "Input",   "DeadZone",       "RECOMP_PAD_DEADZONE" },
         { "Input",   "Rumble",         "RECOMP_RUMBLE" },
+        { "Input",   "TouchControls",  "RECOMP_TOUCH" },
+        { "Input",   "TouchSize",      "RECOMP_TOUCH_SIZE" },
+        { "Input",   "TouchOpacity",   "RECOMP_TOUCH_OPACITY" },
         { "Audio",   "Volume",         "RECOMP_AUDIO_VOLUME" },
         { "Game",    "PlayMovies",     "AMPED2_PLAY_MOVIES" },
         { "Game",    "Mods",           "AMPED2_MODS" },
@@ -1739,6 +1750,11 @@ static void amped2_setup(void)
         host_putenv("RECOMP_VBLANK=1");
     if (!getenv("RECOMP_PB_EXEC"))
         host_putenv("RECOMP_PB_EXEC=1");
+    /* D3D is told what the GPU has really done, and runs beside it instead of
+     * waiting for it at every kick (recomp_manual.c, "Exact fences"). 0 for
+     * the old way. */
+    if (!getenv("RECOMP_FENCE_EXACT"))
+        host_putenv("RECOMP_FENCE_EXACT=1");
     if (!getenv("RECOMP_FB_WINDOW"))
         host_putenv("RECOMP_FB_WINDOW=1");
     /* Draw on the GPU (the toolkit's D3D11 backend, nv2a_d3d11.c): about 46
@@ -1878,11 +1894,14 @@ static int amped2_load(void)
      *
      * The device is the static D3D object whose address sits at 0x0032CEF8
      * (it is 0x0032AA60 at runtime); +0x2C is the submitted count and +0x30
-     * points at the semaphore (0x80708000). Everything submitted is complete
-     * as far as this runtime is concerned, so mirroring the count is an honest
-     * acknowledgement. The chain is followed fresh every poll, so registering
+     * points at the semaphore (0x80708000). With exact fences (the default) the
+     * semaphore gets each release as the pushbuffer walk runs it, and D3D's
+     * software methods are answered there too; with RECOMP_FENCE_EXACT=0
+     * everything submitted reads as complete. The chain is followed fresh every poll, so registering
      * before D3D has built it is harmless. Same shape as Wreckless's fence;
      * see xbox_Nv2aMirrorFence in xbox_memory_layout.h. */
+    amped2_d3d_fences_init();
+    amped2_touch_init();
     xbox_Nv2aMirrorFence(0x0032CEF8u, /*put_off=*/0x2Cu, /*get_ptr_off=*/0x30u);
     return 0;
 }
@@ -1925,6 +1944,18 @@ static int amped2_run(void)
         }
         fprintf(stderr, "[BOOT] emulated APU %s\n",
                 g_apu_state ? "up" : "FAILED to initialise");
+        /* DirectSound's registers at fixed addresses, without a fault each.
+         * RECOMP_APU_TRACE lists accesses from the fault handler, so it keeps
+         * them there. */
+        if (g_apu_state && !getenv("RECOMP_APU_TRACE")) {
+            extern uint32_t apu_direct_read32(uint32_t va);
+            extern void apu_direct_write32(uint32_t va, uint32_t value);
+            extern void xbox_SetDirectMmio(uint32_t base, uint32_t end,
+                                           uint32_t (*read32)(uint32_t),
+                                           void (*write32)(uint32_t, uint32_t));
+            xbox_SetDirectMmio(APU_TRAP_BASE, APU_TRAP_END,
+                               apu_direct_read32, apu_direct_write32);
+        }
     }
 
     /* USB: the controllers the gamepad hangs off. After the memory layout,
@@ -2163,7 +2194,9 @@ static void mod_packs(void)
             if (r - q - 1 > 0 && r - q - 1 < 64) {
                 memcpy(names[n], q + 1, (size_t)(r - q - 1));
                 names[n][r - q - 1] = 0;
-                n++;
+                for (i = 0; i < n && strcmp(names[i], names[n]); i++)
+                    ;
+                n += i == n;                /* once each */
             }
             p = r;
         }
@@ -2184,6 +2217,10 @@ static void mod_packs(void)
     if (use_packs) {
         extern int mod_loose_build(const char *loose_roots, const char *overlays);
         char roots[2048] = "", with_cache[2048];
+        /* The mountains' menu, there when a mountain is (tools/mods/mountain.py);
+         * first, because its string tables start from the other packs'. */
+        strncat(roots, "mods" HOST_SEPS "packs" HOST_SEPS "mountains" HOST_SEPS "loose;",
+                sizeof roots - strlen(roots) - 1);
         for (i = 0; i < n; i++) {
             char one[160];
             snprintf(one, sizeof one, "mods" HOST_SEPS "packs" HOST_SEPS "%s" HOST_SEPS "loose;", names[i]);
@@ -2193,6 +2230,15 @@ static void mod_packs(void)
         if (mod_loose_build(roots, overlays) > 0) {
             snprintf(with_cache, sizeof with_cache, "mods" HOST_SEPS "cache" HOST_SEPS "loose;%s", overlays);
             snprintf(overlays, sizeof overlays, "%s", with_cache);
+        }
+        /* Player-made mountains (mountain.c): the one picked in the menu goes
+         * before everything else. */
+        if (!getenv("RECOMP_OVERLAY_DIR")) {
+            extern int amped2_mountains_find(const char *overlays);
+            if (amped2_mountains_find(overlays)) {
+                snprintf(with_cache, sizeof with_cache, "mods" HOST_SEPS "cache" HOST_SEPS "mountain;%s", overlays);
+                snprintf(overlays, sizeof overlays, "%s", with_cache);
+            }
         }
     }
     if (!getenv("RECOMP_OVERLAY_DIR"))

@@ -395,6 +395,66 @@ int g_amped2_skip_movies = 0;
 extern void sub_0031C4B0_gen(void);
 extern void xbox_PresentPace(void);
 
+/* One frame of the title's work alongside the graphics, no more.
+ *
+ * With exact fences D3D lets the title run two swaps ahead of the GPU, as on
+ * the console, and the render thread holds two more frames for the display:
+ * 4.0 frames between the pad and the screen at 60 fps, against 2.8 when
+ * every kick waited for the walk. So the next frame starts once the walk is
+ * done with the previous swap, as it did then. AMPED2_FRAMES_QUEUED=2 leaves it
+ * to D3D.
+ *
+ * AMPED2_QUEUE_TRACE=1: a line every 600 swaps with how many frames lie
+ * between the title and the display as the next frame starts. */
+extern int nv2a_d3d11_frames_in_flight(void);
+extern int xbox_Nv2aFenceExact(void);
+extern uint32_t nv2a_pb_flips_done(void);
+extern uint32_t nv2a_pb_wait_flips(uint32_t swaps, uint32_t ms);
+
+static void d3d_queue_limit(void)
+{
+    static int queued = -1, trace;
+    static uint32_t swaps, walk[5], show[5], sum, n;
+    uint32_t done, w, r;
+    int f;
+
+    if (queued < 0) {
+        const char *e = getenv("AMPED2_FRAMES_QUEUED");
+        queued = e && atoi(e) > 0 ? atoi(e) : 1;
+        trace = getenv("AMPED2_QUEUE_TRACE") != NULL;
+        swaps = nv2a_pb_flips_done();
+    }
+    swaps++;
+    if (xbox_Nv2aFenceExact()) {
+        done = nv2a_pb_wait_flips(swaps - (uint32_t)queued, 100);
+        /* A swap that queued no flip, or a walk that is stuck: count again
+         * from here rather than wait at every swap. */
+        if ((int32_t)(done - (swaps - (uint32_t)queued)) < 0)
+            swaps = done + (uint32_t)queued;
+    } else {
+        done = nv2a_pb_flips_done();
+    }
+    if ((int32_t)(swaps - done) < 0)
+        swaps = done;
+    if (!trace)
+        return;
+    w = swaps - done;
+    f = nv2a_d3d11_frames_in_flight();
+    r = f > 0 ? (uint32_t)f : 0;
+    walk[w > 4 ? 4 : w]++;
+    show[r > 4 ? 4 : r]++;
+    sum += w + r;
+    if (++n == 600) {
+        fprintf(stderr, "  [QUEUE] 600 swaps: %.2f frames queued; walk behind by"
+                " 0..4+: %u %u %u %u %u; waiting to be shown: %u %u %u %u %u\n",
+                sum / 600.0, walk[0], walk[1], walk[2], walk[3], walk[4],
+                show[0], show[1], show[2], show[3], show[4]);
+        memset(walk, 0, sizeof walk);
+        memset(show, 0, sizeof show);
+        sum = n = 0;
+    }
+}
+
 void sub_0031C4B0(void)
 {
     /* Opt-in (RECOMP_PACE_PRESENT=1). Measured in ML1: pacing here, before
@@ -406,6 +466,7 @@ void sub_0031C4B0(void)
     if (on)
         xbox_PresentPace();
     sub_0031C4B0_gen();
+    d3d_queue_limit();
 }
 
 /*
@@ -427,8 +488,12 @@ void sub_0031C4B0(void)
  * it consumed (DMA_GET == PUT). Every earlier call of the buffer has then
  * run with its own patch. RECOMP_PB_PATCH_NOWAIT=1 restores the old
  * behaviour.
+ *
+ * With exact fences (RECOMP_FENCE_EXACT, below) D3D knows how far the GPU
+ * is and makes the console's choice itself, so there is nothing to wait for.
  */
 extern void sub_003285F0_gen(void);
+extern int xbox_Nv2aFenceExact(void);
 
 #define AMPED2_D3D_DEVICE_PTR 0x0032CEF8u
 #define AMPED2_NV2A_DMA_PUT   0xFD800040u
@@ -438,7 +503,7 @@ void sub_003285F0(void)
 {
     static int nowait = -1;
     if (nowait < 0)
-        nowait = getenv("RECOMP_PB_PATCH_NOWAIT") != NULL;
+        nowait = getenv("RECOMP_PB_PATCH_NOWAIT") != NULL || xbox_Nv2aFenceExact();
     if (!nowait) {
         uint32_t dev = MEM32(AMPED2_D3D_DEVICE_PTR);
         uint32_t put = dev ? (MEM32(dev) & 0x0FFFFFFFu) : 0;
@@ -466,6 +531,141 @@ void sub_003285F0(void)
 }
 
 /*
+ * Exact fences: D3D and the GPU side by side.
+ *
+ * With RECOMP_FENCE_EXACT the toolkit's fence word and GET say what the
+ * pushbuffer walk has really executed. Told the truth, D3D does what it does
+ * on the console: where something has to happen when the GPU gets to a
+ * point, it puts a NO_OPERATION with a value there, the GPU stops and
+ * interrupts, and the PGRAPH handler (0x003225F0 -> 0x00322830) does it. The
+ * value is type | argument << 5. Here the walk's own thread does it at that
+ * point of the stream, so there is no interrupt to wait for.
+ *
+ *    5   KeSetEvent on the event a fence wait sleeps on (miniport + 0x1A4)
+ *   12   patch, for the entry at argument | 0x80000000 (in the ring)
+ *   13   patch, for entry `argument` of the 64 at device + 0x260
+ *   14   as 12, without the count
+ *
+ * 1 is the swap, which the executor's FLIP_STALL handles, and 11 does
+ * nothing on the console either. 7 (a callback the title queued), 8 and 9
+ * (GPU registers nothing here reads back) have been no-ops all along.
+ */
+extern void xbox_SetGuestEvent(uint32_t va);
+extern int xbox_Nv2aFenceExact(void);
+
+#define AMPED2_D3D_PATCH_COUNT  0x0032AAACu     /* device + 0x4C */
+#define AMPED2_D3D_PATCH_TABLE  0x0032ACC0u     /* device + 0x260 */
+#define AMPED2_D3D_MINIPORT_EVT 0x1DBCu         /* from the device pointer */
+
+static uint32_t d3d_xchg(uint32_t va, uint32_t v)
+{
+    uint32_t old;
+
+    do
+        old = MEM32(va);
+    while (RECOMP_ATOMIC_CAS32(XBOX_PTR(va), old, v) != old);
+    return old;
+}
+
+/* sub_003285F0 without guest registers. An entry: +0 the ring address to
+ * return to and flags, +4 the next entry (0 none yet, -1 done), +8 where the
+ * buffer's jump back is, +C the fixup data, +10 the buffer. The title adds
+ * to the list with a compare-and-swap on +4 while this runs, and reuses an
+ * entry once +0's 0x40000000 is clear, so those two go last. */
+static void amped2_d3d_patch(uint32_t e)
+{
+    unsigned guard = 0;
+
+    while (e != 0 && e != 0xFFFFFFFFu && guard++ < 4096) {
+        uint32_t head = MEM32(e), next;
+
+        MEM32(MEM32(e + 8)) = (head & 0x0FFFFFFFu) + 1u;
+        if (head & 0x20000000u) {
+            uint32_t at = MEM32(e + 0xC), base = MEM32(e + 0x10), n;
+            while ((n = MEM32(at)) != 0xFFFFFFFFu) {
+                memcpy((void *)XBOX_PTR(MEM32(at + 4) + base),
+                       (const void *)XBOX_PTR(at + 8), n);
+                at += 8 + n;
+            }
+        }
+        next = d3d_xchg(e + 4, 0xFFFFFFFFu);
+        if (head & 0x80000000u)
+            d3d_xchg(e, head & 0xBFFFFFFFu);
+        e = next;
+    }
+}
+
+static void amped2_d3d_software_method(uint32_t value)
+{
+    static unsigned seen[32];
+    uint32_t type = value & 0x1Fu, arg = value >> 5;
+
+    if (seen[type]++ == 0)
+        fprintf(stderr, "  [D3D] software method %u (value %08X)\n", type, value);
+    if (!xbox_Nv2aFenceExact())
+        return;
+    switch (type) {
+    case 5: {
+        uint32_t dev = MEM32(AMPED2_D3D_DEVICE_PTR);
+        if (dev)
+            xbox_SetGuestEvent(dev + AMPED2_D3D_MINIPORT_EVT);
+        break;
+    }
+    case 12:
+        (void)RECOMP_ATOMIC_ADD32(XBOX_PTR(AMPED2_D3D_PATCH_COUNT), -1);
+        amped2_d3d_patch(arg | 0x80000000u);
+        break;
+    case 13:
+        (void)RECOMP_ATOMIC_ADD32(XBOX_PTR(AMPED2_D3D_PATCH_COUNT), -1);
+        amped2_d3d_patch(AMPED2_D3D_PATCH_TABLE + arg * 20u);
+        break;
+    case 14:
+        amped2_d3d_patch(arg | 0x80000000u);
+        break;
+    default:
+        break;
+    }
+}
+
+void amped2_d3d_fences_init(void)
+{
+    extern void nv2a_pb_set_software_method(void (*fn)(uint32_t value));
+
+    nv2a_pb_set_software_method(amped2_d3d_software_method);
+}
+
+/*
+ * 0x0031EC30: D3D's write-combining flush, before it moves PUT: set PFB
+ * 0x100410 bit 16 and wait for the GPU to clear it. On the console that takes
+ * microseconds and says nothing about how far the GPU is. Here the walk
+ * cleared it only once it had run everything submitted, 14-18% of the main
+ * thread in ML1 -- and with fences that always read as done, that wait was
+ * all that kept the title from writing over data not drawn yet. Exact
+ * fences do that properly, so what is left is the ordering: the commands
+ * have to be visible before PUT is. eax ends as the register base; ecx is
+ * scratch. AMPED2_D3D_FLUSH_WAIT=1 keeps the wait.
+ */
+extern void sub_0031EC30_gen(void);
+
+void sub_0031EC30(void)
+{
+    static int wait = -1;
+
+    if (wait < 0)
+        wait = !xbox_Nv2aFenceExact() || getenv("AMPED2_D3D_FLUSH_WAIT") != NULL;
+    if (wait) {
+        sub_0031EC30_gen();
+        return;
+    }
+    {
+        uint32_t full_barrier = 0;
+        (void)RECOMP_ATOMIC_ADD32(&full_barrier, 0);
+    }
+    g_eax = MEM32(MEM32(AMPED2_D3D_DEVICE_PTR) + 0x1C18u);
+    g_esp += 4; /* ret */
+}
+
+/*
  * 0x0032F339: XInputSetState(HANDLE, PXINPUT_FEEDBACK), stdcall. The game's
  * rumble update (0x000ACA31) calls it every frame. The device pointer it
  * follows (handle + 0xA3) is filled in once the pad is attached; until then it
@@ -476,6 +676,38 @@ void sub_003285F0(void)
  * ERROR_DEVICE_NOT_CONNECTED for a device pointer that is not an address yet,
  * which the game already handles for an unplugged pad.
  */
+/*
+ * 0x00040A40 / 0x00040B20: the ground under a point -- the highest, and the
+ * nearest to the point's height. Wrapped so that a player-made mountain's
+ * jumps answer as well (mountain.c).
+ */
+extern void sub_00040A40_gen(void);
+extern void sub_00040B20_gen(void);
+extern void amped2_ground_query(void (*level_query)(void), int nearest);
+
+void sub_00040A40(void)
+{
+    amped2_ground_query(sub_00040A40_gen, 0);
+}
+
+void sub_00040B20(void)
+{
+    amped2_ground_query(sub_00040B20_gen, 1);
+}
+
+/*
+ * 0x00040C40: how far a ball gets on its way through the level, its walls and
+ * its trees, and what stops it. The rider's body asks this each frame.
+ * Wrapped so that what stands on a player-made mountain does too (mountain.c).
+ */
+extern void sub_00040C40_gen(void);
+extern void amped2_sweep_query(void (*level_query)(void));
+
+void sub_00040C40(void)
+{
+    amped2_sweep_query(sub_00040C40_gen);
+}
+
 /*
  * 0x002CDE60: XMV's GetNextFrame(decoder, ?, PXMVSTATUS, ?), stdcall 16.
  * AMPED2_XMV_TRACE=1: the decoder's packet state before the call and the
@@ -1264,33 +1496,18 @@ static const char *amped2_cmd_arg(uint32_t args, uint32_t i)
     return amped2_gstr(MEM32(MEM32(args + 0x84) + 12 * i + 8));
 }
 
-static void amped2_cmd_devchal(void)
+/* What SelectLevel() does for a level's entry (sub_001E0F50), without the
+ * entry's locked check: the session's level file and path, as the Level
+ * Select entries hold them ("LX2.LVL", "D:\LEVELS\LX2\"). LaunchGame()
+ * then loads it. */
+static void amped2_session_level(const char *level)
 {
-    uint32_t args = MEM32(g_esp + 4);
     uint32_t sb = g_ebx, ss = g_esi, sd = g_edi, sp = g_ebp, key;
-    const char *level = amped2_cmd_arg(args, 0), *drop = amped2_cmd_arg(args, 1);
     char buf[64];
-    size_t i;
 
-    if (!level[0] || strlen(level) > 4 || !drop[0] || strlen(drop) >= sizeof g_devchal_drop) {
-        fprintf(stderr, "  [DEVCHAL] StartDevChallenge(\"%s\", \"%s\"): bad arguments\n", level, drop);
-        fflush(stderr);
-        SET_LO8(g_eax, 0);
-        g_esp += 8;
-        return;
-    }
-    for (i = 0; level[i]; i++)
-        g_devchal_level[i] = (char)(level[i] >= 'a' && level[i] <= 'z' ? level[i] - 32 : level[i]);
-    g_devchal_level[i] = 0;
-    snprintf(g_devchal_drop, sizeof g_devchal_drop, "%s", drop);
-    g_devchal_pending = 1;
-
-    /* What SelectLevel() does for the level's entry (sub_001E0F50), without
-     * the entry's locked check: the session's level file and path, as the
-     * Level Select entries hold them ("LX2.LVL", "D:\LEVELS\LX2\"). */
-    snprintf(buf, sizeof buf, "%s.LVL", g_devchal_level);
+    snprintf(buf, sizeof buf, "%s.LVL", level);
     amped2_put_cstr(0x00010F40u, buf);
-    snprintf(buf, sizeof buf, "D:\\LEVELS\\%s\\", g_devchal_level);
+    snprintf(buf, sizeof buf, "D:\\LEVELS\\%s\\", level);
     amped2_put_cstr(0x00010F80u, buf);
     g_esp -= 16;
     key = g_esp;
@@ -1323,14 +1540,119 @@ static void amped2_cmd_devchal(void)
     g_ecx = key + 4;
     AMPED2_GCALL(sub_0001A490);
     g_esp += 16;
+    g_ebx = sb; g_esi = ss; g_edi = sd; g_ebp = sp;
+}
 
+static void amped2_cmd_devchal(void)
+{
+    uint32_t args = MEM32(g_esp + 4);
+    const char *level = amped2_cmd_arg(args, 0), *drop = amped2_cmd_arg(args, 1);
+    size_t i;
+
+    if (!level[0] || strlen(level) > 4 || !drop[0] || strlen(drop) >= sizeof g_devchal_drop) {
+        fprintf(stderr, "  [DEVCHAL] StartDevChallenge(\"%s\", \"%s\"): bad arguments\n", level, drop);
+        fflush(stderr);
+        SET_LO8(g_eax, 0);
+        g_esp += 8;
+        return;
+    }
+    for (i = 0; level[i]; i++)
+        g_devchal_level[i] = (char)(level[i] >= 'a' && level[i] <= 'z' ? level[i] - 32 : level[i]);
+    g_devchal_level[i] = 0;
+    snprintf(g_devchal_drop, sizeof g_devchal_drop, "%s", drop);
+    g_devchal_pending = 1;
+
+    amped2_session_level(g_devchal_level);
     fprintf(stderr, "  [DEVCHAL] StartDevChallenge: level %s ('%s', '%s'), drop point %s\n",
             g_devchal_level, amped2_gstr(MEM32(0x003AD754u)), amped2_gstr(MEM32(0x003AD758u)),
             g_devchal_drop);
     fflush(stderr);
-    g_ebx = sb; g_esi = ss; g_edi = sd; g_ebp = sp;
     SET_LO8(g_eax, 0);
     g_esp += 8;                             /* ret 4 */
+}
+
+/* ── Player-made mountains: CUSTOM CREATED RUNS ───────────────────────
+ *
+ * RIDE! in Career and in Free Ride pushes "LevelSelect". With mountains
+ * installed (mountain.c) amped2_pushmenu shows the choice first: ORIGINAL
+ * RUNS, which pushes "OriginalRuns" and gets the Level Select asked for, or
+ * CUSTOM CREATED RUNS, the list. Both screens are written by
+ * tools/mods/mountain.py into Xbox Live screens nothing reaches. An item of
+ * the list calls StartMountain("<id>") and then LaunchGame(), as the
+ * developer challenges do. */
+#define AMPED2_MTN_NAME_VA 0x00010F28u
+#define AMPED2_MTN_FN_VA   0xFEFFFF20u
+#define AMPED2_MTN_CHOICE  "XBox_Live_PlayerStatus"
+#define AMPED2_MTN_LIST    "XBox_Live_FriendStatus"
+extern int amped2_mountain_count(void), amped2_mountain_on(void);
+extern void amped2_mountain_tilt(uint32_t obj);
+extern int amped2_mountain_lit(uint32_t obj, uint32_t out);
+enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/mountain.c */
+extern int amped2_mountain_script(int what, uint32_t *va, uint32_t *size);
+extern int amped2_mountain_kept(uint32_t text, uint32_t size, uint32_t *va, uint32_t *n);
+extern void amped2_mountain_tick(void);
+extern int amped2_mountain_paid(int add);
+extern const char *amped2_mountain_start(const char *id), *amped2_mountain_name(void);
+extern int amped2_mountain_career(const char *name, const char *career, int writes, char *out, size_t size);
+static int g_mtn_ridden;                    /* the shell comes back from a custom run */
+
+static void amped2_cmd_mountain(void)
+{
+    const char *id = amped2_cmd_arg(MEM32(g_esp + 4), 0), *level = amped2_mountain_start(id);
+    if (level) {
+        amped2_session_level(level);
+        g_mtn_ridden = 1;
+    } else {
+        fprintf(stderr, "  [MOUNTAIN] StartMountain(\"%s\"): no such mountain\n", id);
+    }
+    fflush(stderr);
+    SET_LO8(g_eax, 0);
+    g_esp += 8;                             /* ret 4 */
+}
+
+/* The career's folder under U:\ ("6C9499FAA26E"): the session's career, a
+ * String at [0x003AD768] + 0x10 (sub_00049970 makes the names of the
+ * career's Progress files from it). Its 12 characters, or "". */
+static const char *amped2_career_folder(void)
+{
+    static char id[16];
+    uint32_t o = MEM32(0x003AD768u), i, k;
+    const char *t = o >= 0x10000u && o < 0x08000000u ? amped2_gstr(MEM32(o + 0x10)) : "";
+    for (i = 0; t[i] && i < 200; i++) {
+        for (k = 0; k < 12 && ((t[i + k] >= '0' && t[i + k] <= '9') || ((t[i + k] | 32) >= 'a' && (t[i + k] | 32) <= 'f')); k++)
+            ;
+        if (k == 12) {
+            memcpy(id, t + i, 12);
+            id[12] = 0;
+            return id;
+        }
+    }
+    return "";
+}
+
+/* 0x00253D2B: CreateFileA (stdcall, 7 arguments: the path first, the access
+ * second, the disposition fifth). During a custom run the career's files are
+ * opened in the copy mountain.c keeps. */
+extern void sub_00253D2B_gen(void);
+void sub_00253D2B(void)
+{
+    uint32_t esp = g_esp, name = MEM32(esp + 4), i;
+    char to[64];
+    if (amped2_mountain_on() && name
+        && amped2_mountain_career(amped2_gstr(name), amped2_career_folder(),
+                                  MEM32(esp + 0x14) == 2 || MEM32(esp + 0x14) == 1, to, sizeof to)) {
+        g_esp -= 0x60;                      /* the path, then the call again */
+        name = g_esp + 0x20;
+        for (i = 0; i <= strlen(to); i++)
+            MEM8(name + i) = (uint8_t)to[i];
+        for (i = 0; i < 8; i++)
+            MEM32(g_esp + 4 * i) = MEM32(esp + 4 * i);
+        MEM32(g_esp + 4) = name;
+        sub_00253D2B_gen();
+        g_esp = esp + 0x20;                 /* ret 0x1C */
+        return;
+    }
+    sub_00253D2B_gen();
 }
 
 /* Has the run in progress been won? Its challenge's progress record
@@ -1477,6 +1799,34 @@ static void amped2_lua_getS(void)
 {
     uint32_t ud = MEM32(g_esp + 8), sizep = MEM32(g_esp + 0xC);
     uint32_t text = ud ? MEM32(ud) : 0, size = ud ? MEM32(ud + 4) : 0;
+    /* A custom run: the mountain's own start points and progress stand in for
+     * the level's. The starts come from Levels.res, which is open since the
+     * game began; the progress is text once the game has written it, and
+     * before that the disc's compiled one, and is checked before it gets
+     * here, so the file has to stay as it is. */
+    uint32_t own, own_size;
+    /* The career's files, with what the rider got on custom runs. */
+    if (text && size && amped2_mountain_kept(text, size, &own, &own_size)) {
+        MEM32(ud) = own;
+        MEM32(ud + 4) = own_size;
+        sub_000F3640();
+        return;
+    }
+    if (text && size && amped2_mountain_on()) {
+        uint32_t unused;
+        int what = amped2_gmemmem(text, size, "DropLocX", &unused) ? MTN_STARTS
+                 : amped2_gmemmem(text, size, "StateOnComplete", &unused)
+                   && !amped2_gmemmem(text, size, "ChallengeInfo", &unused) ? MTN_PROGRESS : -1;
+        if (what >= 0 && amped2_mountain_script(what, &own, &own_size)) {
+            static const char *const name[] = { "progress", "start points" };
+            MEM32(ud) = own;
+            MEM32(ud + 4) = own_size;
+            fprintf(stderr, "  [MOUNTAIN] its own %s\n", name[what]);
+            fflush(stderr);
+            sub_000F3640();
+            return;
+        }
+    }
     if (g_devchal_loading && text && size) {
         uint32_t i = 0, at;
         while (i < size && (MEM8(text + i) == ' ' || MEM8(text + i) == '\t'
@@ -1556,7 +1906,7 @@ static void amped2_lua_getS(void)
 #define AMPED2_CARDTXT_VA 0x00010EA0u       /* a looked-up text while it is copied */
 #define AMPED2_KEYTXT_VA  0x00010EC0u       /* a key's text while its String is made */
 extern void sub_00017830(void), sub_0001EE70(void), sub_000B2020(void);
-static char g_keystr_name[AMPED2_KEYSTR_MAX][32];
+static char g_keystr_name[AMPED2_KEYSTR_MAX][48];
 static int g_keystr_n;
 static unsigned g_devchal_runs;             /* picks the banter line */
 
@@ -1568,7 +1918,7 @@ static uint32_t amped2_key_string(const char *name)
     for (i = 0; i < g_keystr_n; i++)
         if (!strcmp(g_keystr_name[i], name))
             return AMPED2_KEYSTR_VA + 4 * i;
-    if (g_keystr_n == AMPED2_KEYSTR_MAX || strlen(name) >= 32)
+    if (g_keystr_n == AMPED2_KEYSTR_MAX || strlen(name) >= sizeof g_keystr_name[0])
         return 0;
     slot = AMPED2_KEYSTR_VA + 4 * g_keystr_n;
     amped2_put_cstr(AMPED2_KEYTXT_VA, name);
@@ -2075,9 +2425,61 @@ static void amped2_title_restore(void)
     g_title_patched = 0;
 }
 
+static void amped2_title_set(const char *id)
+{
+    size_t i;
+    for (i = 0; i < sizeof g_title_saved; i++)
+        g_title_saved[i] = (char)MEM8(AMPED2_TITLE_ID_VA + i);
+    if (!strcmp(g_title_saved, "FreeRide_PlayLevel")) {
+        amped2_put_cstr(AMPED2_TITLE_ID_VA, id);
+        g_title_patched = 1;
+    }
+}
+
+/* The level's name on its screens: a wide String in the level object,
+ * [[0x003ACDC8]+0x24]+0x60, from the level's string table. A mountain's own
+ * goes in when the first of them, the start points, is about to open:
+ * sub_0001ECB0 formats a wide text into the String at edi (cdecl). The title
+ * has room for some 20 letters, so a longer name is cut after a word; the
+ * list under it has all of it. */
+extern void sub_0001ECB0(void);
+static void amped2_mountain_title(void)
+{
+    uint32_t sa = g_eax, sb = g_ebx, sc = g_ecx, sd = g_edx, ss = g_esi, si = g_edi, sp = g_ebp, sesp = g_esp;
+    uint32_t level = MEM32(0x003ACDC8u), i = AMPED2_PROGRESS_ADD_VA;
+    char name[48];
+    const char *c;
+    int n;
+    level = level ? MEM32(level + 0x24) : 0;
+    if (!level)
+        return;
+    snprintf(name, sizeof name, "%s", amped2_mountain_name());
+    if (strlen(name) > 20) {
+        for (n = 18; n > 8 && name[n] != ' '; n--)
+            ;
+        if (name[n] != ' ')
+            n = 18;
+        while (n > 1 && (name[n - 1] == ' ' || name[n - 1] == ',' || name[n - 1] == '.'))
+            n--;
+        snprintf(name + n, sizeof name - n, "...");
+    }
+    for (c = name; *c; c++) {
+        MEM16(i) = (uint8_t)*c; i += 2;
+        if (*c == '%') { MEM16(i) = '%'; i += 2; }
+    }
+    MEM16(i) = 0;
+    g_esp -= 4; MEM32(g_esp) = AMPED2_PROGRESS_ADD_VA;
+    g_edi = level + 0x60;
+    AMPED2_GCALL(sub_0001ECB0);
+    g_esp = sesp;
+    g_eax = sa; g_ebx = sb; g_ecx = sc; g_edx = sd; g_esi = ss; g_edi = si; g_ebp = sp;
+}
+
 static void amped2_pushmenu(void)
 {
     uint32_t name = MEM32(g_esp + 4);
+    if (amped2_mountain_on() && name && amped2_ieq(amped2_gstr(MEM32(name)), "DropPoint"))
+        amped2_mountain_title();
     amped2_title_restore();
     if (!g_devchal_return && g_devchal_playing[0] && name
         && amped2_ieq(amped2_gstr(MEM32(name)), "Main")) {
@@ -2087,13 +2489,7 @@ static void amped2_pushmenu(void)
     }
     if (g_devchal_return && name
         && amped2_ieq(amped2_gstr(MEM32(name)), "LevelSelect")) {
-        size_t i;
-        for (i = 0; i < sizeof g_title_saved; i++)
-            g_title_saved[i] = (char)MEM8(AMPED2_TITLE_ID_VA + i);
-        if (!strcmp(g_title_saved, "FreeRide_PlayLevel")) {
-            amped2_put_cstr(AMPED2_TITLE_ID_VA, "DevChal_Title");
-            g_title_patched = 1;
-        }
+        amped2_title_set("DevChal_Title");
         if (!MEM32(AMPED2_DEVLIST_STR_VA)) {
             uint32_t sb = g_ebx, ss = g_esi, sd = g_edi, sc = g_ecx;
             amped2_put_cstr(AMPED2_DEVLIST_NAME_VA, "PlayerFeedback");
@@ -2109,8 +2505,123 @@ static void amped2_pushmenu(void)
         g_devchal_chal = 0;
         fprintf(stderr, "  [DEVCHAL] shell: LevelSelect -> the DEVELOPER CHALLENGES list\n");
         fflush(stderr);
+    } else if (name) {
+        /* Player-made mountains (StartMountain): RIDE! asks which runs. The
+         * shell's own start-up (0x00100B9B) pushes LevelSelect after "change
+         * mountain": the list after a custom run, else as it is. */
+        static int trace = -1;
+        const char *want = amped2_gstr(MEM32(name));
+        uint32_t to = 0, from = MEM32(g_esp);
+        int startup = from >= 0x00100A00u && from < 0x00100F00u;
+        if (trace < 0)
+            trace = getenv("AMPED2_MOUNTAIN_TRACE") != NULL;
+        if (trace) {
+            fprintf(stderr, "  [MOUNTAIN] PushMenu %s from %08X\n", want, from);
+            fflush(stderr);
+        }
+        if (amped2_ieq(want, "OriginalRuns")) {
+            to = amped2_key_string("LevelSelect");
+            g_mtn_ridden = 0;
+        } else if (amped2_ieq(want, "LevelSelect") && amped2_mountain_count()) {
+            if (!startup) {
+                to = amped2_key_string(AMPED2_MTN_CHOICE);
+            } else if (g_mtn_ridden) {
+                to = amped2_key_string(AMPED2_MTN_LIST);
+                amped2_title_set("Mountains_Title");
+            }
+        }
+        if (to) {
+            /* These two go by the plain screen class (vtable 0x00356068, as
+             * most screens have): their own would ask Xbox Live for a player. */
+            MEM32(0x003E3938u) = 0x00356068u;       /* XBox_Live_PlayerStatus */
+            MEM32(0x003E39A0u) = 0x00356068u;       /* XBox_Live_FriendStatus */
+            MEM32(g_esp + 4) = to;
+        }
     }
     sub_002194B0();
+}
+
+/* What a run may open, asked once its results are shown. 0x00048C00 (`ret
+ * 12`): the next locked level the rider's rank now reaches (al = found one;
+ * it also marks it open). 0x000465A0 (`ret 4`): the video of a level with six
+ * goals reached (al = yes). A custom run counts in the copy of the career
+ * only, so the game said "You unlocked the Event 1 level!" about one that was
+ * locked again once the menu was back: nothing is opened there. */
+extern void sub_00048C00_gen(void);    /* one a line: the recompiler looks for them so */
+extern void sub_000465A0_gen(void);
+void sub_00048C00(void)
+{
+    if (!amped2_mountain_on()) {
+        sub_00048C00_gen();
+        return;
+    }
+    g_eax = 0;
+    g_esp += 16;                            /* ret 12 */
+}
+
+void sub_000465A0(void)
+{
+    if (!amped2_mountain_on()) {
+        sub_000465A0_gen();
+        return;
+    }
+    g_eax = 0;                              /* the caller marks "none" itself */
+    g_esp += 8;                             /* ret 4 */
+}
+
+/* The most a skill can be, the rider's points and the board's together: the
+ * tables it picks a number from (spin torque and the rest, behind the skills
+ * at rider +0xC64) have 18 entries each, and nothing looks at their end. */
+#define SKILL_TOP 17
+
+/* 0x00173280: the rider's five skills, board included (eax = rider + 0xC64;
+ * three on the stack, edx, ecx). One past the top read the next table: spin
+ * at 18 turned the rider many times too fast. */
+extern void sub_00173280_gen(void);
+void sub_00173280(void)
+{
+    int i;
+    for (i = 1; i <= 3; i++)
+        if ((int32_t)MEM32(g_esp + 4 * i) > SKILL_TOP)
+            MEM32(g_esp + 4 * i) = SKILL_TOP;
+    if ((int32_t)g_edx > SKILL_TOP)
+        g_edx = SKILL_TOP;
+    if ((int32_t)g_ecx > SKILL_TOP)
+        g_ecx = SKILL_TOP;
+    sub_00173280_gen();
+}
+
+/* 0x001D26E0: one point more for the skill picked on the points screen
+ * (thiscall; own skills at +0x64, points added now +0x88, the board's +0xAC,
+ * points left +0xBC, the skill at [+0x3C]+0x24; +0xC4: the rider's points,
+ * else a new board's). For the rider's it leaves the board's out, so a skill
+ * could end above the top. With no points left it refuses, as it should. */
+extern void sub_001D26E0_gen(void);
+void sub_001D26E0(void)
+{
+    uint32_t scr = g_ecx, k = MEM32(MEM32(scr + 0x3C) + 0x24), left = MEM32(scr + 0xBC);
+    int full = MEM8(scr + 0xC4) != 0 && k < 5
+               && (int32_t)(MEM32(MEM32(scr + 0x64) + 4 * k) + MEM32(MEM32(scr + 0x88) + 4 * k)
+                            + MEM32(MEM32(scr + 0xAC) + 4 * k)) >= SKILL_TOP;
+    if (full)
+        MEM32(scr + 0xBC) = 0;
+    sub_001D26E0_gen();
+    if (full)
+        MEM32(scr + 0xBC) = left;
+}
+
+/* The skill points this player still has room for. The screen that hands them
+ * out can't be left with one over. */
+static int amped2_skill_room(uint32_t player)
+{
+    uint32_t rider = MEM32(player + 0x170), total = rider ? MEM32(rider + 0xC7C) : 0;
+    int i, room = 0;
+    if (!total)
+        return 255;
+    for (i = 0; i < 5; i++)
+        if ((int32_t)MEM32(total + 4 * i) < SKILL_TOP)
+            room += SKILL_TOP - (int32_t)MEM32(total + 4 * i);
+    return room;
 }
 
 /* The level session's update (vtable 0x00344860, sub_00018B40, thiscall,
@@ -2170,7 +2681,7 @@ static void amped2_rec_unpause(void) { amped2_devrec_event(2); sub_0010F1C0(); }
 
 static void amped2_session_update(void)
 {
-    uint32_t sess = g_ecx, player = MEM32(sess + 0x10), bump = 0;
+    uint32_t sess = g_ecx, player = MEM32(sess + 0x10), bump = 0, odd = 0, before = 0;
     static uint32_t last = 0xFFFFFFFFu;
     static int trace = -1;
     if (trace < 0) {
@@ -2220,7 +2731,33 @@ static void amped2_session_update(void)
         bump = 2u * (uint32_t)g_devchal_award;
         MEM8(player + 0x2DE) += (uint8_t)bump;
     }
+    /* Goals of custom runs are paid by a count of their own: every other one
+     * is a point, whatever the career's own count is at. */
+    if (amped2_mountain_on() && player && MEM32(sess + 0x20) == 0 && MEM32(sess + 0x1C) == 0
+        && MEM32(sess + 0x28) == 2 && MEM8(player + 0x2DD) < MEM8(player + 0x2DE) && MEM8(player + 0x2DE) < 255) {
+        odd = 1 + ((uint32_t)(amped2_mountain_paid(0) ^ MEM8(player + 0x2DD)) & 1);
+        MEM8(player + 0x2DD) += (uint8_t)(odd - 1);
+        MEM8(player + 0x2DE) += (uint8_t)(odd - 1);
+    }
+    /* A point for each even count passed, as far as the rider can take them. */
+    if (player && MEM32(sess + 0x20) == 0 && MEM32(sess + 0x1C) == 0 && MEM32(sess + 0x28) == 2
+        && MEM8(player + 0x2DD) < MEM8(player + 0x2DE)) {
+        int room = amped2_skill_room(player), over = 0;
+        while ((int)((MEM8(player + 0x2DE) + 1u) / 2 - (MEM8(player + 0x2DD) + 1u) / 2) > room)
+            MEM8(player + 0x2DD)++, over++;
+        if (over)
+            fprintf(stderr, "  [SKILLS] room for %d point(s): %d goal(s) give none\n", room, over);
+    }
+    if (odd)
+        before = MEM8(player + 0x2DD);
     sub_00018B40();
+    amped2_mountain_tick();
+    if (odd) {
+        if (MEM8(player + 0x2DD) > before)
+            amped2_mountain_paid((int)(MEM8(player + 0x2DD) - before));
+        MEM8(player + 0x2DD) -= (uint8_t)(odd - 1);
+        MEM8(player + 0x2DE) -= (uint8_t)(odd - 1);
+    }
     if (bump) {
         int given = (int)(MEM8(player + 0x2DD) - (MEM8(player + 0x2DE) - bump)) / 2;
         MEM8(player + 0x2DE) -= (uint8_t)bump;
@@ -2243,7 +2780,8 @@ void sub_00218140(void)
     amped2_register_command(self, "QuitGame", AMPED2_QUIT_FN_VA, AMPED2_QUIT_NAME_VA);
     amped2_register_command(self, "StartDevChallenge", AMPED2_DEVCHAL_FN_VA,
                             AMPED2_DEVCHAL_NAME_VA);
-    fprintf(stderr, "  [MOD] shell commands QuitGame, StartDevChallenge registered\n");
+    amped2_register_command(self, "StartMountain", AMPED2_MTN_FN_VA, AMPED2_MTN_NAME_VA);
+    fprintf(stderr, "  [MOD] shell commands QuitGame, StartDevChallenge, StartMountain registered\n");
     fflush(stderr);
     g_eax = ret;
 }
@@ -2441,6 +2979,7 @@ static uint32_t amped2_fps_index(void)
 }
 
 static uint32_t amped2_marker_index(void);   /* below, with the markers */
+static volatile float g_marker_scale = -1.0f; /* the setting; -1 = not read yet */
 
 static const char *const k_shape_names[4] = { "16:9", "21:9", "32:9", "window" };
 
@@ -2566,6 +3105,7 @@ void sub_001EDF30(void)
             amped2_set_picture(amped2_upscale_on(), combo);
         } else if (row == AMPED2_OPT_MARKERS && combo < 4) {
             amped2_setenv("AMPED2_MARKER_DISTANCE", k_marker_names[combo]);
+            g_marker_scale = -1.0f;         /* read it again */
             amped2_ini_set("Game", "MarkerDistance", k_marker_names[combo]);
         } else if (row == AMPED2_OPT_FPS && combo < 5) {
             amped2_setenv("RECOMP_FRAME_RATE", k_fps_names[combo]);
@@ -2625,6 +3165,12 @@ void sub_001EDF30(void)
 
 static int g_marker_test;                   /* a marker's test is running */
 
+/* A player-made mountain's models (mountain.c; their names start with "REA_")
+ * are as large as the mountain, so their centre is often behind the rider.
+ * The size test divides by the centre's depth: negative there, "too small",
+ * and all of it vanished half-way down (2026-12-23). They always pass. */
+static int g_mountain_test;
+
 static float g_marker_depth;                /* of the last marker tested */
 
 static int amped2_marker_always(const char *e)
@@ -2632,15 +3178,24 @@ static int amped2_marker_always(const char *e)
     return e && (e[0] | 0x20) == 'a';
 }
 
-/* The factor the size limits are divided by; 0 = no limit ("always"). */
+/* The factor the size limits are divided by; 0 = no limit ("always").
+ * Kept until the menu row changes it: this runs for every marker's size test,
+ * and getenv searches the whole environment (1.5% of the game thread in ML1,
+ * profile 2026-12-22). */
 static float amped2_marker_scale(void)
 {
-    const char *e = getenv("AMPED2_MARKER_DISTANCE");
-    float v;
-    if (amped2_marker_always(e))
-        return 0.0f;
-    v = (e && *e) ? (float)atof(e) : 1.0f;
-    return v < 1.0f ? 1.0f : v > 8.0f ? 8.0f : v;
+    float v = g_marker_scale;
+    if (v < 0.0f) {
+        const char *e = getenv("AMPED2_MARKER_DISTANCE");
+        if (amped2_marker_always(e)) {
+            v = 0.0f;
+        } else {
+            v = (e && *e) ? (float)atof(e) : 1.0f;
+            v = v < 1.0f ? 1.0f : v > 8.0f ? 8.0f : v;
+        }
+        g_marker_scale = v;
+    }
+    return v;
 }
 
 /* The setting as the menu row's value: Normal, Far, Very far, Always. */
@@ -2695,6 +3250,8 @@ void sub_001412B0(void)
     }
     if (!g_marker_test || (scale = amped2_marker_scale()) == 1.0f) {
         sub_001412B0_gen();
+        if (g_mountain_test)
+            SET_LO8(g_eax, 1);
         return;
     }
     a = MEMF(AMPED2_SIZE_LIMIT);
@@ -2759,8 +3316,12 @@ extern void sub_001B1BC0_gen(void);
 
 void sub_001B1BC0(void)                     /* YetiScriptedObject */
 {
+    g_mountain_test = amped2_name_starts(MEM32(g_ecx + 8), "REA_");
+    if (g_mountain_test)
+        amped2_mountain_tilt(g_ecx);
     amped2_marker_vis(sub_001B1BC0_gen,
                       amped2_name_starts(MEM32(g_ecx + 8), "ExplorationItem"));
+    g_mountain_test = 0;
 }
 
 extern void sub_001A2460_gen(void);
@@ -2799,6 +3360,20 @@ static void amped2_pb_nop(uint32_t param)
 }
 
 extern void sub_0023C450_gen(void);
+extern void sub_00099260(void);             /* vertex shader constants: eax first, edx how many */
+
+static void amped2_model_light(uint32_t harmonics)
+{
+    uint32_t saved_eax = g_eax, saved_ecx = g_ecx, saved_edx = g_edx;
+
+    g_eax = 0xB3;
+    g_edx = 7;
+    g_esp -= 4; MEM32(g_esp) = harmonics;
+    g_esp -= 4; MEM32(g_esp) = 0;           /* return address */
+    sub_00099260();
+    g_esp += 4;
+    g_eax = saved_eax; g_ecx = saved_ecx; g_edx = saved_edx;
+}
 
 void sub_0023C450(void)                     /* YetiScriptedObject render */
 {
@@ -2806,12 +3381,26 @@ void sub_0023C450(void)                     /* YetiScriptedObject render */
     int snowman = MEM8(obj + 0x9D)
                && amped2_name_starts(MEM32(obj + 8), "ExplorationItem");
     int fogless = snowman && amped2_marker_scale() == 0.0f;
+    uint32_t esp = g_esp, light = (g_esp - 0x100) & ~15u;
+    int lit;
 
     if (fogless)
         amped2_pb_nop(0x52460001u);
     g_marker_test = snowman;                /* its nodes' tests (0x0015EB80) */
+    g_mountain_test = amped2_name_starts(MEM32(obj + 8), "REA_");
+    lit = g_mountain_test && amped2_mountain_lit(obj, light);
+    if (lit) {                              /* the return address and the argument stay on top */
+        g_esp = light - 8;
+        MEM32(g_esp) = MEM32(esp);
+        MEM32(g_esp + 4) = MEM32(esp + 4);
+        amped2_model_light(light);
+    }
     sub_0023C450_gen();
-    g_marker_test = 0;
+    if (lit) {
+        amped2_model_light(light + 112);
+        g_esp += esp + 8 - light;
+    }
+    g_marker_test = g_mountain_test = 0;
     if (fogless)
         amped2_pb_nop(0x52460000u);         /* keeps the result in g_eax */
 }
@@ -2900,32 +3489,231 @@ void sub_00248FF0(void)
     }
 }
 
+/* ── Touch controls: is the rider in the air? ──────────────────────────
+ *
+ * On a touch screen A, B, X and Y stand in for the right stick (grabs) while
+ * the rider is in the air (toolkit src/input/touch_input.h), so the toolkit
+ * asks here at every press and frame.
+ *
+ * The player's CBoarder is at [0x00383A10]. Its state machine, at +0xC60,
+ * starts with a table of CBoarderState objects and has the current index at
+ * +0x10: 0 ground, 1 rail, 2 air (CAirState, vtable 0x00361000), 3 butter,
+ * then crash, lip trick, start run, end run and director. The index alone
+ * would call a pause menu opened in the air "in the air" and take A away
+ * from it, so the update of the air state (vtable +0x20, sub_0019CAF0) has to
+ * have run for the player just now too. */
+#define AMPED2_PLAYER_VA    0x00383A10u
+#define AMPED2_STATE_AIR    2u
+extern void sub_0019CAF0(void);
+extern void xbox_TouchSetFaceStick(int (*query)(void));
+static volatile uint32_t s_air_tick;
+
+static void amped2_air_update(void)
+{
+    if (MEM32(g_ecx + 4) == MEM32(AMPED2_PLAYER_VA))
+        s_air_tick = GetTickCount() | 1u;
+    sub_0019CAF0();
+}
+
+/* Asked from the event and render threads: only reads. */
+static int amped2_rider_in_air(void)
+{
+    uint32_t tick = s_air_tick, rider, sm;
+    static int trace = -1, last;
+    int air = 0;
+
+    if (tick && GetTickCount() - tick < 150u) {
+        rider = MEM32(AMPED2_PLAYER_VA);
+        sm = rider >= 0x10000u && rider < 0x03FF0000u ? MEM32(rider + 0xC60u) : 0;
+        air = sm >= 0x10000u && sm < 0x03FF0000u && MEM32(sm + 0x10u) == AMPED2_STATE_AIR;
+    }
+    if (trace < 0)
+        trace = getenv("AMPED2_TOUCH_TRACE") != NULL;
+    if (trace && air != last) {
+        fprintf(stderr, "  [TOUCH] the rider is %s\n", air ? "in the air" : "down");
+        last = air;
+    }
+    return air;
+}
+
+void amped2_touch_init(void)
+{
+    xbox_TouchSetFaceStick(amped2_rider_in_air);
+}
+
+
+static void amped2_gui_mesh1(void);         /* "Wide and ultrawide screens" */
+static void amped2_gui_mesh2(void);
+static void amped2_gui_text(void);
+
+/* ---- a custom run's goal lists -----------------------------------------
+ *
+ * A mountain has score and photo goals only. The card before a run also
+ * counts the level's tricks, gaps and snowmen, and the pause menu's checklist
+ * its sponsor, photo shoot, pro and legend goals; missing ones count as done.
+ * Those rows are hidden the way the scripts' SetControlNodeInvisible does it
+ * (sub_002190C0): the control's drawing node (+0x20), its vtable's +0x30,
+ * with 0. The scenes are loaded again with every level, so an original run
+ * has them back. */
+static void amped2_vcall(uint32_t object, uint32_t slot)
+{
+    uint32_t va = MEM32(MEM32(object) + slot);
+    recomp_func_t fn = recomp_lookup_manual(va);
+    if (!fn)
+        fn = recomp_lookup(va);
+    g_ecx = object;
+    if (fn)
+        AMPED2_GCALL(fn);
+}
+
+static void amped2_control_hide(uint32_t control)
+{
+    uint32_t sa = g_eax, sc = g_ecx, sd = g_edx, sesp = g_esp;
+    uint32_t node = control ? MEM32(control + 0x20) : 0;
+    if (!node)
+        return;
+    g_esp -= 4; MEM32(g_esp) = 0;
+    amped2_vcall(node, 0x30);
+    g_esp = sesp;
+    g_eax = sa; g_ecx = sc; g_edx = sd;
+}
+
+/* sub_000C5370: ecx = &String path, esi = &out, the scene pushed (stdcall);
+ * the control comes back with a reference to give back. */
+extern void sub_000C5370(void);
+static void amped2_scene_hide(uint32_t scene, const char *path)
+{
+    uint32_t sa = g_eax, sb = g_ebx, sc = g_ecx, sd = g_edx, ss = g_esi, si = g_edi, sp = g_ebp;
+    uint32_t sesp = g_esp, key = amped2_key_string(path), out, control;
+    if (!scene || !key)
+        return;
+    g_esp -= 4;
+    out = g_esp;
+    MEM32(out) = 0;
+    g_esp -= 4; MEM32(g_esp) = scene;
+    g_ecx = key;
+    g_esi = out;
+    AMPED2_GCALL(sub_000C5370);
+    control = MEM32(out);
+    if (control)
+        MEM32(control + 4) -= 1;            /* the scene still holds it */
+    amped2_control_hide(control);
+    g_esp = sesp;
+    g_eax = sa; g_ebx = sb; g_ecx = sc; g_edx = sd; g_esi = ss; g_edi = si; g_ebp = sp;
+}
+
+/* The card's lines: score, photo, tricks, gaps, snowmen. Its scene comes
+ * from its vtable's +0x28. Start-up (sub_00133DF0, thiscall, in its vtable)
+ * and every step of its state machine (edi = the card, +0x9C = the state to
+ * go to) may show them again. */
+static void amped2_card_hide(uint32_t card)
+{
+    uint32_t sa = g_eax, sb = g_ebx, sc = g_ecx, sd = g_edx, ss = g_esi, si = g_edi, sp = g_ebp, sesp = g_esp;
+    uint32_t scene;
+    g_eax = 0;
+    amped2_vcall(card, 0x28);
+    scene = g_eax;
+    g_esp = sesp;
+    amped2_scene_hide(scene, "HUD_PreRun_Results_Type_A|Line_03");
+    amped2_scene_hide(scene, "HUD_PreRun_Results_Type_A|Line_04");
+    amped2_scene_hide(scene, "HUD_PreRun_Results_Type_A|Line_05");
+    g_eax = sa; g_ebx = sb; g_ecx = sc; g_edx = sd; g_esi = ss; g_edi = si; g_ebp = sp;
+}
+
+extern void sub_00133450_gen(void);
+extern void sub_00133DF0(void);
+void sub_00133450(void)
+{
+    uint32_t card = g_edi, state = MEM32(card + 0x9C);
+    sub_00133450_gen();
+    if (state && amped2_mountain_on())
+        amped2_card_hide(card);
+}
+
+static void amped2_card_start(void)
+{
+    uint32_t card = g_ecx;
+    sub_00133DF0();
+    if (amped2_mountain_on())
+        amped2_card_hide(card);
+}
+
+/* The checklist's set-up (thiscall, vtable 0x00357AA8). Its list, at +0x3C,
+ * has six entries (count +0x50): score, photo, sponsor, photo shoot, pro,
+ * legend. The layout pass after the set-up shows as many rows as there are
+ * entries, so two are left of them; they stay two when the menu is opened
+ * again, so the set-up must not fill in the rest. The second page is
+ * all tricks, gaps and snowmen, and the set-up leaves it out, arrows and all,
+ * when the start point's type (+0x54) isn't Normal, 0; so it is lent
+ * another. */
+extern void sub_001102B0(void);
+extern void sub_00110650_gen(void);
+
+/* One row of the checklist: eax = menu, ecx = row, two pushed (ret 8). */
+void sub_00110650(void)
+{
+    if (g_ecx >= 2 && amped2_mountain_on()) {
+        g_esp += 12;
+        return;
+    }
+    sub_00110650_gen();
+}
+
+static void amped2_checklist_setup(void)
+{
+    uint32_t menu = g_ecx, starts, start, type, list, i;
+    if (!amped2_mountain_on()) {
+        sub_001102B0();
+        return;
+    }
+    starts = MEM32(MEM32(MEM32(0x003ACDC8u) + 0x24) + 0x58);
+    i = MEM32(starts) < MEM32(starts + 0xC) ? MEM32(starts) : 0;
+    start = MEM32(MEM32(starts + 8) + 4 * i);
+    type = MEM32(start + 0x54);
+    MEM32(start + 0x54) = 1;
+    sub_001102B0();
+    MEM32(start + 0x54) = type;
+    list = MEM32(menu + 0x3C);
+    if (list && MEM32(list + 0x50) > 2)
+        MEM32(list + 0x50) = 2;
+}
 
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
-    if (xbox_va == 0x00248FF0) return sub_00248FF0;  /* text aspect (vtable 0x0036E518) */
-    if (xbox_va == AMPED2_QUIT_FN_VA) return amped2_cmd_quit;
-    if (xbox_va == AMPED2_DEVCHAL_FN_VA) return amped2_cmd_devchal;
-    if (xbox_va == 0x0010BCB0) return amped2_droppoint_push;  /* drop-point screen: push */
-    if (xbox_va == 0x001022A0) return amped2_leave_main;      /* LaunchShellToMainMenu */
-    if (xbox_va == 0x0010FED0) return amped2_leave_eor;       /* EORLeaveMountain */
-    if (xbox_va == 0x0010FEA0) return amped2_leave_change;    /* EORChangeMountain */
-    if (xbox_va == 0x0010ED60) return amped2_leave_pause;     /* LeaveMountain (pause) */
-    if (xbox_va == 0x002194B0) return amped2_pushmenu;        /* GUI PushMenu */
-    if (xbox_va == 0x00018B40) return amped2_session_update;  /* level session update */
-    if (xbox_va == 0x0004A700) return amped2_challenges_load; /* level challenges: load */
-    if (xbox_va == 0x000F3640) return amped2_lua_getS;        /* luaL_loadbuffer's reader */
-    if (xbox_va == 0x00066890) return amped2_trace_reward;    /* challenge reward text */
-    if (xbox_va == 0x0010DA50) return amped2_rec_choose;      /* ChooseDropPoint() */
-    if (xbox_va == 0x0010F150) return amped2_rec_restart;     /* RestartChallenge() */
-    if (xbox_va == 0x0010FEE0) return amped2_rec_eor_restart; /* EORRestartChallenge() */
-    if (xbox_va == 0x0010F200) return amped2_rec_pause;       /* Pause() */
-    if (xbox_va == 0x0010F1C0) return amped2_rec_unpause;     /* Unpause() */
-    if (xbox_va == 0x00218140) return sub_00218140;  /* registers QuitGame */
-    if (xbox_va == 0x001EE6A0) return sub_001EE6A0;  /* Game Options: show */
-    if (xbox_va == 0x001EE7E0) return sub_001EE7E0;  /* Game Options: change */
-    if (xbox_va == 0x001ED950) return sub_001ED950;  /* Mods: show */
-    if (xbox_va == 0x001EDF30) return sub_001EDF30;  /* Mods: change */
+    /* A switch, so a miss (most indirect calls) costs a few compares in
+     * a decision tree rather than one per override; this ran on every
+     * indirect call and took 3% of the game thread (profile 2026-12-05). */
+    switch (xbox_va) {
+    case 0x00248FF0: return sub_00248FF0;  /* text aspect (vtable 0x0036E518) */
+    case 0x00249B10: return amped2_gui_mesh1;       /* GUI mesh draw */
+    case 0x0024A430: return amped2_gui_mesh2;       /* GUI mesh draw, layered */
+    case 0x00249040: return amped2_gui_text;        /* GUI text: end of a string */
+    case AMPED2_QUIT_FN_VA: return amped2_cmd_quit;
+    case 0x001102B0: return amped2_checklist_setup;
+    case 0x00133DF0: return amped2_card_start;
+    case AMPED2_DEVCHAL_FN_VA: return amped2_cmd_devchal;
+    case AMPED2_MTN_FN_VA: return amped2_cmd_mountain;
+    case 0x0010BCB0: return amped2_droppoint_push;  /* drop-point screen: push */
+    case 0x001022A0: return amped2_leave_main;      /* LaunchShellToMainMenu */
+    case 0x0010FED0: return amped2_leave_eor;       /* EORLeaveMountain */
+    case 0x0010FEA0: return amped2_leave_change;    /* EORChangeMountain */
+    case 0x0010ED60: return amped2_leave_pause;     /* LeaveMountain (pause) */
+    case 0x002194B0: return amped2_pushmenu;        /* GUI PushMenu */
+    case 0x00018B40: return amped2_session_update;  /* level session update */
+    case 0x0004A700: return amped2_challenges_load; /* level challenges: load */
+    case 0x000F3640: return amped2_lua_getS;        /* luaL_loadbuffer's reader */
+    case 0x00066890: return amped2_trace_reward;    /* challenge reward text */
+    case 0x0010DA50: return amped2_rec_choose;      /* ChooseDropPoint() */
+    case 0x0010F150: return amped2_rec_restart;     /* RestartChallenge() */
+    case 0x0010FEE0: return amped2_rec_eor_restart; /* EORRestartChallenge() */
+    case 0x0010F200: return amped2_rec_pause;       /* Pause() */
+    case 0x0010F1C0: return amped2_rec_unpause;     /* Unpause() */
+    case 0x0019CAF0: return amped2_air_update;      /* CAirState: update */
+    case 0x00218140: return sub_00218140;  /* registers QuitGame */
+    case 0x001EE6A0: return sub_001EE6A0;  /* Game Options: show */
+    case 0x001EE7E0: return sub_001EE7E0;  /* Game Options: change */
+    case 0x001ED950: return sub_001ED950;  /* Mods: show */
+    case 0x001EDF30: return sub_001EDF30;  /* Mods: change */
 
     /*
      * TODO: Add your overrides here. Examples:
@@ -2938,18 +3726,21 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     /* Native CRT replacements (defined above). Answered here so the calls,
      * which the recompiler routes through RECOMP_ICALL_SAFE, resolve without
      * a dispatch-table search. */
-    if (xbox_va == 0x00259000) return sub_00259000;  /* memmove */
+    case 0x00259000: return sub_00259000;  /* memmove */
 
     /* Wrappers. The generated dispatch table maps a wrapped function's VA to
      * its sub_X_gen body, so a function reached only through a pointer (like
      * the OOM handler below) would skip the wrapper without this. */
-    if (xbox_va == 0x0002B6C0) return sub_0002B6C0;  /* OOM handler */
+    case 0x0002B6C0: return sub_0002B6C0;  /* OOM handler */
 
     /* Hand copies in src/lua_probe.c (config/manual_functions.json). */
-    if (xbox_va == 0x000F37E0) return sub_000F37E0;  /* lua_pcall-shaped */
-    if (xbox_va == 0x000F24C0) return sub_000F24C0;  /* luaD_throw */
-    if (xbox_va == 0x00150E80) return sub_00150E80;
-    if (xbox_va == 0x000B1E20) return sub_000B1E20;  /* string-table lookup */  /* movie next-frame */
+    case 0x000F37E0: return sub_000F37E0;  /* lua_pcall-shaped */
+    case 0x000F24C0: return sub_000F24C0;  /* luaD_throw */
+    case 0x00150E80: return sub_00150E80;
+    case 0x000B1E20: return sub_000B1E20;  /* string-table lookup */  /* movie next-frame */
+
+    default: break;
+    }
 
     return (recomp_func_t)0;
 }
@@ -3111,9 +3902,10 @@ void sub_00292F33(void)
  * presenters), so the world fills the screen at its true proportions with
  * more of it to the sides. The GUI (menus, HUD, text) is laid out for 16:9,
  * so its drawing is squeezed back by 16:9 over the screen's aspect about the
- * centre (SetWorld below): it stays at its own proportions, centred, and
- * backgrounds meant to fill the screen get bars at the sides. Nothing
- * changes at 16:9 or in the 4:3 mode. */
+ * centre (SetWorld below): it stays at its own proportions, centred. What
+ * reaches the 16:9 screen's edges is placed draw by draw ("The GUI's draws"
+ * below): backgrounds fill the screen. Nothing changes at 16:9 or in the 4:3
+ * mode. */
 extern double xbox_AspectRatio(double window_aspect);   /* toolkit, kernel.h */
 
 static int amped2_gui_is_169(void)
@@ -3195,4 +3987,192 @@ void sub_00247D90(void)
         m[12] = k * m[12] + (1.f - k) * s_cx * m[15];
         memcpy((void *)XBOX_PTR(dev + 0x10), m, sizeof m);
     }
+}
+
+/*
+ * The GUI's draws on a wide screen. Everything the GUI puts on the screen goes
+ * through a few functions, all reached by pointer only: two mesh draws
+ * (0x00249B10 and 0x0024A430, ret 8, [esp+4] the mesh, [esp+8] its material)
+ * and the glyph batch's end (0x00249040, thiscall). A mesh is +4 the vertex
+ * stride, +8 the vertex count, +0x14 the vertices' physical address
+ * (position first).
+ *
+ * The squeeze in SetWorld is right for what lies on the 16:9 screen, but not
+ * at its edges: the title parks what it hides just outside them (the save
+ * icon at 1.03-1.17, where 1 is the right edge; the media score with its
+ * unfilled "{0}"), slides menus in from there, and draws backgrounds from
+ * edge to edge. So each draw is placed by where it lands on the 16:9 screen:
+ *   - from edge to edge, or the full height at an edge (backgrounds, film
+ *     strips): no squeeze, so it covers the whole screen;
+ *   - past an edge: moved out by the share of it that is past, so what was
+ *     hidden still is, and what slides in comes from the screen's own edge;
+ *   - a wide piece at an edge (the menu rows' bars, the mountain's picture):
+ *     its outer end goes to the screen's edge as well.
+ * Each rule sets in gradually, so nothing jumps while it moves.
+ * AMPED2_WIDE_EDGES=0 turns this off. AMPED2_GUI_TRACE=<n> logs the first n
+ * different draws with their place: -1 to 1 across the 16:9 screen.
+ */
+extern void sub_00249B10(void);
+extern void sub_0024A430(void);
+extern void sub_00249040(void);
+extern void sub_00248190(void);
+
+typedef struct { float x0, x1, y0, y1; } amped2_gui_box;
+
+static float amped2_ramp(float v, float from, float to)
+{
+    v = (v - from) / (to - from);
+    return v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+}
+
+/* Where n vertices land on the squeezed screen (-1 to 1), through the
+ * device's world * view * projection (+0x110, made current here). */
+static int amped2_gui_bounds(uint32_t va, uint32_t stride, uint32_t n, amped2_gui_box *b)
+{
+    uint32_t dev = MEM32(0x0038CDFC), i;
+    float m[16];
+
+    if (!dev || !n || n > 4096)
+        return 0;
+    if (MEM8(dev + 0x191)) {
+        uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, esi = g_esi;
+        g_esi = dev;
+        g_esp -= 4; MEM32(g_esp) = 0;
+        sub_00248190();
+        g_eax = eax; g_ecx = ecx; g_edx = edx; g_esi = esi;
+    }
+    memcpy(m, (const void *)XBOX_PTR(dev + 0x110), sizeof m);
+    b->x0 = b->y0 = 1e30f;
+    b->x1 = b->y1 = -1e30f;
+    for (i = 0; i < n; i++, va += stride) {
+        float x = MEMF(va), y = MEMF(va + 4), z = MEMF(va + 8);
+        float w = x * m[3] + y * m[7] + z * m[11] + m[15], cx, cy;
+        if (!(w > 1e-6f))
+            return 0;                       /* behind the view: leave it alone */
+        cx = (x * m[0] + y * m[4] + z * m[8] + m[12]) / w;
+        cy = (x * m[1] + y * m[5] + z * m[9] + m[13]) / w;
+        if (cx < b->x0) b->x0 = cx;
+        if (cx > b->x1) b->x1 = cx;
+        if (cy < b->y0) b->y0 = cy;
+        if (cy > b->y1) b->y1 = cy;
+    }
+    return 1;
+}
+
+/* The placement as x' = a * x + b on the squeezed screen; 0 = as it is. The
+ * box is on the squeezed screen, k the squeeze. */
+static int amped2_gui_place(const amped2_gui_box *box, float k, int text, float *a, float *b)
+{
+    float x0 = box->x0 / k, x1 = box->x1 / k, w = x1 - x0, full, l, r, n0, n1;
+
+    *a = 1.f; *b = 0.f;
+    if (x0 >= -0.98f && x1 <= 0.98f && !(w < 0.02f && box->y0 < -0.9f && box->y1 > 0.9f))
+        return 0;                           /* on the screen, off its edges */
+    if (!text) {
+        if (box->y0 < -0.9f && box->y1 > 0.9f && (x0 < -0.98f || x1 > 0.98f || w < 0.02f))
+            full = 1.f;
+        else
+            full = amped2_ramp(-x0 < x1 ? -x0 : x1, 0.98f, 0.995f);
+        if (full > 0.f) {
+            *a = 1.f + full * (1.f / k - 1.f);
+            return 1;
+        }
+    }
+    if (!(w > 1e-5f))
+        return 0;
+    l = amped2_ramp(-1.f - x0, 0.f, w);     /* the share past each edge */
+    r = amped2_ramp(x1 - 1.f, 0.f, w);
+    n0 = k * x0 + (1.f - k) * (r - l);
+    n1 = k * x1 + (1.f - k) * (r - l);
+    if (!text && w > 0.3f) {                /* the outer end to the edge */
+        if (n0 > x0)
+            n0 += (x0 - n0) * amped2_ramp(-x0, 0.98f, 0.995f);
+        if (n1 < x1)
+            n1 += (x1 - n1) * amped2_ramp(x1, 0.98f, 0.995f);
+    }
+    *a = (n1 - n0) / (k * w);
+    *b = n0 - *a * k * x0;
+    return 1;
+}
+
+/* Run one GUI draw placed for the wide screen. */
+static void amped2_gui_draw(void (*gen)(void), int which, uint32_t va, uint32_t stride,
+                            uint32_t n, uint32_t mat)
+{
+    static int trace = -1, on;
+    uint32_t dev = MEM32(0x0038CDFC);
+    double aspect = xbox_AspectRatio(0);
+    float k, a, b, world[16];
+    amped2_gui_box box;
+    int moved = 0;
+
+    if (trace < 0) {
+        const char *e = getenv("AMPED2_WIDE_EDGES");
+        on = !(e && *e == '0');
+        e = getenv("AMPED2_GUI_TRACE");
+        trace = e ? atoi(e) : 0;
+    }
+    if (aspect <= 0 || !dev || !amped2_gui_is_169() || !amped2_gui_bounds(va, stride, n, &box)) {
+        gen();
+        return;
+    }
+    k = (float)((16.0 / 9.0) / aspect);
+    if (trace > 0) {
+        static uint32_t seen[4096];
+        uint32_t tag = va * 31u ^ mat ^ ((uint32_t)(int)(box.x0 / k * 20.f) << 8)
+                     ^ ((uint32_t)(int)(box.y0 * 20.f) << 20), h = tag % 4093u;
+        if (seen[h] != tag) {
+            seen[h] = tag;
+            trace--;
+            fprintf(stderr, "  [GUI] fn%d mesh %08X mat %08X n %u x %.3f %.3f y %.3f %.3f\n",
+                    which, va, mat, n, box.x0 / k, box.x1 / k, box.y0, box.y1);
+        }
+    }
+    if (on && amped2_gui_place(&box, k, which == 3, &a, &b)) {
+        /* clip x' = a * x + b * w, as a change of the world's column 0. The
+         * view * projection (+0xD0) makes clip x from world x alone and an
+         * offset, and clip w from world z and an offset. */
+        uint32_t vp = dev + 0xD0;
+        float p = MEMF(vp), t = MEMF(vp + 0x30), wz = MEMF(vp + 0x2C), w0 = MEMF(vp + 0x3C), m[16];
+        if (p != 0.f) {
+            int r;
+            memcpy(world, (const void *)XBOX_PTR(dev + 0x10), sizeof world);
+            memcpy(m, world, sizeof m);
+            for (r = 0; r < 4; r++)
+                m[r * 4] = a * m[r * 4] + b * wz / p * m[r * 4 + 2]
+                         + ((a - 1.f) * t + b * w0) / p * m[r * 4 + 3];
+            memcpy((void *)XBOX_PTR(dev + 0x10), m, sizeof m);
+            MEM8(dev + 0x191) = 1;
+            moved = 1;
+        }
+    }
+    gen();
+    if (moved) {                            /* the next draw may share the world */
+        memcpy((void *)XBOX_PTR(dev + 0x10), world, sizeof world);
+        MEM8(dev + 0x191) = 1;
+    }
+}
+
+static void amped2_gui_mesh(void (*gen)(void), int which)
+{
+    uint32_t mesh = MEM32(g_esp + 4), stride = MEM32(mesh + 4), data = MEM32(mesh + 0x14);
+
+    if (!data || stride < 12 || stride > 256)
+        gen();
+    else
+        amped2_gui_draw(gen, which, (data & 0x0FFFFFFFu) | 0x80000000u, stride,
+                        MEM32(mesh + 8), MEM32(g_esp + 8));
+}
+
+static void amped2_gui_mesh1(void) { amped2_gui_mesh(sub_00249B10, 1); }
+static void amped2_gui_mesh2(void) { amped2_gui_mesh(sub_0024A430, 2); }
+
+/* The end of a string: +8 counts the nested Begins, and the last End draws
+ * the +0x10 vertices batched at 0x003A8208, 0x18 bytes each. */
+static void amped2_gui_text(void)
+{
+    if (MEM32(g_ecx + 8) == 1 && MEM32(g_ecx + 0x10))
+        amped2_gui_draw(sub_00249040, 3, 0x003A8208u, 0x18, MEM32(g_ecx + 0x10), g_ecx);
+    else
+        sub_00249040();
 }

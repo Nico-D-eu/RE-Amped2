@@ -92,6 +92,12 @@ From PowerShell in this directory:
 The disassembler rewrites `functions.json` from scratch each time, which drops
 the Ghidra names; the script re-applies them after step 3 for that reason.
 
+Both regen scripts pass `--local-registers`, which keeps the guest's registers
+in C locals. For code that reads like the disassembly, to debug one function
+say, add `-RecompArgs '--no-local-registers'`. After a change to what the
+lifter writes, compare the old and the new code with the toolkit's
+`tools.conformance.gen_diff`, with gcc **and** MSVC: they find different bugs.
+
 ## Building
 
 Requires Visual Studio with the **Desktop development with C++** workload (MSVC
@@ -235,7 +241,7 @@ names one as `"RECOMP_PAD_SCRIPT": "@pads\\ml1.pad"`.
 | Markers in order (the files a screen loads, the save a step writes) | `[PATH]` lines |
 | Idle voices linked stay 0 | `[HEALTH]` |
 | Frame rate over a window from a marker on, and the slowest 10 s | `[GPU] frames` |
-| Pacing resyncs (frames 33 ms or more late) in that window | `[PACE]` (`RECOMP_PACE_TRACE`, always on in the suite) |
+| Pacing resyncs (frames 33 ms or more late) in that window, in all and in bursts (resyncs under 2 s apart); ML1 allows one burst, as about one run in three meets a 1-1.5 s slow spell in any build (on the maintainer's laptop: something outside the game, every ~607 s of wall-clock time, 2026-12-05; `RECOMP_PACE_SNAPSHOT=1` dumps every thread when a frame comes late) | `[PACE]` (`RECOMP_PACE_TRACE`, always on in the suite) |
 | Private memory flat (±5 %) over the window | `diag.ps1 -Samples` |
 | Nothing reached beyond the coverage baseline | `[REACHED]` |
 | Shots not black, and close to the golden | `RECOMP_GPU_SHOT_PRESENT` |
@@ -609,6 +615,121 @@ Record addresses, identified functions and overrides here as they are found.
 - `0x0025A120` / `0x0025A15B` — `__SEH_prolog` / `__SEH_epilog` (auto-detected by `tools.recomp`)
 - `0x002838DC` / `0x0025B8FC` — CRT `setjmp` / `longjmp`
 - Guest stack at `0x00780000` (8 MB) sits well above the image end `0x003F9520`; no layout conflict.
+
+### The ground, rails and placed objects (2026-12-23)
+
+How the game finds the ground (`0x00040A40`, `0x00040B20` and the hit
+record), the `.rl` and `.pgf` formats, a level's terrain and its list of
+objects are in [mountains.md](mountains.md), and so are the files a level of one's
+own needs (boundary, lifts, photographers). Things that cost time:
+
+- A level's list of objects is `ScriptedObjects.Objects` in
+  `<L>_ScriptedObjectsMap.scm.lua`. An entry one table further out is read
+  and ignored.
+- The size test (`0x001412B0`, below) divides by the depth of an object's
+  centre. A large object whose centre is behind the camera fails it and is
+  not drawn, however much of it is in view.
+- The game lights a model apart from the terrain: shown colour = texture x
+  light, the light capped at 1 for each corner. White snow so stood out on
+  most levels. `SNOW_COLOUR` in `mountain.py` is the slope's colour over
+  that light, measured with a flat strip in grey (99, 97, 99) beside the
+  rider on each level. The light turns with the surface, so a tilted side
+  can still be a shade off (NZ1 and LX1 a little lilac).
+- Blowing snow with no ground under it crashes the game as a ride starts, an
+  access violation without a crash report. A blank mountain on NZ1 did, until
+  its `<L>_BlowingSnow.lua` was emptied.
+- A level that doesn't fit the game's 20 MB graphics heap ends the game with a
+  launch of `Boom.xbe` right after `objects.gfx`: exit code 0, no crash. The
+  heap's name (`HEAP_SESSION_GRAPHICS`) is in the object the log dumps.
+- To test a locked level, set the byte at `+0x1C` of its Level Select entry
+  (see "Starting a level and a drop point natively") in the test process:
+  the list then opens it, and no save is changed.
+- ML1 and ML2, and BR1 to BR4, have the same level box. The level that is
+  loaded is known by the `.gfx` it opened.
+
+### Light on models, and objects on a slope (2026-12-23)
+
+Both are for what a player's mountain places (names that begin with `REA_`),
+in `src/mountain.c`; the wrappers are in `src/recomp_manual.c`.
+
+- **A scripted object** is made by `0x00240850`. Its node is at `+0x30`, the
+  node's matrix at `+0x70`: three rows, the directions, and the place at
+  `+0xA0`. Its script has a `YRotation` and no other turn. The wrapper of the
+  camera test (`0x001B1BC0`) turns the matrix with the slope the first time.
+- **Models are lit in the vertex shader** by the moon or sun and the ambient
+  light together, as spherical harmonics in constants 0xB3 to 0xB9: red, green
+  and blue (x, y, z, even), then the second order. `0x00099260` (eax first, edx
+  how many, one pointer on the stack) sets constants. It keeps what was set at
+  `0x003DD9E8 + 16 * n`, so 0xB3 is at `0x003DE518`: save it before changing it.
+- **Lamps** (`DynamicLights.CFG`) are loaded by `0x00146B20` into the renderer's
+  state `[0x003CE440]`: `+0x1D0` the lamps, `+0x1D4` how many, then the grid.
+  `0x001484F0` asks `0x00147040` for those at `[+0x200]` and mixes them into the
+  constants, but only with `[+0x1FC]` set, which it is for people alone. For any
+  other object the place is (0, 0, 0).
+- So the wrapper of an object's render (`0x0023C450`) adds the lamplight at the
+  object's place to the even part, draws, and puts the constants back.
+- Dead ends: the ambient (`+0x68`, `+0x78`) and moon (`+0x88`) colours of
+  `[0x003CE42C]` and the pixel shader's constants (`0x00324760`) change nothing
+  on such a model.
+
+### Custom runs in the menus (2026-12-23)
+
+`src/mountain.c` and "Player-made mountains" in `src/recomp_manual.c`. The
+game knows nothing of mountains; a custom run is an ordinary run of the
+slope's level with these things handed to it:
+
+- **The screens.** The choice and the list are two Xbox Live screens the port
+  doesn't use (`XBox_Live_PlayerStatus`, `XBox_Live_FriendStatus`), given the
+  plain menu vtable `0x00356068`. PushMenu("LevelSelect") goes to the choice
+  while a mountain is installed. `StartMountain("<id>")` sets the level and
+  merges the mountain's archives; reading `Shell.rui` again ends it.
+- **The career.** A career file opened as `U:\<career>\<file>` (`0x00253D2B`)
+  becomes a copy on Z:, made at the first opening. A progress file that has
+  been edited isn't accepted (`career.sig`), so the mountain's own progress is
+  handed out where Lua reads the text (`getS`, `0x000F3640`).
+- **What a rider keeps.** The copy is thrown away, so `src/mountain_save.c`
+  takes the skills, the goals and the best scores out of it once the game has
+  saved, into `TDATA\4d530041\rea_mountains\`. They come back in `getS`: the
+  goals for that mountain, the skills for every load of that career (the higher
+  number counts), so the disc's own runs have them too and the career's next
+  save holds them. The career's files are never written by the port.
+- **Skill points.** The player's +0x2DD climbs to +0x2DE, the goals done
+  (`0x000469E0`), and every even count passed gives a point. Custom goals are
+  paid by a count of their own (`Paid`), or half of them would give nothing.
+  The screen can't be left with a point over, so nothing is paid that wouldn't
+  fit.
+- **A skill's top is 17**, the rider's points and the board's together. The
+  totals (rider `+0xC64+0x18`: spin, balance, jump, speed, switch; the board's
+  part at `+0xCA0`) pick straight from tables of 18 entries behind them, and
+  nothing checks the end: spin at 18 read 0.01 and 0 from the next tables
+  where 59 and 13 belong, and the rider span wildly. The points screen
+  (`0x001D26E0`, its limit 0x11) forgets the board's part for the rider's own
+  points. The game's own goals hardly give enough points to get there; custom
+  runs do. Now the screen counts both, and `0x00173280`, which stores the
+  totals, caps them.
+- **What a run opens.** After the results `0x00048C00` looks for a locked
+  level whose rank the rider now has (`[player+0x170]`, +0x22 and +0x25) and
+  marks it open, and `0x000465A0` for the video of a level with six goals
+  reached (a byte per level from +0x2E7). On a custom run both say no, as only
+  the copy of the career would have them open.
+- **Start points** come from `Levels.res`, opened once when the game starts,
+  so a pack's `<L>_DropPoints.lua` in `<L>.res` isn't read. They too are
+  handed out in `getS`. They need IDs of their own: the level's string table
+  names the game's (`Evergreen`), and goals list the starts they count from.
+- **The name** of the level is the wide String `[[0x003ACDC8]+0x24]+0x60`,
+  set by `0x00023FF0` from the level's string table (`LevelName`). It is
+  replaced when the start point screen is about to open.
+- **Goals.** A goal missing from `<L>_Challenges.lua` counts as done, so the
+  card before a run (`0x00133450`, lines `Line_03`-`05`) and the pause menu's
+  checklist (`0x001102B0`) have those rows hidden. A control is hidden through
+  its drawing node (`+0x20`, vtable `+0x30`, 0). A list shows as many rows as
+  it has entries (`+0x50`), whatever its nodes were told before. The list
+  outlives its screen, count and all, so the set-up mustn't fill in rows past
+  the count when it is opened again (`0x00110650`).
+- **The score panels** during a run belong to the goals that are open: with all
+  three pro (or photo) scores reached there is none, unless `RecordHS`
+  (`RecordMS`) is open, which shows the rider's own record as the target.
+  `HighScore3` (`MediaScore3`) opens it through its `UnlockChallenge`.
 
 ### Marker distance: snowmen and gaps (2026-11-06)
 
@@ -1455,9 +1576,22 @@ Switches: `RECOMP_GPU_DEBUG` (D3D11 debug layer), `RECOMP_GPU_ADAPTER=default`
 off until the winding has been checked on screen), `RECOMP_FLIP_INTERVAL=<n>`
 and `RECOMP_FLIP_NOWAIT` (flip pacing), `RECOMP_DVD_SPEED=<KB/s>` (reads take
 disc time), and `RECOMP_GUEST_CPU=<n>` (all guest threads on one CPU).
+`RECOMP_GPU_TIMING=1` prints a `[GPUTIME]` line every 5 s: GPU milliseconds
+a frame per render target, time spent waiting for commands included.
+`RECOMP_GPU_LEAN_SHADERS=0` keeps the general pixel shaders instead of the
+ones made for each draw state (D3D11). `AMPED2_WIDE_EDGES=0` turns off the
+wide-screen menu fixes, and `AMPED2_GUI_TRACE=<n>` logs the first n menu
+pieces and where they were placed. `RECOMP_FENCE_EXACT=0` goes back to
+waiting for the pushbuffer walk at every kick, `AMPED2_FRAMES_QUEUED=2` lets
+the game run two frames ahead of the walk, and `AMPED2_QUEUE_TRACE=1` prints
+how many frames are queued (see "Exact fences").
 
-In game, the main thread spends about 40% of its time in `sub_0031EC30`. That
-function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,
+To test integrated graphics on a laptop with two GPUs: `RECOMP_GPU_ADAPTER=default`,
+`RECOMP_FRAME_RATE=unlimited` and `RECOMP_GPU_SCALE=<n>` (2 is 1440p, 3 is 4K).
+Repeat the first run at the end, to catch anything that changed meanwhile.
+
+In game, the main thread spent about 40% of its time in `sub_0031EC30` (until
+2026-12-22; see "Exact fences" below). That function sets PFIFO `0x100410` bit 16 and spins until the executor clears it,
 which is D3D's CPU/GPU sync point. So frame time is roughly game time plus
 executor time. Per frame in ML1: about 800 draws, 2.9 MB of vertex copies,
 3.3 MB of texture hashing, and 5 ms inside `nv2a_d3d11_draw`.
@@ -1758,8 +1892,8 @@ interrupt every timer pass, thousands of trapped-front-end waits.
   - **Walker resyncs.** A reused recorded buffer (0x8264A580) has its jump
     back re-patched for a later call before the walk follows it. The fence
     mirror reports D3D's submitted count, not what was executed.
-    `RECOMP_FENCE_EXACT` reports the executed release (NV097 0x1D70), but
-    boot stalls at frame 306 with it.
+    `RECOMP_FENCE_EXACT` reports the executed release (NV097 0x1D70);
+    boot stalled at frame 306 with it until 2026-12-22 ("Exact fences").
 
 ### Second level crashed: memory never freed (fixed, 2026-10-01)
 
@@ -1787,10 +1921,65 @@ it sets PUT to D3D's write pointer and waits until the walker has consumed
 it (amped2 `5b9c915`). Walker resyncs dropped to zero, and level 2
 (Breckenridge) plays clean.
 
-The faithful alternative is exact fences plus a model of the NOP
-software-method interrupt (PGRAPH trap registers 0x400704/0x400708, with
-write-1-to-clear on 0x400100). That is a later toolkit item
-(`RECOMP_FENCE_EXACT` gets as far as that interrupt).
+Since 2026-12-22 this wait is only used with `RECOMP_FENCE_EXACT=0`. The
+default is the faithful way, below.
+
+### Exact fences: the game and the GPU side by side (2026-12-22)
+
+The fence mirror used to tell D3D that everything submitted was done. What
+kept the game from overwriting data not drawn yet was an accident:
+`sub_0031EC30`, D3D's write-combining flush, waited at every kick until the
+executor had run everything. That wait was 14-18% of the main thread in ML1.
+
+With `RECOMP_FENCE_EXACT` (on by default in `main.c`) D3D gets the truth,
+and the flush is only a memory barrier:
+
+- **Fence word, PGRAPH `0x400B10` and DMA_GET** are written as the walk
+  executes each release and each ring command (`xbox_Nv2aFenceRelease`,
+  `pb_run_body`).
+- **Software methods.** Told the truth, D3D puts a NO_OPERATION with a value
+  in the stream where the GPU should stop and interrupt the CPU. The game's
+  handler is `sub_003225F0` -> `sub_00322830`; the value is type | argument
+  << 5. Types 12-14 patch a recorded pushbuffer (what the wait in
+  `sub_003285F0` was for) and type 5 sets the event that a fence wait
+  sleeps on. `amped2_d3d_software_method` (`recomp_manual.c`) does that work
+  on the walk's own thread at that point of the stream, instead of raising
+  an interrupt and stopping the walk until the game has answered. It runs
+  no guest code, and shares the patch list with the game through atomic
+  operations, as the original does.
+- **Frames queued.** D3D now lets the game run two swaps ahead of the GPU,
+  as on the console, which on top of the render thread's two is 4.0 frames
+  from pad to screen at 60 fps, against 2.8 before. `d3d_queue_limit` starts
+  the next frame once the walk has finished the previous swap: 2.6-2.7.
+
+`RECOMP_GPU=upstream` reports no releases, so it keeps the old way.
+
+### Registers in locals, and sound chip access without faults (2026-12-24)
+
+Three threads share a frame: the game's code, the pushbuffer walk and
+drawing. Uncapped, all three were about 90% busy, so each needed work. ML1
+uncapped on the i7-8750H with the RTX 2070 went from about 97 to 170-190 fps.
+
+- **Registers in locals.** The lifter kept `eax` and the others in
+  thread-local memory, written around every instruction. With
+  `--local-registers` a function holds them in locals and writes back only
+  what changed, at calls. The .exe went from 31.6 to 23 MB and a full build
+  from about 9 to 4 minutes.
+- **The sound chip.** DirectSound reads and writes APU registers
+  (`0xFE800000`-`0xFE87FFFF`), and each access was an access violation that
+  the handler decoded. Generated code now calls the APU directly where the
+  address is known (`xbox_SetDirectMmio`, `main.c`). The profiler gave the
+  faults only 6% of the thread, but removing the last of them took ML1 from
+  about 160 to 190 fps. `RECOMP_APU_TRACE` puts the faults back, since it
+  lists them.
+- **The pushbuffer walk.** A command of indices, inline vertices, shader
+  constants or program words goes to the executor in one call.
+- **An MSVC bug on the way.** At `/O1` and `/O2`, MSVC 19.52 made one
+  division of `/` and `%` on the same operands and returned the quotient for
+  both (`0x00261871`, a CRT helper for number parsing). The scripts read
+  numbers wrongly, stopped with "table index is NaN", and the game left for
+  `Boom.xbe` while a level loaded. The lifter now works the remainder out
+  from the quotient.
 
 ### Loading screen black (fixed, 2026-10-01)
 
