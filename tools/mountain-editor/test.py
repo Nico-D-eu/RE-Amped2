@@ -37,19 +37,19 @@ WAYS = [(it, x, stops) for it, x, stops in (
     ({"kind": "snowmobile"}, 100, True), ({"kind": "snowcat", "scale": 2, "rotation": 180}, 100, True), ({"kind": "helicopter"}, 100, True),
     ({"kind": "box"}, 100, False), ({"kind": "box", "height": 2}, 100, True),
     ({"kind": "rail"}, 100, False), ({"kind": "rail", "height": 2, "endHeight": 2}, 100, True),
-    ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 118, True), ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 102, False),
-    ({"kind": "jump", "rotation": 180}, 100, True), ({"kind": "quarter", "rotation": 180}, 100, True),
-    ({"kind": "halfpipe"}, 100, False), ({"kind": "halfpipe"}, 107.5, True), ({"kind": "halfpipe", "rotation": 90}, 130, True))]
+    ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 118, False), ({"kind": "jump", "rotation": 90, "curve": 0, "length": 20}, 102, False),
+    ({"kind": "jump", "rotation": 180}, 100, False), ({"kind": "quarter", "rotation": 180}, 100, False),
+    ({"kind": "halfpipe"}, 107.5, False), ({"kind": "halfpipe", "rotation": 90}, 130, False))]      # snow slopes down on every side
 
 NODE = r"""
 const fs = require("fs"), M = require(process.argv[2]), job = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 const [G, T, R] = ["ground.js", "trees.js", "groups.js"].map(f => require(require("path").join(require("path").dirname(process.argv[2]), f)));
-const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.ride.flat(2), ...s.solid.flatMap(([t, made]) => [...t.flat(), made]), ...s.rails.flat(2),
+const flat = s => [...s.show.flatMap(([t]) => t.flat()), ...s.piled.flatMap(([t, n]) => [...t.flat(), ...n.flat()]), ...s.ride.flat(2), ...s.solid.flatMap(([t, made]) => [...t.flat(), made]), ...s.rails.flat(2),
   ...s.objects.flatMap(([, p, turn, k, nx, nz]) => [...p, turn, k, nx, nz]), ...s.lamps.flatMap(([p, ...of]) => [...p, ...of]), ...s.lifts.flatMap(([l, kind]) => [...l.flat(), kind])];
 const readable = async m => { if (!m || !m.ground || M.problems(m).length) return 1; try { await G.Land.read(m.ground); if (m.trees) await T.read(m.trees); return 0; } catch { return 1; } };
 const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20) * Math.cos(z / 30) };
 (async () => {
-  const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS, foot: M.FOOT, nights: T.NIGHTS };
+  const out = { verdicts: job.verdicts.map(m => M.problems(m).length), shapes: [], levels: [], kinds: M.KINDS, foot: M.FOOT, grades: M.GRADES, graded: Object.entries(M.GRADED).flatMap(([kind, all]) => Object.entries(all).map(([name, it]) => [name, M.grade({ kind, ...it })])), jumps: job.jumps.map(it => M.grade(it)), nights: T.NIGHTS };
   for (const it of job.shapes) { const s = new M.Shapes(slope); s.add(1, it); out.shapes.push(flat(s)); }
   out.stopped = job.ways.map(([it, x]) => {          // a rider who goes straight down past z = 100, at x
     const s = new M.Shapes(slope); s.add(1, { x: 100, z: 100, ...it });
@@ -347,6 +347,12 @@ def bad():
         yield but("item " + what, items=[{**item, **new}])
     yield but("tabletop", items=[{"kind": "tabletop", "x": 0, "z": 0, "length": 10, "top": 8}])
     yield but("halfpipe", items=[{"kind": "halfpipe", "x": 0, "z": 0, "width": 8, "height": 6}])
+    pipe = {"kind": "halfpipe", "x": 0, "z": 0}
+    for what, points in (("no points", []), ("a point of one", [[5]]), ("text", [["a", 1]]), ("not a list", 5), ("a number", [5, 6]), ("too short", [[6, 0]]), ("too long", [[300, 0], [700, 0]]),
+                         ("points too close", [[20, 0], [22, 0], [50, 0]]), ("a sharp turn", [[20, 0], [20, 20]]), ("back again", [[40, 0], [0, 1]]), ("41 points", [[5 * k, 0] for k in range(1, 42)])):
+        yield but("pipe: " + what, items=[{**pipe, "points": points}])
+    yield but("pipe with a length and a line", items=[{**pipe, "length": 60, "points": [[60, 0]]}])
+    yield but("a line for a jump", items=[{**item, "points": [[60, 0]]}])
 
 
 def main():
@@ -355,6 +361,11 @@ def main():
         base = {"kind": kind, "x": 12.5, "z": -40.25, "rotation": 37, "lift": 0.3}
         items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[1] if k in M.WHOLE else v[2] * 1.2 for k, v in sizes.items() if k != "curve"},
                    **({"pitch": -7} if kind in M.TILTED else {})}]
+    pipe = {"kind": "halfpipe", "x": 5, "z": 9, "rotation": -30, "width": 14, "height": 4, "points": [[40, 0], [80, 15], [130, -5]]}
+    items += [pipe, {**pipe, "pitch": 4, "lift": 0.5, "points": [[12, 0]]}]
+    jumps = [{"kind": k, "x": 0, "z": 0, "length": l, "height": h / 4, "pitch": p, **({"curve": c / 4} if k == "jump" else {"top": l / 3})}
+             for k in ("jump", "tabletop") for l in (9, 15, 24) for h in range(2, 20, 2) for c in (0, 2, 4) for p in (0, 5)]
+    items += jumps[::9]
     wrong = list(bad()) + list(bad_ground()) + [("a lift on a level", lift_on_a_level()), ("a lamp on a level", {**good(), "items": [{"kind": "lamp", "x": 90, "z": 90}]}), ("trees on a level", trees_on_a_level())]
     check_points = [[x * 7.3 + 1, z * 6.1 + 2] for x in range(54) for z in range(64)]
     levels = []
@@ -374,7 +385,7 @@ def main():
         piece, spots = {"x": EAST + 350, "y": NORTH - 210, "turn": 95, "tilesX": 5, "tilesZ": 2, "step": 2.5}, [[EAST + 350 + a, NORTH - 210 + b] for a in range(-200, 201, 40) for b in range(-60, 61, 30)]
         (d / "job.json").write_text(json.dumps({
             "surveys": [files for _, files, _ in real], "piece": piece, "spots": spots,
-            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ways": [[it, x] for it, x, _ in WAYS], "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
+            "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "jumps": jumps, "ways": [[it, x] for it, x, _ in WAYS], "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
             "levels": [[str(p), n + ".pgf", pts] for p, n, _, pts in levels]}), "utf-8")
         subprocess.run(["node", str(d / "run.js"), str(HERE / "mountain.js"), str(d / "job.json"), str(d / "out.json")],
                        check=True)
@@ -387,6 +398,23 @@ def main():
 
     check({k: {a: list(b) for a, b in v.items()} for k, v in M.KINDS.items()} == out["kinds"], "the tables of sizes differ")
     check({k: list(v) for k, v in M.FOOT.items()} == out["foot"] and list(L.NIGHTS) == out["nights"], "the wheels or the nights differ")
+    check([list(g) for g in M.GRADES] == out["grades"] and [M.grade(it) for it in jumps] == out["jumps"], "the grades of jumps differ")
+    check(len(set(out["jumps"])) == 4 and all(a == b for a, b in out["graded"]), "a jump placed as one grade is another: %s" % out["graded"])
+    for one in (pipe, {**pipe, "points": [[M.MAX_PIPE / 2, 0], [M.MAX_PIPE, 0]]}):
+        check(M.problems({**good(), "items": [one]}) == [], "a good pipe is refused: %s" % M.problems({**good(), "items": [one]}))
+    for it in items:                    # piled snow ends in the snow around, on every side
+        s = M.Shapes(Slope())
+        s.add(1, it)
+        ends = {}
+        for t, _, _ in s.piled:
+            for a, b in zip(t, (*t[1:], t[0])):
+                if a[::2] != b[::2]:
+                    ends[tuple(sorted((a, b)))] = ends.get(tuple(sorted((a, b))), 0) + 1
+        high = max([p[1] - Slope().height(p[0], p[2]) for edge, n in ends.items() if n == 1 for p in edge], default=0)
+        check(high < 1e-6 or it["kind"] in ("jump", "tabletop", "quarter", "halfpipe"), "%s has an open edge %.2f m over the snow" % (it, high))
+        if it["kind"] in ("jump", "tabletop", "quarter", "halfpipe"):       # these are of two pieces or three, which meet
+            loose = [p for edge, n in ends.items() if n == 1 for p in edge]
+            check(all(p[1] < Slope().height(p[0], p[2]) + 1e-6 or loose.count(p) >= 4 or it["kind"] == "halfpipe" for p in loose), "%s has an open edge" % it)
     check(M.problems(good()) == [] and out["verdicts"][0] == 0, "a good mountain is refused: %s" % M.problems(good()))
     for (what, m), js in zip(wrong, out["verdicts"][1:]):
         check(M.problems(m), "the tool accepts: " + what)
@@ -395,7 +423,7 @@ def main():
     for it, js in zip(items, out["shapes"]):
         s = M.Shapes(Slope())
         s.add(1, it)
-        py = ([v for t, _, _ in s.show for p in t for v in p] + [v for t in s.ride for p in t for v in p]
+        py = ([v for t, _, _ in s.show for p in t for v in p] + [v for t, n, _ in s.piled for p in (*t, *n) for v in p] + [v for t in s.ride for p in t for v in p]
               + [v for t, made in s.solid for v in [q for p in t for q in p] + [made]]
               + [v for r in s.rails for p in r for v in p]
               + [v for _, p, turn, k, nx, nz in s.objects for v in (*p, turn, k, nx, nz)]

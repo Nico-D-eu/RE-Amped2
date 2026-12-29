@@ -97,6 +97,7 @@ TILTED = ("jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", *F
 OWN_GROUND = ("lift", "lamp")           # need a mountain with its own ground
 WHOLE = ("style", "colour")             # a choice, not a size
 MAX_LIFTS = 6
+MAX_BENDS, MAX_PIPE = 40, 600           # points of a half-pipe's line, and its metres
 # Things that are models of the game's, by name: the player's copy has them.
 MODELS = {"snowcat": "Snow_Cat", "snowmobile": "Snowmobile", "bus": "Bus_Lower", "helicopter": "Helicopter",
           "snowman": "Snowman"}
@@ -183,7 +184,8 @@ def problems(m):
             continue
         what = "item %d (%s)" % (i, it["kind"])
         sizes = KINDS[it["kind"]]
-        only(it, ["kind", "x", "z", "rotation", "lift"] + ["pitch"] * (it["kind"] in TILTED) + list(sizes), what)
+        only(it, ["kind", "x", "z", "rotation", "lift"] + ["pitch"] * (it["kind"] in TILTED)
+             + ["points"] * (it["kind"] == "halfpipe") + list(sizes), what)
         number(it.get("x"), -10000, 10000, what + ": x")
         number(it.get("z"), -10000, 10000, what + ": z")
         number(it.get("rotation", 0), -360, 360, what + ": rotation")
@@ -198,12 +200,40 @@ def problems(m):
             bad(what + ": the top has to leave 4 m for the way up and down")
         if it["kind"] == "halfpipe" and not out and size(it, "width") < 2 * size(it, "height") + 1:
             bad(what + ": too narrow for walls that high")
+        if it["kind"] == "halfpipe" and "points" in it:
+            p = it["points"]
+            if not isinstance(p, list) or not 1 <= len(p) <= MAX_BENDS or not all(isinstance(q, list) and len(q) == 2 for q in p):
+                bad(what + ": its line has to be 1 to %d points" % MAX_BENDS)
+            else:
+                for v in (v for q in p for v in q):
+                    number(v, -1000, 1000, what + ": a point of its line")
+                if "length" in it:
+                    bad(what + ": it has a length and a line")
+                if not out:
+                    pipe_problems(it, what, bad)
     if sum(isinstance(it, dict) and it.get("kind") == "lift" for it in items) > MAX_LIFTS:
         bad("there are more than %d lifts" % MAX_LIFTS)
     for kind in OWN_GROUND:             # they take the place of the level's own lifts and lamps
         if not own and any(isinstance(it, dict) and it.get("kind") == kind for it in items):
             bad("a %s needs a mountain with its own ground" % kind)
     return out
+
+
+def pipe_problems(it, what, bad):
+    line, rights = pipe_line(it)
+    steps = [math.dist(a, b) for a, b in zip([(0, 0)] + it["points"], it["points"])]
+    total = sum(math.dist(a, b) for a, b in zip(line, line[1:]))
+    if min(steps) < 4:
+        bad(what + ": points of its line are closer than 4 m")
+    elif not KINDS["halfpipe"]["length"][0] <= total <= MAX_PIPE:
+        bad(what + ": its line has to be %d to %d m long" % (KINDS["halfpipe"]["length"][0], MAX_PIPE))
+    else:
+        for k in range(len(line) - 1):
+            (ax, _, az), (bx, _, bz) = rights[k], rights[k + 1]
+            turn = math.atan2(abs(ax * bz - az * bx), ax * bx + az * bz)
+            if turn * (size(it, "width") / 2 + 2) > math.dist(line[k], line[k + 1]) + 1e-6:
+                bad(what + ": it turns too sharply for its width")
+                break
 
 
 def size(it, key):
@@ -330,12 +360,73 @@ class Terrain:
 # ---- the shapes ------------------------------------------------------------------
 
 SNOW, WOOD, METAL, MARK = "Snow", "Wood", "Metal", "Mark"
-EDGE = 0.25             # metres of a jump's sides and lip that are painted
+EDGE = 0.08             # metres of a box's steel edges
 # What a rider hears when they run into it, by the numbers of the game's materials
 SOUNDS = {SNOW: 403, WOOD: 200, METAL: 207, MARK: 403}
 MESH = 206
 STEP = 1.0              # metres above the snow: a rider gets on what is lower (MTN_STEP in src/mountain.c)
 MAX_RIDE, MAX_SOLID = 20000, 60000      # as in src/mountain.c
+DEEP = 0.08             # metres the foot of piled snow lies under the snow around
+LINE = 0.3              # metres of a lip that are dyed
+DECK = 1.5              # metres to stand on behind a quarter-pipe
+# How hard a jump is, as on a trail sign: the steepest its lip may be, in
+# degrees over the slope, and the highest it may stand, in metres.
+GRADES = (("Green", 14, 1.2), ("Blue", 22, 2.2), ("Red", 30, 3.6), ("Black", 90, 99))
+DYES = {"Green": (30, 140, 70), "Blue": (40, 95, 200), "Red": (205, 35, 40), "Black": (30, 30, 36)}
+
+
+def steepness(it):
+    """The angle of a jump's lip over the slope, in degrees."""
+    h = size(it, "height")
+    if it["kind"] == "jump":
+        rise = h / size(it, "length") * (1 + size(it, "curve"))
+    else:
+        rise = 1.6 * h / ((size(it, "length") - size(it, "top")) / 2)
+    return math.degrees(math.atan(rise)) + it.get("pitch", 0)
+
+
+def grade(it):
+    """The colour of a jump or tabletop."""
+    a, h = round(steepness(it), 6), size(it, "height")
+    return next(name for name, steep, high in GRADES if a <= steep and h <= high)
+
+
+def lip(points, colour):
+    """The dyed end of an outline."""
+    (s0, h0), (s1, h1) = points[-2:]
+    s = max(s0, s1 - LINE)
+    return s, h0 + (h1 - h0) * (s - s0) / (s1 - s0), s1, h1, colour
+
+
+def eased(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3 - 2 * t)
+
+
+def curve(points, every=4.0):
+    """A smooth line through points, as in the editor's ground.js."""
+    p, out = [points[0], *points, points[-1]], []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        n = max(1, math.floor(math.dist(b, c) / every + 0.5))
+        for t in (k / n for k in range(n)):
+            out.append(tuple(0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t
+                                    + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t * t * t) for i in (0, 1)))
+    return out + [tuple(points[-1])]
+
+
+def pipe_line(it):
+    """A half-pipe's middle on the level, about every 4 m, and the way to the
+    right of it at each."""
+    r = math.radians(it.get("rotation", 0))
+    fx, fz, rx, rz = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
+    points = [(0.0, 0.0), *it.get("points", [(size(it, "length"), 0.0)])]
+    line = [(it["x"] + s * fx + t * rx, it["z"] + s * fz + t * rz) for s, t in curve(points)]
+    rights = []
+    for k in range(len(line)):
+        a, b = line[max(k - 1, 0)], line[min(k + 1, len(line) - 1)]
+        d = math.dist(a, b) or 1.0
+        rights.append(((b[1] - a[1]) / d, 0, -(b[0] - a[0]) / d))
+    return line, rights
 
 
 class Shapes:
@@ -347,6 +438,7 @@ class Shapes:
         self.solid = []         # (triangle, what it is made of), counter-clockwise from the outside
         # The game's models: (name, place, turn, scale, x and z of the way up); lines of lifts; lamps
         self.objects, self.lifts, self.lamps = [], [], []
+        self.piled = []         # snow to ride: (triangle, its corners' normals and pulls), see ground.dress
         self.angle = 0.0        # of the element being made: its texture lies along it
 
     def quad(self, a, b, c, d, tile, ride=False, out=(0, 1, 0), solid=None):
@@ -419,95 +511,206 @@ class Shapes:
             return (px, (h if h is not None else base) - 0.5, pz)
         return at, ground, length, half
 
-    def profile(self, at, ground, points, half, tile, lips=()):
-        """A shape with one outline, `points` as (s, h), from side to side.
-        `lips`: where along it a painted band ends."""
-        painted = [(e - EDGE, e) for e in lips]
-        for p, _ in painted:
-            for k, ((s0, h0), (s1, h1)) in enumerate(zip(points, points[1:])):
-                if s0 + 1e-6 < p < s1 - 1e-6:
-                    points = points[:k + 1] + [(p, h0 + (h1 - h0) * (p - s0) / (s1 - s0))] + points[k + 1:]
-                    break
-        inner = half - EDGE if painted else half
-        cols = max(1, math.ceil(inner * 2 / 6))
-        ts = [-inner + 2 * inner * k / cols for k in range(cols + 1)]
-        if painted:
-            ts = [-half] + ts + [half]
+    def slab(self, at, ground, length, half, h):
+        """A box: planks between two steel edges."""
+        ts = (-half, EDGE - half, half - EDGE, half)
         back, left = [-v for v in self.ahead], [-v for v in self.right]
-        for (s0, h0), (s1, h1) in zip(points, points[1:]):
-            if not s1 > s0:
-                continue
-            band = any(p - 1e-6 <= s0 and s1 <= e + 1e-6 for p, e in painted)
-            for k, (t0, t1) in enumerate(zip(ts, ts[1:])):
-                edge = painted and k in (0, len(ts) - 2)
-                self.quad(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0),
-                          MARK if band or edge else tile, True)
+        for s0, s1 in ((0, length / 2), (length / 2, length)):
+            for k in range(3):
+                self.quad(at(s0, ts[k], h), at(s1, ts[k], h), at(s1, ts[k + 1], h), at(s0, ts[k + 1], h),
+                          WOOD if k == 1 else METAL, True)
             for t, out in ((-half, left), (half, self.right)):
-                self.wall(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, out)
-        for (s, h), out in ((points[0], back), (points[-1], self.ahead)):
-            if h > 0.05:
-                for t0, t1 in zip(ts, ts[1:]):
-                    self.wall(ground(s, t0), ground(s, t1), at(s, t1, h), at(s, t0, h), tile, out)
+                self.wall(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), WOOD, out)
+        for s, out in ((0, back), (length, self.ahead)):
+            self.wall(ground(s, -half), ground(s, half), at(s, half, h), at(s, -half, h), WOOD, out)
 
-    def follow(self, at, bowl, length, rows):
-        """How far each row of a half-pipe is raised for its floor to lie on
-        the snow: slopes aren't flat for that long."""
-        lift = []
-        for k in range(rows + 1):
-            most = -1e9
-            for t, h in bowl:
-                x, y, z = at(length * k / rows, t, h)
-                g = self.snow.height(x, z)
-                if g is not None:
-                    most = max(most, g - y)
-            lift.append(most if most > -1e9 else 0.0)
+    # Snow that is piled up: it slopes down to the snow around on every side,
+    # and is drawn as a part of the slope (ground.dress).
+    def high(self, x, z, y):
+        """The snow at x, z, or y beside the slope."""
+        h = self.snow.height(x, z)
+        return y if h is None else h
+
+    def down(self, p, out, times, least=0.5):
+        """How far from p the snow around is met, on a slope that falls a
+        metre in `times` metres, in the direction `out`."""
+        d = least
+        for _ in range(8):
+            d = min(40.0, max(least, times * (p[1] - self.high(p[0] + out[0] * d, p[2] + out[2] * d, p[1]))))
+        return d
+
+    def bank(self, p, out):
+        """Points down the side of a pile from its edge p, rounded at the top
+        and at the foot."""
+        d = self.down(p, out, 1.4)
+        x, z = p[0] + out[0] * d, p[2] + out[2] * d
+        foot = self.high(x, z, p[1]) - DEEP
+        return [(p[0] + out[0] * d * q, p[1] + (foot - p[1]) * q * q * (3 - 2 * q), p[2] + out[2] * d * q)
+                for q in (0.3, 0.65, 1.0)]
+
+    def foot(self, row, out, times=2.0):
+        """The row where a pile that ends at `row` meets the snow, towards `out`."""
+        d = max(self.down(p, out, times) for p in row)
+        return [(p[0] + out[0] * d, self.high(p[0] + out[0] * d, p[2] + out[2] * d, p[1]) - DEEP, p[2] + out[2] * d) for p in row]
+
+    def pile(self, rows, rights):
+        """Rows of points from left to right, each with the way to its right:
+        with banks on both sides."""
+        grid = []
+        for row, (rx, _, rz) in zip(rows, rights):
+            left, right = self.bank(row[0], (-rx, 0, -rz)), self.bank(row[-1], (rx, 0, rz))
+            grid.append(left[::-1] + list(row) + right)
+        self.sheet(grid)
+
+    def sheet(self, grid, pull=None):
+        """A smooth surface through rows of points, to ride and to see. What
+        lies in the snow is lit as the snow there is. pull: how far each
+        point's texture is moved along x and z, so that walls don't stretch it."""
+        wide = len(grid[0])
+        sums, tris = [[0.0, 0.0, 0.0] for _ in range(len(grid) * wide)], []
+        for i in range(len(grid) - 1):
+            for k in range(wide - 1):
+                a, b, c, d = i * wide + k, (i + 1) * wide + k, (i + 1) * wide + k + 1, i * wide + k + 1
+                for t in ((a, b, c), (a, c, d)):
+                    p = [grid[q // wide][q % wide] for q in t]
+                    n = cross(*p)
+                    if sum(v * v for v in n) < 1e-10:
+                        continue
+                    if n[1] < 0:
+                        t, n = (t[0], t[2], t[1]), [-v for v in n]
+                    for q in t:
+                        for j in range(3):
+                            sums[q][j] += n[j]
+                    tris.append(t)
+        normals = []
+        for q, n in enumerate(sums):
+            x, y, z = grid[q // wide][q % wide]
+            h = self.snow.height(x, z)
+            if h is not None and y < h - DEEP / 2:
+                n = [self.high(x - 1, z, y) - self.high(x + 1, z, y), 2.0, self.high(x, z - 1, y) - self.high(x, z + 1, y)]
+            size = math.sqrt(sum(v * v for v in n)) or 1.0
+            normals.append([v / size for v in n])
+        for t in tris:
+            tri = tuple(grid[q // wide][q % wide] for q in t)
+            self.piled.append((tri, tuple(normals[q] for q in t),
+                               tuple(pull[q // wide][q % wide] if pull else (0.0, 0.0) for q in t)))
+            self.ride.append(tri)
+
+    def dye(self, a, b, c, d, colour):
+        """A line sprayed on the snow, as parks do on a lip."""
+        self.quad(*((x, y + 0.03, z) for x, y, z in (a, b, c, d)), colour)
+
+    def heap(self, at, half, parts, dyed=(), ends=(True, True)):
+        """A pile with one outline, `parts` of (s, h) that meet in an edge.
+        dyed: (s0, h0, s1, h1, colour); ends: where it runs out into the snow."""
+        cols = max(2, math.ceil(half / 3))
+        ts = [-half + 2 * half * k / cols for k in range(cols + 1)]
+        back = [-v for v in self.ahead]
+        for n, part in enumerate(parts):
+            rows = [[at(s, t, h) for t in ts] for s, h in part]
+            if n == 0 and ends[0]:
+                rows.insert(0, self.foot(rows[0], back))
+            if n == len(parts) - 1 and ends[1]:
+                rows.append(self.foot(rows[-1], self.ahead))
+            self.pile(rows, [self.right] * len(rows))
+        for s0, h0, s1, h1, colour in dyed:
+            for t0, t1 in zip(ts, ts[1:]):
+                self.dye(at(s0, t0, h0), at(s1, t0, h1), at(s1, t1, h1), at(s0, t1, h0), colour)
+
+    def behind(self, at, half, s, h):
+        """The steep back of a jump, from its lip at s, h: down to the snow."""
+        cols = max(2, math.ceil(half / 3))
+        lip = [at(s, -half + 2 * half * k / cols, h) for k in range(cols + 1)]
+        end = self.foot(lip, self.ahead, 1.0)
+        rows = [[tuple(a + (b - a) * (q if j != 1 else 1 - (1 - q) ** 2) for j, (a, b) in enumerate(zip(p, e)))
+                 for p, e in zip(lip, end)] for q in (0, 0.3, 0.65, 1)]
+        self.pile(rows, [self.right] * len(rows))
+
+    def pipe(self, n, it):
+        """A half-pipe along a line. Its walls rise out of the snow at the
+        start and go down in it at the end."""
+        h, half = size(it, "height"), size(it, "width") / 2
+        line, rights = pipe_line(it)
+        count, total = len(line), sum(math.dist(a, b) for a, b in zip(line, line[1:]))
+        for x, z in line:
+            if self.snow.height(x, z) is None:
+                raise ValueError("item %d (halfpipe) stands outside the slope" % n)
+        smooth = lambda v: [(v[max(k - 1, 0)] + 2 * v[k] + v[min(k + 1, len(v) - 1)]) / 4 for k in range(len(v))]
+        base, tilt, far = [], [], 0.0
+        rise = math.tan(math.radians(it.get("pitch", 0)))
+        for k, ((x, z), (rx, _, rz)) in enumerate(zip(line, rights)):
+            y = self.snow.height(x, z)
+            far += math.dist(line[k - 1], line[k]) if k else 0
+            base.append(y - SUNK + it.get("lift", 0) + rise * far)
+            tilt.append((self.high(x + rx * half, z + rz * half, y) - self.high(x - rx * half, z - rz * half, y)) / (2 * half))
+        for _ in range(3):
+            base, tilt = smooth(base), smooth(tilt)
+        wall, ramp = min(h * 1.2, half - 0.5), min(2.5 * h + 2, total * 0.4)
+        bowl = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), (1 - math.cos(a)) / (1 - math.cos(1.3)))
+                for a in (1.3 * k / 6 for k in range(6, -1, -1))]
+        bowl += [(-t, y) for t, y in reversed(bowl)]
+        rows, far = [], 0.0
+        for k, ((x, z), (rx, _, rz)) in enumerate(zip(line, rights)):
+            far += math.dist(line[k - 1], line[k]) if k else 0
+            tall = h * min(eased(far / ramp), eased((total - far) / ramp))
+            rows.append([(x + rx * t, base[k] + tilt[k] * t + tall * u, z + rz * t) for t, u in bowl])
+        lift = [max(0.0, *(self.high(*p[::2], -1e9) - SUNK - p[1] for p in row)) for row in rows]
         for _ in range(4):                  # no steps in it, and never under the snow
-            lift = [max(v, (lift[max(k - 1, 0)] + lift[min(k + 1, rows)]) / 2) for k, v in enumerate(lift)]
-        return lift
+            lift = [max(v, (lift[max(k - 1, 0)] + lift[min(k + 1, count - 1)]) / 2) for k, v in enumerate(lift)]
+        rows = [[(x, y + up, z) for x, y, z in row] for row, up in zip(rows, lift)]
+        first, last = ((rights[k][2], 0, -rights[k][0]) for k in (0, -1))       # against the ride
+        rows = [self.foot(rows[0], first)] + rows + [self.foot(rows[-1], [-v for v in last])]
+        rights = [rights[0]] + rights + [rights[-1]]
+        pull, mid = [], len(bowl) // 2
+        for row, (rx, _, rz) in zip(rows, rights):
+            more = [0.0] * len(row)
+            for step in (1, -1):
+                k = mid
+                while 0 <= k + step < len(row):
+                    p, q = row[k], row[k + step]
+                    more[k + step] = more[k] + step * (math.dist(p, q) - math.dist(p[::2], q[::2]))
+                    k += step
+            pull.append([(rx * v, rz * v) for v in more])
+        self.sheet(rows, pull)
+        for side in (0, -1):
+            banks = []
+            for row, (rx, _, rz) in zip(rows, rights):
+                out = (rx, 0, rz) if side else (-rx, 0, -rz)
+                banks.append([row[side]] + self.bank(row[side], out))
+            self.sheet(banks)
+            for a, b, (ax, _, az), (bx, _, bz) in list(zip(rows, rows[1:], rights, rights[1:]))[1:-1]:
+                k = 0.25 if side else -0.25
+                p, q = a[side], b[side]
+                self.dye(p, q, (q[0] + bx * k, q[1], q[2] + bz * k), (p[0] + ax * k, p[1], p[2] + az * k), "Blue")
 
     def add(self, n, it):
         kind = it["kind"]
+        if kind == "halfpipe":
+            return self.pipe(n, it)
         at, ground, length, half = self.place(n, it)
         h = size(it, "height") if "height" in KINDS[kind] else 0
         if kind == "jump":
             c = size(it, "curve")
-            pts = [(length * u, h * ((1 - c) * u + c * u * u)) for u in (k / 8 for k in range(9))]
-            self.profile(at, ground, pts, half, SNOW, [length])
+            pts = [(length * u, h * ((1 - c) * u + c * u * u)) for u in (k / 6 for k in range(7))]
+            self.heap(at, half, [pts], [lip(pts, grade(it))], (True, False))
+            self.behind(at, half, length, h)
         elif kind == "tabletop":
             up = (length - size(it, "top")) / 2
-            pts = [(up * u, h * (0.4 * u + 0.6 * u * u)) for u in (k / 6 for k in range(7))]
-            pts += [(length - up * u, h * u) for u in (1, 0.5, 0)]
-            self.profile(at, ground, pts, half, SNOW, [up])
+            pts = [(up * u, h * (0.4 * u + 0.6 * u * u)) for u in (k / 5 for k in range(6))]
+            deck = [(length - up * u, h * v) for u, v in ((1, 1), (0.85, 0.9), (0.5, 0.5), (0.15, 0.1), (0, 0))]
+            self.heap(at, half, [pts, [(up, h)] + deck], [lip(pts, grade(it)), (length - up - LINE, h, length - up, h, "Blue")])
         elif kind == "roller":
-            pts = [(length * u, h * math.sin(math.pi * u) ** 2) for u in (k / 12 for k in range(13))]
-            self.profile(at, ground, pts, half, SNOW)
+            pts = [(length * u, h * math.sin(math.pi * u) ** 2) for u in (k / 10 for k in range(11))]
+            self.heap(at, half, [pts])
         elif kind == "quarter":
             pts = [(h * 1.3 * math.sin(a) / math.sin(1.3), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
-                   for a in (1.3 * k / 10 for k in range(11))]
-            self.profile(at, ground, pts, half, SNOW, [length])
+                   for a in (1.3 * k / 8 for k in range(9))]
+            self.heap(at, half, [pts, [(length, h), (length + DECK, h)]], [(length, h, length + LINE, h, "Blue")], (True, False))
+            self.behind(at, half, length + DECK, h)
         elif kind == "box":
-            self.profile(at, ground, [(0, h), (length / 2, h), (length, h)], half, WOOD)
+            self.slab(at, ground, length, half, h)
             for t in (-half, half):         # both edges can be ground
                 self.rail([at(0, t, h), at(length, t, h)])
-        elif kind == "halfpipe":
-            wall = min(h * 1.2, half - 0.5)
-            back, left = [-v for v in self.ahead], [-v for v in self.right]
-            bowl = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), h * (1 - math.cos(a)) / (1 - math.cos(1.3)))
-                     for a in (1.3 * k / 8 for k in range(8, -1, -1))]
-            bowl += [(-t, y) for t, y in reversed(bowl)]
-            rows = max(1, math.ceil(length / 5))
-            lift = self.follow(at, bowl, length, rows)
-            pipe = lambda k, t, y: at(length * k / rows, t, y + lift[k])
-            for k in range(rows):
-                s0, s1 = length * k / rows, length * (k + 1) / rows
-                for i, ((t0, h0), (t1, h1)) in enumerate(zip(bowl, bowl[1:])):
-                    self.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1),
-                              MARK if i in (0, len(bowl) - 2) else SNOW, True)
-                for t, out in ((-half, left), (half, self.right)):
-                    self.wall(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, out)
-            for s, k, out in ((0, 0, back), (length, rows, self.ahead)):
-                for (t0, h0), (t1, h1) in zip(bowl, bowl[1:]):
-                    self.wall(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, out)
         elif kind == "rail":
             e = size(it, "endHeight") if "endHeight" in it else h
             steps = max(1, math.ceil(length / 6))
@@ -740,6 +943,9 @@ def texture(tile, snow):
         if tile == METAL:
             v = 140 + 25 * grain
             return v, v, v + 8
+        if tile in DYES:                        # sprayed: the snow shows through
+            v = 0.42 + 0.38 * grain
+            return [c * v + s * (1 - v) for c, s in zip(DYES[tile], snow)]
         return (232, 96, 24) if y % 64 < 32 else snow
 
     def to565(c):
@@ -1140,7 +1346,7 @@ def parts(show, owner, lit):
     side = 40
     while True:
         out = {}
-        for tile in (SNOW, WOOD, METAL, MARK):
+        for tile in (SNOW, WOOD, METAL, MARK, *DYES):
             for (tri, of, angle), it in zip(show, owner):
                 if of == tile:
                     far = not lit or it["kind"] in ("lift", "fence", "lamp")
@@ -1165,8 +1371,8 @@ def build(project, m):
             box = ground.Hit(ground.Model(data).hit).node(0)[:6]        # the level's own, before
             snow = blank.Slope(m["ground"], blank.floor_of(level, box))
             made = snow.ground()
-            new[gfx + name] = ground.replace(data, made)
-            snow.box = ground.Hit(ground.Model(new[gfx + name]).hit).node(0)[:6]
+            data = ground.replace(data, made)
+            snow.box = ground.Hit(ground.Model(data).hit).node(0)[:6]
             light = entry(z, "Lightmap.xpr"), z.read(entry(z, "Lightmap.xpr"))
         else:
             snow = Terrain(data)
@@ -1175,6 +1381,8 @@ def build(project, m):
         shapes.add(n, it)
         owner += [it] * (len(shapes.show) - len(owner))
     shapes.solid = [one for one in shapes.solid if one[1] != OWN]
+    if own or shapes.piled:
+        new[gfx + name] = ground.dress(data, shapes.piled)
     if len(shapes.ride) > MAX_RIDE or len(shapes.solid) > MAX_SOLID:
         raise ValueError("too much on one mountain: %d surfaces to ride (the most is %d), %d solid ones (%d)"
                          % (len(shapes.ride), MAX_RIDE, len(shapes.solid), MAX_SOLID))
@@ -1197,7 +1405,7 @@ def build(project, m):
             if wood:
                 new[res + level + ".trees"], new[res + level + ".treehit"] = wood[:2]
             new[gfx + light[0]] = ground.shade(light[1], made, (lo[0], lo[2], hi[0], hi[2]),
-                                               blank.sun_of(level, info, box), wood[2] if wood else (), lit)
+                                               blank.sun_of(level, info, box), wood[2] if wood else (), lit, shapes.piled)
             if night:
                 new[res + entry(z, "DynamicLights.CFG")] = lamps.config(lit, (hi[0], lo[1] - 1000, hi[2]))
             media = entry(z, "MediaObjectsMap.scm.lua")

@@ -46,6 +46,8 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 #list button { width:100%; border:0; border-radius:0; text-align:left; background:none; } #list button.on { background:var(--accent); }
 #list li:empty { display:none; }
 #groups { list-style:none; margin:0; padding:0; } #groups li { display:flex; gap:4px; margin-bottom:4px; } #groups button:first-child { flex:1; text-align:left; }
+.four { display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:5px; } .four button { padding:5px 0 5px; font-size:12.5px; border-bottom:4px solid var(--c); } .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--c); margin-right:6px; border:1px solid var(--line); }
+#gradeText { margin:8px 0 0; }
 #check { margin:0; padding-left:18px; color:var(--bad); } .ok { color:var(--good); } .hint { color:var(--soft); font-size:12.5px; margin:6px 0 0; }
 .row { display:flex; flex-wrap:wrap; gap:6px; }
 #realBox { width:min(820px,96vw); } #realBox code { font-size:12.5px; } #realMap { width:100%; display:block; background:var(--field); border:1px solid var(--line); border-radius:6px; touch-action:none; cursor:grab; } #realBusy { position:absolute; left:10px; top:6px; background:var(--panel); border-radius:4px; padding:1px 7px; margin:0; }
@@ -80,7 +82,10 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <div id="runBox" hidden style="margin-top:10px"><div class="two"><label>Width (m)<input id="runWidth" type="number" min="4" max="120" value="24"></label><label>Depth (m)<input id="runDepth" type="number" min="0" max="20" step="0.5" value="1"></label></div>
       <label class="tick"><input id="groomed" type="checkbox" checked> Groom it</label><label class="tick"><input id="ends" type="checkbox" checked> Put the start and the finish at its ends</label></div>
     <p class="hint" id="marksList"></p><div class="row"><button id="lightRuns" title="Lamps down both sides, beside a run as wide as is set above">Light the runs</button><button id="dropRun">Remove the last run line</button></div></section>
-  <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
+  <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div>
+    <p class="hint" style="margin:10px 0 4px">How hard a jump is</p><div id="grades" class="four"></div>
+    <div id="pipeBox" hidden style="margin-top:10px"><div class="two"><label>Pipe width (m)<input id="pipeWidth" type="number" min="8" max="40" value="16"></label><label>Wall height (m)<input id="pipeHeight" type="number" min="1" max="8" step="0.5" value="4"></label></div>
+      <p class="hint" id="pipeSays"></p></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
     <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
   <section><h2>Saved groups</h2><ul id="groups"></ul><p class="hint">Pick several things with Ctrl and click, or with Pick an area, and save them under a name. Then place them again here or on another mountain.</p>
     <div class="row" style="margin-top:8px"><button id="area">Pick an area</button><button id="groupsOut">Save to a file</button><label class="file" style="margin:0;font-size:14px">Open file…<input id="groupsIn" type="file" accept=".json"></label></div></section>
@@ -129,6 +134,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <label>Name<input id="groupName" maxlength="40" placeholder="My jump line"></label>
     <div class="row"><button id="groupSave" class="main">Save as a group</button><button id="groupCopy">Duplicate</button><button id="groupDel">Remove</button></div></section>
   <section id="itemBox" hidden><h2 id="itemTitle"></h2><canvas id="side" aria-label="Side view"></canvas><p class="hint">From the side: the snow, and what you placed.</p>
+    <p id="gradeText" hidden></p><p class="hint" id="bendHint" hidden>Drag the round marks to bend it. To make it longer, pick Draw a pipe and begin at one of its ends.</p>
     <div id="fields" style="margin-top:10px"></div>
     <div class="row"><button id="copy">Duplicate</button><button id="downhill">Face downhill</button><button id="del">Remove</button></div></section>
   <section><h2>Mountain</h2>

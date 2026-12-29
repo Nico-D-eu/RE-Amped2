@@ -447,6 +447,56 @@ def replace(data, ground, sky=()):
     return m.write()
 
 
+def dress(data, piled):
+    """The model with more snow on it: (triangle, its corners' normals, how
+    far their texture is pulled along x and z) each, drawn as the
+    slope's own packed snow is, in the tile it lies over. Only to be seen: the
+    lookup stays as it was, and src/mountain.c is what a rider rides on."""
+    if not piled:
+        return data
+    m = Model(data)
+    hit, look = Hit(m.hit), looks(m)
+    cells = [c for c in (hit.cell(i) for i in range(hit.count)) if c[13] & 1 and c[7] == 28 and m.records[c[6]][9] == 28]
+    like = next(w for w in m.draws if tuple(w[4:6]) == look[PACKED][0])
+    parts = {}
+    for tri, normals, pulls in piled:
+        x, z = sum(p[0] for p in tri) / 3, sum(p[2] for p in tri) / 3
+        c = min(cells, key=lambda c: (max(c[0] - x, 0, x - c[3]) + max(c[2] - z, 0, z - c[5]), c[6]))
+        parts.setdefault(c[6], []).append((tri, normals, pulls))
+    for b, some in parts.items():
+        place, verts, index, r = {}, [], array("H"), m.records[b]
+        for tri, normals, pulls in some:
+            three = []
+            for p, n, (u, w) in zip(tri, normals, pulls):
+                v = struct.pack("<3fI2fI", *p, pack_normal(n), *laid(PACKED, p[0] + u, p[2] + w), 0)
+                if v not in place:
+                    place[v] = r[10] + len(verts)
+                    verts.append(v)
+                three.append(place[v])
+            # In a strip every other triangle is the other way round: each of
+            # these begins at an even place.
+            a, b3, c3 = three
+            if index:
+                index.extend((index[-1], a))
+                if len(index) % 2:
+                    index.append(a)
+            index.extend((a, c3, b3))
+        if r[10] + len(verts) > 65535:
+            raise ValueError("too much snow in one place")
+        old = m.index[b]
+        old += old[-2:] * (len(old) // 2 % 2)
+        start = len(old) // 2
+        m.verts[b] += b"".join(verts)
+        m.index[b] = old + index.tobytes()
+        r[10] += len(verts)
+        draws = [m.draws[q] for q in m.of[b]] + [like[:1] + [start, len(index) - 2] + like[3:]]
+        r[6:8] = len(draws), 48 * len(m.draws)
+        m.draws += [list(w) for w in draws]
+        points = [struct.unpack_from("<3f", m.verts[b], k) for k in range(0, len(m.verts[b]), 28)]
+        m.spheres = m.spheres[:18 * b] + sphere(points)[0] + m.spheres[18 * b + 18:]
+    return m.write()
+
+
 def check(data, whole=True):
     """Reads a level's lookup as the game does. Returns what is in it.
     whole: every tile has to be in the level's tree (the disc's AU2 has a
@@ -505,12 +555,31 @@ def check(data, whole=True):
 
 # ---- sun and shadow ------------------------------------------------------------------
 
-def shade(xpr, ground, box, sun, trees=(), lamps=()):
+def raised(piled):
+    """How high piled snow stands, for each square metre: {(x, z): y}."""
+    out = {}
+    for (a, b, c), *_ in piled:
+        ux, uz, vx, vz = b[0] - a[0], b[2] - a[2], c[0] - a[0], c[2] - a[2]
+        d = ux * vz - uz * vx
+        if abs(d) < 1e-9:
+            continue
+        for i in range(math.floor(min(a[0], b[0], c[0])), math.floor(max(a[0], b[0], c[0])) + 1):
+            for k in range(math.floor(min(a[2], b[2], c[2])), math.floor(max(a[2], b[2], c[2])) + 1):
+                px, pz = i + 0.5 - a[0], k + 0.5 - a[2]
+                p, q = (px * vz - pz * vx) / d, (ux * pz - uz * px) / d
+                if p >= 0 and q >= 0 and p + q <= 1:
+                    y = a[1] + p * (b[1] - a[1]) + q * (c[1] - a[1])
+                    out[i, k] = max(y, out.get((i, k), y))
+    return out
+
+
+def shade(xpr, ground, box, sun, trees=(), lamps=(), piled=()):
     """Lightmap.xpr for this ground: white where the sun gets to. box: the
     level's (x0, z0, x1, z1); sun: the direction towards it; trees: (x, foot,
     z, height, width). The picture's u runs against x, its v with z. A level
     by night has the moon's light in the picture's alpha, and that of its
-    lamps (lamps.Lamp) in the colours; by day they are left out."""
+    lamps (lamps.Lamp) in the colours; by day they are left out. piled: the
+    snow on the ground, as for dress."""
     form = struct.unpack_from("<I", xpr, 24)[0]
     kind, mips, wide, high = form >> 8 & 255, form >> 16 & 15, 1 << (form >> 20 & 15), 1 << (form >> 24 & 15)
     if xpr[:4] != b"XPR0" or kind not in (0x0C, 0x0E) or min(wide, high) < 256:
@@ -564,6 +633,25 @@ def shade(xpr, ground, box, sun, trees=(), lamps=()):
                 if 0 <= p < wide and 0 <= q < high:
                     dark[q * wide + p] = 1
             t += near
+
+    # Jumps and pipes: from each square metre of them, down along the light.
+    stands = raised(piled)
+    for (i, k), y in stands.items():
+        x, z = i + 0.5, k + 0.5
+        if y < (height(x, z) or y) + 0.3:
+            continue
+        t = 0.8
+        while t < 40:
+            sx, sz = x - dx * t, z - dz * t
+            snow = height(sx, sz)
+            if snow is None or y - up * t < snow:
+                break
+            if y - up * t > stands.get((math.floor(sx), math.floor(sz)), snow) + 0.3:
+                for a in (-0.5, 0.0, 0.5):
+                    p, q = int((x1 - sx + dz * a) * px), int((sz - z0 + dx * a) * pz)
+                    if 0 <= p < wide and 0 <= q < high:
+                        dark[q * wide + p] = 1
+            t += 0.5
 
     out, full, none = bytearray(xpr[:32]), (31 << 11 | 63 << 5 | 31), 0
     pools = L.blocks(lamps, height, nx, nz, box) if kind == 0x0E and lamps else {}

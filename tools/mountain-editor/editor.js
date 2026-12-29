@@ -23,6 +23,8 @@
   // a mark: "run", "start", "finish", "photo". wood: its trees, see trees.js.
   let land = null, tool = null, line = [], mouse = null, lastRide = null;
   let wood = { forest: "ML1", list: [] };
+  let hard = "Blue", bends = null;        // new jumps are this hard; bends: the pipes a line being drawn goes on from
+  const DYE = { Green: "#1f8f49", Blue: "#2f6fd6", Red: "#d0282e", Black: "#23232a" };
   const brush = { radius: 30, strength: 0.4 }, run = { width: 24, depth: 1 }, tree = { density: 0.5, size: 1 };
   // What is picked: the number of an item, or [list, number] of a mark.
   const isMark = () => Array.isArray(selected);
@@ -188,14 +190,15 @@
     gl.useProgram(prog);
     new ResizeObserver(draw).observe(canvas);
   }
-  function mesh(name, positions, colour, lines) {     // colour: [r,g,b] or a function of the corner's number
+  function mesh(name, positions, colour, lines, normals) {     // colour: [r,g,b] or a function of the corner's number
     const old = meshes[name];
     if (old) { gl.deleteBuffer(old.b); gl.deleteVertexArray(old.a); }
     const count = positions.length / 3, data = new Float32Array(count * 9);
     for (let i = 0; i < count; i++) {
       const t = i - i % 3, c = typeof colour === "function" ? colour(i) : colour;
       let n = [0, 1, 0];
-      if (!lines) {
+      if (normals && normals[i]) n = normals[i];
+      else if (!lines) {
         const q = k => positions[t * 3 + k], u = [q(3) - q(0), q(4) - q(1), q(5) - q(2)], v = [q(6) - q(0), q(7) - q(1), q(8) - q(2)];
         n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
         const l = Math.hypot(...n) || 1; n = n.map(x => x / l);
@@ -236,7 +239,7 @@
     if (land) { drawLand(); drawWood(); }
     const u = n => gl.getUniformLocation(prog, n);
     gl.uniformMatrix4fv(u("m"), false, matrix); gl.uniform3fv(u("eye"), eye); gl.uniform1i(u("flatView"), cam.flat ? 1 : 0);
-    for (const name of [...(land ? [] : ["snow", "things", "levelRails"]), "items", "rails", "marks", "arrow"]) {
+    for (const name of [...(land ? [] : ["snow", "things", "levelRails"]), "items", "rails", "marks", "arrow", "bends"]) {
       const m = meshes[name];
       if (!m || !m.count) continue;
       gl.uniform1i(u("kind"), name === "snow" ? 0 : 1);
@@ -266,6 +269,14 @@
     }
     return null;
   }
+  function beside(l, p) {        // how far p is from a line
+    let least = 1e9;
+    for (let i = 0; i + 1 < l.length; i++) {
+      const [ax, az] = l[i], dx = l[i + 1][0] - ax, dz = l[i + 1][1] - az, t = limit(((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      least = Math.min(least, Math.hypot(p.x - ax - t * dx, p.z - az - t * dz));
+    }
+    return least;
+  }
   function itemAt(p) {
     let best = -1, near = 1e9;
     if (land) for (const [list, i, q] of marks()) {
@@ -275,6 +286,11 @@
     doc.items.forEach((it, i) => {
       const r = (it.rotation || 0) * Math.PI / 180, dx = p.x - it.x, dz = p.z - it.z;
       const s = dx * Math.sin(r) + dz * Math.cos(r), t = dx * Math.cos(r) - dz * Math.sin(r), k = M.KINDS[it.kind];
+      if (it.points) {
+        const off = Math.max(0, beside(M.pipeLine(it)[0], p) - M.size(it, "width") / 2);
+        if (off < (cam.flat ? cam.span / 120 : 1 + cam.dist / 150) && off < near) { near = off; best = i; }
+        return;
+      }
       const len = k.length ? M.size(it, "length") : it.kind === "quarter" ? M.size(it, "height") * 1.3 : 0.5;
       const half = k.width ? M.size(it, "width") / 2 : k.scale ? 2.5 * M.size(it, "scale") : it.kind === "lift" ? 3 : 0.2, slack = cam.flat ? cam.span / 120 : 1 + cam.dist / 150;
       const off = Math.max(-s, s - len, Math.abs(t) - half, 0);
@@ -326,7 +342,13 @@
     }
     for (const r of doc.runs || []) band(G.curve(r, 8), 1.6 * big, [0.15, 0.45, 0.85]);
     if (land && big > 1.5) doc.items.forEach((it, i) => { if (it.kind !== "lift") { post(it.x, it.z, 5 * big, 0.35 * big, some.includes(i) ? PICKED : [0.95, 0.55, 0.2]); } });     // small from here: a pin
-    if (line.length) band(G.curve(mouse && tool === "run" ? [...line, [mouse.x, mouse.z]] : line, 8), 2 * big, PICKED);
+    if (line.length && tool === "pipe") {
+      const it = pipeOf([...line, ...(mouse && Math.hypot(mouse.x - line[line.length - 1][0], mouse.z - line[line.length - 1][1]) > 4 ? [[mouse.x, mouse.z]] : [])]);
+      if (it) {
+        const [l, rights] = M.pipeLine(it), w = M.size(it, "width") / 2, c = M.problems({ ...doc, items: [it] }).some(q => q.includes("(halfpipe)")) ? [0.85, 0.15, 0.12] : PICKED;
+        band(l, 0.6 * big, c); for (const t of [-w, w]) band(l.map(([x, z], k) => [x + rights[k][0] * t, z + rights[k][2] * t]), 1.2 * big, c);
+      } else post(...line[0], 4, 0.5 * big, PICKED);
+    } else if (line.length) band(G.curve(mouse && tool === "run" ? [...line, [mouse.x, mouse.z]] : line, 8), 2 * big, PICKED);
     for (const [l, i, m] of marks()) {
       const c = same(l, i) ? PICKED : l === "starts" ? [0.12, 0.62, 0.28] : l === "finish" ? [0.8, 0.15, 0.15] : [0.55, 0.25, 0.7];
       if (l === "starts") {
@@ -339,14 +361,19 @@
     }
     if (gl) mesh("marks", pos, i => col[Math.floor(i / 3)]);
   }
-  const TILE = { Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12] }, PICKED = [1, 0.74, 0.25];
+  const TILE = { Green: [0.12, 0.56, 0.29], Blue: [0.18, 0.44, 0.84], Red: [0.82, 0.16, 0.18], Black: [0.14, 0.14, 0.16], Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12] }, PICKED = [1, 0.74, 0.25];
   function rebuild() {
-    built = { corners: 0, errors: [] };
+    built = { corners: 0, ride: 0, errors: [] };
     const each = {};            // corners a material: each is a model of its own in the game
-    const pos = [], colours = [], lines = [], some = chosen();
+    const pos = [], colours = [], lines = [], smooth = [], some = chosen();
     if (snow) doc.items.forEach((it, i) => {
       const s = new M.Shapes(snow);
       try { s.add(i + 1, it); } catch (e) { built.errors.push(e.message); return; }
+      built.ride += s.ride.length;
+      for (const [t, n] of s.piled) {
+        t.forEach((p, k) => { smooth[pos.length / 3] = n[k]; pos.push(...p); });
+        colours.push(some.includes(i) ? PICKED.map((v, k) => (v + TILE.Snow[k]) / 2) : TILE.Snow);
+      }
       for (const [t, tile] of s.show) {
         for (const p of t) pos.push(...p);
         colours.push(some.includes(i) ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
@@ -356,12 +383,17 @@
       for (const [, tile] of s.show) each[tile] = (each[tile] || 0) + 3;
     });
     built.corners = Math.max(0, ...Object.values(each));
-    if (built.corners > M.MAX_CORNERS) built.errors.push("there is more on it than the game can show; remove something");
+    if (built.corners > M.MAX_CORNERS || built.ride > M.MAX_RIDE) built.errors.push("there is more on it than the game can show; remove something");
     if (gl) {
-      mesh("items", pos, i => colours[Math.floor(i / 3)]);
+      mesh("items", pos, i => colours[Math.floor(i / 3)], false, smooth);
       mesh("rails", lines, [0.85, 0.2, 0.1], true);
       drawMarks(); showWood();
-      const arrow = [], it = isMark() ? null : doc.items[selected];
+      const arrow = [], it = isMark() ? null : doc.items[selected], dots = [];
+      if (it && it.kind === "halfpipe" && chosen().length === 1) for (const [x, z] of bendsOf(it)) {
+        const y = (snow.height(x, z) ?? 0) + 1.2, ring = Array.from({ length: 13 }, (_, k) => [x + 1.6 * Math.cos(k * Math.PI / 6), y, z + 1.6 * Math.sin(k * Math.PI / 6)]);
+        for (let k = 0; k < 12; k++) dots.push(x, y, z, ...ring[k + 1], ...ring[k]);
+      }
+      mesh("bends", dots, [0.79, 0.28, 0.06]);
       if (it && snow) {
         const r = (it.rotation || 0) * Math.PI / 180, put = (s, t) => { const x = it.x + s * Math.sin(r) + t * Math.cos(r), z = it.z + s * Math.cos(r) - t * Math.sin(r); return [x, (snow.height(x, z) ?? 0) + 0.4, z]; };
         for (const [a, b] of [[[-9, 0], [-1, 0]], [[-1, 0], [-3, 1.5]], [[-1, 0], [-3, -1.5]]]) arrow.push(...put(...a), ...put(...b));
@@ -394,6 +426,7 @@
     const it = { kind, x: round(p.x), z: round(p.z), rotation: snow.downhill(p.x, p.z) };
     if (kind === "lift" || kind === "banner") it.rotation = (it.rotation + 360) % 360 - 180;      // a lift goes up; a banner faces who comes down
     for (const [k, v] of Object.entries(M.KINDS[kind])) it[k] = v[2];
+    if (M.GRADED[kind]) Object.assign(it, M.GRADED[kind][hard]);
     change(() => { doc.items.push(it); selected = doc.items.length - 1; fell([it]); });
   }
   const remove = () => {
@@ -409,11 +442,77 @@
     if (selected[0] === "finish") change(() => { it.width = round(limit((it.width || 60) * k, 10, 400), 1); it.length = round(limit((it.length || 40) * k, 10, 400), 1); }, wheeling("grow"));
     else if (!isMark()) change(() => {
       const all = several(); if (all) R.spread(all, k);
-      else for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
+      else for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !(n === "length" && it.points) && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
     }, wheeling("grow"));
   }
   const tilt = by => { const all = chosen().map(i => doc.items[i]).filter(it => M.TILTED.includes(it.kind)); if (all.length) change(() => { for (const it of all) it.pitch = limit((it.pitch || 0) + by, -30, 30); }, wheeling("tilt")); };
   const raise = by => { const all = chosen().map(i => doc.items[i]); if (all.length) change(() => { for (const it of all) it.lift = round(limit((it.lift || 0) + by, -5, 10)); }, wheeling("raise")); };
+
+  // ---- half-pipes along a line ----
+  // The points it goes through, on the slope. A straight one has two.
+  function bendsOf(it) {
+    const r = (it.rotation || 0) * Math.PI / 180;
+    return [[0, 0], ...(it.points || [[M.size(it, "length"), 0]])].map(([s, t]) => [it.x + s * Math.sin(r) + t * Math.cos(r), it.z + s * Math.cos(r) - t * Math.sin(r)]);
+  }
+  function lay(it, points) {              // it goes through these from now on
+    const [a, b] = points, rotation = round(Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI, 1), r = rotation * Math.PI / 180;
+    it.x = round(a[0]); it.z = round(a[1]); it.rotation = rotation; delete it.length;
+    it.points = points.slice(1).map(([x, z]) => { const dx = x - it.x, dz = z - it.z; return [round(dx * Math.sin(r) + dz * Math.cos(r)), round(dx * Math.cos(r) - dz * Math.sin(r))]; });
+    return it;
+  }
+  const spaced = l => l.filter((p, i) => !i || Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) >= 4);
+  // The end of a pipe that is near: [its number, is it the lower end, the place].
+  function endNear(p, not = []) {
+    let best = null, near = cam.flat ? Math.max(8, cam.span / 60) : 8;
+    doc.items.forEach((it, i) => {
+      if (it.kind !== "halfpipe" || not.includes(i)) return;
+      const l = bendsOf(it);
+      for (const [q, last] of [[l[0], false], [l[l.length - 1], true]]) { const d = Math.hypot(q[0] - p.x, q[1] - p.z); if (d < near) { near = d; best = [i, last, q]; } }
+    });
+    return best;
+  }
+  // The pipe a drawn line makes, with those it is joined to at its ends.
+  function pipeOf(l) {
+    const [from, to] = bends || [];
+    let all = l.slice(), like = null;
+    for (const [end, front] of [[from, true], [to, false]]) if (end) {
+      const it = doc.items[end[0]], own = bendsOf(it); like ||= it;
+      if (front) all = [...(end[1] ? own : own.reverse()), ...all.slice(1)]; else all = [...all.slice(0, -1), ...(end[1] ? own.reverse() : own)];
+    }
+    all = spaced(all); if (all.length < 2) return null;
+    const a = all[0], b = all[all.length - 1];
+    if ((snow.height(...a) ?? 0) < (snow.height(...b) ?? 0)) all.reverse();          // it is ridden downhill
+    const it = { kind: "halfpipe", ...(like ? { ...like } : { width: limit($("pipeWidth").valueAsNumber || 16, 8, 40), height: limit($("pipeHeight").valueAsNumber || 4, 1, 8) }) };
+    return lay(it, all);
+  }
+  function drawPipe(p) {
+    if (!p) return;
+    if (!line.length) { const end = endNear(p); bends = [end, null]; line = [end ? end[2].slice() : [p.x, p.z]]; }
+    else {
+      const last = line[line.length - 1];
+      if (Math.hypot(last[0] - p.x, last[1] - p.z) < 4) { if (line.length > 1) endPipe(); return; }        // on the last one again
+      const end = endNear(p, bends[0] ? [bends[0][0]] : []);
+      if (end) { line.push(end[2].slice()); bends[1] = end; endPipe(); return; }
+      line.push([p.x, p.z]);
+    }
+    pipeHelp(); drawMarks(); draw();
+  }
+  function endPipe() {
+    const it = pipeOf(line), out = (bends || []).filter(Boolean).map(e => e[0]); line = []; bends = null;
+    if (!it) { use(null); return; }
+    change(() => { doc.items = doc.items.filter((_, i) => !out.includes(i)); doc.items.push(it); fell([it]); });
+    use(null); selected = doc.items.length - 1; group.lead = -1; show();
+  }
+  function pipeHelp() {
+    $("pipeSays").textContent = !line.length ? "Click where it starts. At the end of another half-pipe it goes on from that one." : line.length === 1 ? "Click the next points it follows." : "Click on, or click the last point again (or press Enter) to end it there. The end of another half-pipe links the two. Red: too sharp a turn.";
+  }
+  // Which point of the picked pipe is under the mouse.
+  function bendAt(p) {
+    const it = isMark() || chosen().length !== 1 ? null : doc.items[selected]; if (!it || it.kind !== "halfpipe") return -1;
+    let best = -1, near = cam.flat ? Math.max(2.5, cam.span / 90) : Math.max(2.5, cam.dist / 45);
+    bendsOf(it).forEach(([x, z], k) => { const d = Math.hypot(x - p.x, z - p.z); if (d < near) { near = d; best = k; } });
+    return best;
+  }
 
   function addGroup(g, p) {
     const items = R.put(g, p.x, p.z, snow.downhill(p.x, p.z)).filter(it => land || !M.OWN_GROUND.includes(it.kind));
@@ -471,21 +570,24 @@
     const list = $("list"), some = chosen(); list.textContent = "";
     doc.items.forEach((it, i) => {
       const li = document.createElement("li"), b = document.createElement("button");
-      b.textContent = `${i + 1}. ${NAMES[it.kind]}`; b.className = some.includes(i) ? "on" : "";
+      if (M.GRADED[it.kind]) { const d = document.createElement("span"); d.className = "dot"; d.style.setProperty("--c", DYE[M.grade(it)]); b.append(d); }
+      b.append(`${i + 1}. ${NAMES[it.kind]}`); b.className = some.includes(i) ? "on" : "";
       b.onclick = e => { if (e.ctrlKey || e.metaKey) { both(i); show(); } else { selected = i; group.lead = -1; show(); goTo(it); } };
       li.append(b); list.append(li);
     });
-    $("budget").textContent = doc.items.length ? `${doc.items.length} placed, ${Math.ceil(built.corners / M.MAX_CORNERS * 100)}% of what fits.` : "Nothing yet.";
+    $("budget").textContent = doc.items.length ? `${doc.items.length} placed, ${Math.ceil(Math.max(built.corners / M.MAX_CORNERS, built.ride / M.MAX_RIDE) * 100)}% of what fits.` : "Nothing yet.";
     const it = isMark() || some.length > 1 ? null : doc.items[selected];
     showLand();
     $("groupBox").hidden = some.length < 2; $("groupTitle").textContent = `${some.length} things picked`;
     $("itemBox").hidden = !it;
     if (it) {
       $("itemTitle").textContent = `${selected + 1}. ${NAMES[it.kind]}`;
-      const box = $("fields");
+      const box = $("fields"), graded = !!M.GRADED[it.kind]; $("gradeText").hidden = !graded; $("bendHint").hidden = it.kind !== "halfpipe";
+      if (graded) { const d = document.createElement("span"); d.className = "dot"; d.style.setProperty("--c", DYE[M.grade(it)]); $("gradeText").replaceChildren(d, `${M.grade(it)}: the lip is ${Math.round(M.steepness(it))}° steep, ${M.size(it, "height").toFixed(1)} m high.`); }
       if (fieldsFor !== it || !box.contains(document.activeElement)) {
         fieldsFor = it; box.textContent = "";
         for (const [k, [lo, hi]] of Object.entries(M.KINDS[it.kind])) {
+          if (k === "length" && it.points) continue;
           if (M.WHOLE.includes(k)) choice(box, SIZES[k], CHOICES[it.kind === "banner" ? k === "style" ? "banner" : k : it.kind], M.size(it, k), v => { it[k] = v; });
           else field(box, SIZES[k], M.size(it, k), lo, hi, k === "curve" ? 0.05 : 0.1, v => { it[k] = v; });
         }
@@ -506,7 +608,7 @@
     const c = $("side"), k = window.devicePixelRatio || 1, w = c.width = c.clientWidth * k, h = c.height = c.clientHeight * k, g = c.getContext("2d");
     if (!snow || !w) return;
     const css = getComputedStyle(document.documentElement), r = (it.rotation || 0) * Math.PI / 180, kinds = M.KINDS[it.kind];
-    const len = kinds.length ? M.size(it, "length") : it.kind === "quarter" ? M.size(it, "height") * 1.3 : 6, from = -Math.max(15, len * 0.4), to = len + Math.max(30, len * 0.8);
+    const len = it.points ? Math.max(...it.points.map(p => p[0])) : kinds.length ? M.size(it, "length") : it.kind === "quarter" ? M.size(it, "height") * 1.3 : 6, from = -Math.max(15, len * 0.4), to = len + Math.max(30, len * 0.8);
     const s = new M.Shapes(snow); try { s.add(1, it); } catch { return; }
     const line = [], top = [], N = 160;
     for (let i = 0; i <= N; i++) {
@@ -607,7 +709,10 @@
     if (!snow) return;
     canvas.focus(); canvas.setPointerCapture(e.pointerId);
     const p = under(e);
+    if (tool === "pipe" && e.button === 0) { drawPipe(p); return; }
     if (land && tool !== null && tool !== "area" && e.button === 0) { mark(p, e); return; }
+    const bend = p && e.button === 0 && !e.shiftKey && !e.ctrlKey ? bendAt(p) : -1;
+    if (bend >= 0) { drag = { x: e.clientX, y: e.clientY, item: -1, bend, p, first: true, far: 0 }; return; }
     if (placing && e.button === 0) { if (p) { if (placing.items) addGroup(placing, p); else add(placing, p); if (!e.shiftKey) pick(null); } return; }
     if (tool === "area" && e.button === 0) { const q = under(e, true); if (q) area = [q.x, q.z, q.x, q.z]; return; }
     const hit = p && e.button === 0 && !e.shiftKey ? itemAt(p) : -1, some = Array.isArray(hit) || hit >= 0;
@@ -622,12 +727,15 @@
     $("where").textContent = p ? `x ${p.x.toFixed(1)}  z ${p.z.toFixed(1)}  height ${p.y.toFixed(1)} m` + (land ? `  ${Math.round(Math.atan(Math.hypot(...land.slope(p.x, p.z))) * 180 / Math.PI)}°  ${G.SURFACES[land.surface(p.x, p.z)].toLowerCase()}` : "") : "outside the slope";
     canvas.style.cursor = placing || tool !== null ? "crosshair" : p && String(itemAt(p)) !== "-1" ? "move" : "grab";
     if (area) { const q = under(e, true); if (q) { area[2] = q.x; area[3] = q.z; } drawMarks(); draw(); return; }
+    if (tool === "pipe") { drawMarks(); draw(); }
     if (land && (painting() || tool === "run")) { if (tool === "run") drawMarks(); draw(); }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.far += Math.abs(dx) + Math.abs(dy);
     if (drag.far < 4) return;
     drag.x = e.clientX; drag.y = e.clientY;
-    if (drag.item !== -1) {
+    if (drag.bend >= 0) {
+      if (p) { const it = picked(), l = bendsOf(it); l[drag.bend] = [p.x, p.z]; if (l.every((q, i) => !i || Math.hypot(q[0] - l[i - 1][0], q[1] - l[i - 1][1]) >= 4)) { change(() => lay(it, l), !drag.first); drag.first = false; } }
+    } else if (drag.item !== -1) {
       if (p && drag.p) { const it = picked(); if (!it) return; const a = drag.p; change(() => { for (const q of several() || [it]) { q.x = round(q.x + p.x - a.x); q.z = round(q.z + p.z - a.z); } }, !drag.first); drag.first = false; }
       drag.p = p || drag.p;
     } else if (cam.flat) {
@@ -695,8 +803,8 @@
       e.preventDefault(); const { r, u } = across(), d = e.shiftKey ? 5 : 0.5;
       change(() => { for (const q of several() || [it]) { q.x = round(q.x + d * (arrow[0] * u[0] + arrow[1] * r[0])); q.z = round(q.z + d * (arrow[0] * u[1] + arrow[1] * r[1])); } }, wheeling("nudge"));
     }
-    else if (k === "enter" && line.length > 1) endRun();
-    else if (k === "escape") { if (line.length) { line = []; drawMarks(); draw(); } else { pick(null); use(null); } }
+    else if (k === "enter" && line.length > 1) { if (tool === "pipe") endPipe(); else endRun(); }
+    else if (k === "escape") { if (line.length) { line = []; bends = null; pipeHelp(); drawMarks(); draw(); } else { pick(null); use(null); } }
     else if (land && (k === "[" || k === "]")) { brush.radius = Math.round(limit(brush.radius * (k === "]" ? 1.15 : 1 / 1.15), 3, 200)); showBrush(); draw(); }
     else if (land && k === "g") $("steep").click();
     else if (land && k === "t") $("noTrees").click();
@@ -713,16 +821,17 @@
   const painting = () => typeof tool === "number" || forTrees() || (tool !== null && tool in G.BRUSHES);
   let stroke = null;
   function use(t) {
-    tool = t; line = [];
+    tool = t; line = []; bends = null; $("pipeBox").hidden = t !== "pipe"; pipeHelp();
     if (t !== null) { placing = null; showGroups(); document.querySelectorAll("#palette button, #scenery button").forEach(b => b.classList.remove("on")); if (selected !== -1) { selected = -1; show(); } }
     document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === String(t)));
     $("brushBox").classList.toggle("off", !painting()); $("runBox").hidden = t !== "run"; $("strengthBox").classList.toggle("off", typeof t === "number" || t === "tree out"); $("treeBox").hidden = !forTrees() || t === "tree out"; showBrush();
     $("toolHint").textContent = t === null ? "Pick a tool, then use the left mouse button. The right button turns the view."
       : t === "level" ? "Pulls the snow to the height where you press." : t === "even" ? "Pulls the snow to the slope where you press: for long, clean runs."
       : t === "widen" ? "Pushes sides outward: a ridge or a gully gets broader." : t === "tree out" ? "Takes away the trees you paint over." : forTrees() ? "Hold and move: plants trees where there is room. Ctrl and wheel: size. Shift and wheel: density."
+      : t === "pipe" ? "Draw it with clicks from the top down."
       : t === "run" ? "Click a line down the hill. Double-click or Enter makes the run, Escape leaves it."
       : painting() ? "Ctrl and wheel: size. Shift and wheel: strength." : "Click where it goes.";
-    if (land) drawMarks(); draw();
+    if (snow) drawMarks(); draw();
   }
   function showBrush() {
     $("radius").value = brush.radius; $("radiusText").textContent = `${brush.radius} m`; const s = forTrees() ? tree.density : brush.strength; $("strength").value = s; $("strengthText").textContent = `${Math.round(s * 100)}%`;
@@ -785,6 +894,7 @@
   // Circles over a thing, with room to get on it and off it.
   function room(it) {
     const k = M.KINDS[it.kind], len = k.length ? M.size(it, "length") : 0, r = (k.width ? M.size(it, "width") / 2 : it.kind === "lift" ? 5 : k.scale ? 3 * M.size(it, "scale") : 2) + 4, off = M.TILTED.includes(it.kind) && !M.FOOT[it.kind] ? 12 : 0, out = [];
+    if (it.points) return M.pipeLine(it)[0].map(([x, z]) => [x, z, r + 1.4 * M.size(it, "height")]);
     for (let s = -off; s <= len + off; s += 4) out.push([...turned(it, s, 0), r]);
     return out;
   }
@@ -848,7 +958,7 @@
     }
     landPictures(piece.rect); use(null); show();
   }
-  canvas.addEventListener("dblclick", () => { if (tool === "run" && line.length > 1) endRun(); });
+  canvas.addEventListener("dblclick", () => { if (tool === "pipe" && line.length > 1) endPipe(); else if (tool === "run" && line.length > 1) endRun(); });
   $("dropRun").onclick = () => change(() => { doc.runs.pop(); });
   $("rockSteep").onclick = () => { remember(land.cut([0, 0, land.cols, land.rows])); G.rockSteep(land, 38); landPictures(null); show(); };
   $("steep").onclick = () => { steepness = !steepness; $("steep").classList.toggle("on", steepness); $("legend").hidden = !steepness; draw(); };
@@ -1068,6 +1178,17 @@
     const b = document.createElement("button"); b.textContent = NAMES[kind]; b.dataset.kind = kind; if (M.OWN_GROUND.includes(kind)) b.className = "forBlank";
     b.onclick = () => pick(placing === kind ? null : kind); $(M.TILTED.includes(kind) && !M.FOOT[kind] ? "palette" : "scenery").append(b);
   }
+  button("palette", "Draw a pipe", "pipe");
+  // The grade of new jumps, and of the ones that are picked.
+  for (const [name] of M.GRADES) {
+    const b = document.createElement("button"); b.textContent = name; b.style.setProperty("--c", DYE[name]); b.dataset.grade = name; $("grades").append(b);
+    b.onclick = () => {
+      hard = name; showGrade(); const some = chosen().map(i => doc.items[i]).filter(it => M.GRADED[it.kind]);
+      if (some.length) { fieldsFor = null; change(() => { for (const it of some) { Object.assign(it, M.GRADED[it.kind][name]); delete it.pitch; } }); }
+    };
+  }
+  function showGrade() { document.querySelectorAll("[data-grade]").forEach(b => { b.classList.toggle("on", b.dataset.grade === hard); b.setAttribute("aria-pressed", b.dataset.grade === hard); }); }
+  showGrade();
   for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
     M.RANKS.forEach(r => field($(id), r[0].toUpperCase() + r.slice(1), doc[key][r], 1, 10000000, 1, v => { doc[key][r] = v; }));
   for (const k of ["name", "creator", "credit"]) $(k).addEventListener("input", () => change(() => { doc[k] = $(k).value; }));

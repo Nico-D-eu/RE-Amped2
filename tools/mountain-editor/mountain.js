@@ -13,8 +13,8 @@ const Mountain = (() => {
   const LEVELS = ["ML1", "ML2", "LX1", "LX2", "BR2", "BR4", "BK1", "AU2", "HD2", "NZ1"];
   const LATER = ["BR1", "BR3", "BK2", "AU1", "HD1"];       // events and lessons: no pro and photo scores
   const RANKS = ["low", "medium", "high"];
-  const MAX_ITEMS = 300, MAX_BYTES = 1024 * 1024, SUNK = 0.04, MAX_CORNERS = 65535;
-  const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.25;
+  const MAX_ITEMS = 300, MAX_BYTES = 1024 * 1024, SUNK = 0.04, MAX_CORNERS = 65535, MAX_RIDE = 20000;
+  const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.08;
   // smallest, largest, default
   const KINDS = {
     jump: { length: [3, 40, 12], width: [2, 40, 8], height: [0.5, 12, 3], curve: [0, 1, 0.5] },
@@ -43,8 +43,45 @@ const Mountain = (() => {
   const OWN_GROUND = ["lift", "lamp"];
   const WHOLE = ["style", "colour"];           // a choice, not a size
   const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
+  const MAX_BENDS = 40, MAX_PIPE = 600;       // points of a half-pipe's line, and its metres
+  const DEEP = 0.08, LINE = 0.3, DECK = 1.5;  // the foot of piled snow under the snow around; a dyed line; behind a quarter-pipe
+  // How hard a jump is, as on a trail sign: the steepest its lip may be, in
+  // degrees over the slope, and the highest it may stand, in metres.
+  const GRADES = [["Green", 14, 1.2], ["Blue", 22, 2.2], ["Red", 30, 3.6], ["Black", 90, 99]];
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const size = (it, key) => has(it, key) ? it[key] : KINDS[it.kind][key][2];
+
+  function steepness(it) {              // the angle of a jump's lip over the slope, in degrees
+    const h = size(it, "height"), rise = it.kind === "jump" ? h / size(it, "length") * (1 + size(it, "curve")) : 1.6 * h / ((size(it, "length") - size(it, "top")) / 2);
+    return Math.atan(rise) * 180 / Math.PI + (it.pitch || 0);
+  }
+  function grade(it) { const a = Math.round(steepness(it) * 1e6) / 1e6, h = size(it, "height"); return GRADES.find(([, steep, high]) => a <= steep && h <= high)[0]; }
+  // What a jump of each grade measures when it is placed as one.
+  const GRADED = { jump: { Green: { length: 7, width: 8, height: 1.1, curve: 0.4 }, Blue: { length: 9, width: 8, height: 2, curve: 0.6 }, Red: { length: 10, width: 9, height: 3, curve: 0.7 }, Black: { length: 11, width: 10, height: 4.5, curve: 0.8 } },
+    tabletop: { Green: { length: 19, width: 8, height: 1, top: 5 }, Blue: { length: 27, width: 9, height: 2, top: 9 }, Red: { length: 34, width: 10, height: 3.2, top: 14 }, Black: { length: 42, width: 12, height: 4.5, top: 20 } } };
+  function lip(points, colour) {        // the dyed end of an outline
+    const [[s0, h0], [s1, h1]] = points.slice(-2), s = Math.max(s0, s1 - LINE);
+    return [s, h0 + (h1 - h0) * (s - s0) / (s1 - s0), s1, h1, colour];
+  }
+  const eased = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+  // A half-pipe's middle on the level, about every 4 m, and the way to the
+  // right of it at each.
+  function pipeLine(it) {
+    const r = (it.rotation || 0) * Math.PI / 180, fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r);
+    const line = G.curve([[0, 0], ...(it.points || [[size(it, "length"), 0]])]).map(([s, t]) => [it.x + s * fx + t * rx, it.z + s * fz + t * rz]);
+    const rights = line.map((_, k) => { const a = line[Math.max(k - 1, 0)], b = line[Math.min(k + 1, line.length - 1)], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; return [(b[1] - a[1]) / d, 0, -(b[0] - a[0]) / d]; });
+    return [line, rights];
+  }
+  function pipeProblems(it, what, out) {
+    const [line, rights] = pipeLine(it), least = KINDS.halfpipe.length[0], far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const steps = it.points.map((p, k) => far(p, k ? it.points[k - 1] : [0, 0])), total = line.reduce((n, p, k) => k ? n + far(p, line[k - 1]) : 0, 0);
+    if (Math.min(...steps) < 4) out.push(what + ": points of its line are closer than 4 m");
+    else if (!(total >= least && total <= MAX_PIPE)) out.push(`${what}: its line has to be ${least} to ${MAX_PIPE} m long`);
+    else for (let k = 0; k + 1 < line.length; k++) {
+      const [ax, , az] = rights[k], [bx, , bz] = rights[k + 1], turn = Math.atan2(Math.abs(ax * bz - az * bx), ax * bx + az * bz);
+      if (turn * (size(it, "width") / 2 + 2) > far(line[k], line[k + 1]) + 1e-6) { out.push(what + ": it turns too sharply for its width"); break; }
+    }
+  }
 
   function problems(m, anywhere) {     // anywhere: a saved group, not on a mountain yet
     const out = [];
@@ -90,7 +127,7 @@ const Mountain = (() => {
     m.items.forEach((it, i) => {
       if (!table(it) || typeof it.kind !== "string" || !has(KINDS, it.kind)) { out.push(`item ${i + 1} is of an unknown kind`); return; }
       const what = `item ${i + 1} (${it.kind})`, sizes = KINDS[it.kind];
-      only(it, ["kind", "x", "z", "rotation", "lift", ...(TILTED.includes(it.kind) ? ["pitch"] : []), ...Object.keys(sizes)], what);
+      only(it, ["kind", "x", "z", "rotation", "lift", ...(TILTED.includes(it.kind) ? ["pitch"] : []), ...(it.kind === "halfpipe" ? ["points"] : []), ...Object.keys(sizes)], what);
       number(it.x, -10000, 10000, what + ": x");
       number(it.z, -10000, 10000, what + ": z");
       number(has(it, "rotation") ? it.rotation : 0, -360, 360, what + ": rotation");
@@ -102,6 +139,15 @@ const Mountain = (() => {
       }
       if (it.kind === "tabletop" && size(it, "top") > size(it, "length") - 4) out.push(what + ": the top has to leave 4 m for the way up and down");
       if (it.kind === "halfpipe" && size(it, "width") < 2 * size(it, "height") + 1) out.push(what + ": too narrow for walls that high");
+      if (it.kind === "halfpipe" && has(it, "points")) {
+        const p = it.points;
+        if (!Array.isArray(p) || !p.length || p.length > MAX_BENDS || !p.every(q => Array.isArray(q) && q.length === 2)) out.push(`${what}: its line has to be 1 to ${MAX_BENDS} points`);
+        else {
+          for (const v of p.flat()) number(v, -1000, 1000, what + ": a point of its line");
+          if (has(it, "length")) out.push(what + ": it has a length and a line");
+          if (!out.length) pipeProblems(it, what, out);
+        }
+      }
     });
     if (m.items.filter(it => table(it) && it.kind === "lift").length > MAX_LIFTS) out.push(`there are more than ${MAX_LIFTS} lifts`);
     for (const kind of OWN_GROUND) if (!own && !anywhere && m.items.some(it => table(it) && it.kind === kind)) out.push(`a ${kind} needs a mountain with its own ground`);      // they take the place of the level's own
@@ -294,7 +340,7 @@ const Mountain = (() => {
   }
 
   class Shapes {
-    constructor(snow) { this.snow = snow; this.solid = []; this.show = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; this.lamps = []; }
+    constructor(snow) { this.snow = snow; this.solid = []; this.show = []; this.piled = []; this.ride = []; this.rails = []; this.objects = []; this.lifts = []; this.lamps = []; }
     quad(a, b, c, d, tile, ride, out = [0, 1, 0], solid = null) {
       for (let t of [[a, b, c], [a, c, d]]) {
         const u = [0, 1, 2].map(k => t[1][k] - t[0][k]), v = [0, 1, 2].map(k => t[2][k] - t[0][k]);
@@ -335,75 +381,120 @@ const Mountain = (() => {
       const ground = (s, t) => { const [x, z] = pt(s, t), h = this.snow.height(x, z); return [x, (h === null ? base : h) - 0.5, z]; };
       return [at, ground, length, half];
     }
-    profile(at, ground, points, half, tile, lips = []) {
-      const painted = lips.map(e => [e - EDGE, e]);
-      for (const [p] of painted)
-        for (let k = 0; k + 1 < points.length; k++) {
-          const [s0, h0] = points[k], [s1, h1] = points[k + 1];
-          if (s0 + 1e-6 < p && p < s1 - 1e-6) { points = [...points.slice(0, k + 1), [p, h0 + (h1 - h0) * (p - s0) / (s1 - s0)], ...points.slice(k + 1)]; break; }
-        }
-      const inner = lips.length ? half - EDGE : half, cols = Math.max(1, Math.ceil(inner * 2 / 6));
-      let ts = Array.from({ length: cols + 1 }, (_, k) => -inner + 2 * inner * k / cols);
-      if (lips.length) ts = [-half, ...ts, half];
-      for (let i = 0; i + 1 < points.length; i++) {
-        const [s0, h0] = points[i], [s1, h1] = points[i + 1];
-        if (!(s1 > s0)) continue;
-        const band = painted.some(([p, e]) => p - 1e-6 <= s0 && s1 <= e + 1e-6);
-        for (let k = 0; k + 1 < ts.length; k++) {
-          const edge = lips.length && (k === 0 || k === ts.length - 2);
-          this.quad(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), band || edge ? MARK : tile, true);
-        }
-        for (const [t, out] of [[-half, this.left], [half, this.right]]) this.wall(ground(s0, t), ground(s1, t), at(s1, t, h1), at(s0, t, h0), tile, out);
+    slab(at, ground, length, half, h) {         // a box: planks between two steel edges
+      const ts = [-half, EDGE - half, half - EDGE, half];
+      for (let i = 0; i < 2; i++) {
+        const s0 = length * i / 2, s1 = length * (i + 1) / 2;
+        for (let k = 0; k < 3; k++) this.quad(at(s0, ts[k], h), at(s1, ts[k], h), at(s1, ts[k + 1], h), at(s0, ts[k + 1], h), k === 1 ? WOOD : METAL, true);
+        for (const [t, out] of [[-half, this.left], [half, this.right]]) this.wall(ground(s0, t), ground(s1, t), at(s1, t, h), at(s0, t, h), WOOD, out);
       }
-      for (const [[s, h], out] of [[points[0], this.back], [points[points.length - 1], this.ahead]])
-        if (h > 0.05) for (let k = 0; k + 1 < ts.length; k++) this.wall(ground(s, ts[k]), ground(s, ts[k + 1]), at(s, ts[k + 1], h), at(s, ts[k], h), tile, out);
+      for (const [s, out] of [[0, this.back], [length, this.ahead]]) this.wall(ground(s, -half), ground(s, half), at(s, half, h), at(s, -half, h), WOOD, out);
     }
-    follow(at, bowl, length, rows) {
-      let lift = [];
-      for (let k = 0; k <= rows; k++) {
-        let most = -1e9;
-        for (const [t, h] of bowl) { const [x, y, z] = at(length * k / rows, t, h), g = this.snow.height(x, z); if (g !== null) most = Math.max(most, g - y); }
-        lift.push(most > -1e9 ? most : 0);
+    // Snow that is piled up: it slopes down to the snow around on every side,
+    // and is drawn as a part of the slope.
+    high(x, z, y) { const h = this.snow.height(x, z); return h === null ? y : h; }
+    down(p, out, times, least = 0.5) {  // how far from p the snow around is met, on a slope that falls a metre in `times`
+      let d = least;
+      for (let i = 0; i < 8; i++) d = Math.min(40, Math.max(least, times * (p[1] - this.high(p[0] + out[0] * d, p[2] + out[2] * d, p[1]))));
+      return d;
+    }
+    bank(p, out) {                      // down the side of a pile from its edge, rounded at the top and at the foot
+      const d = this.down(p, out, 1.4), foot = this.high(p[0] + out[0] * d, p[2] + out[2] * d, p[1]) - DEEP;
+      return [0.3, 0.65, 1].map(q => [p[0] + out[0] * d * q, p[1] + (foot - p[1]) * q * q * (3 - 2 * q), p[2] + out[2] * d * q]);
+    }
+    foot(row, out, times = 2) {         // where a pile that ends at `row` meets the snow, towards `out`
+      const d = Math.max(...row.map(p => this.down(p, out, times)));
+      return row.map(p => { const x = p[0] + out[0] * d, z = p[2] + out[2] * d; return [x, this.high(x, z, p[1]) - DEEP, z]; });
+    }
+    pile(rows, rights) {                // rows of points from left to right, with banks on both sides
+      this.sheet(rows.map((row, k) => { const [rx, , rz] = rights[k]; return [...this.bank(row[0], [-rx, 0, -rz]).reverse(), ...row, ...this.bank(row[row.length - 1], [rx, 0, rz])]; }));
+    }
+    sheet(grid) {                       // a smooth surface through rows of points, to ride and to see
+      const wide = grid[0].length, flat = grid.flat(), sums = flat.map(() => [0, 0, 0]), tris = [];
+      for (let i = 0; i + 1 < grid.length; i++) for (let k = 0; k + 1 < wide; k++) {
+        const a = i * wide + k, b = a + wide, c = b + 1, d = a + 1;
+        for (let t of [[a, b, c], [a, c, d]]) {
+          const [p, q, r] = t.map(v => flat[v]), u = [0, 1, 2].map(j => q[j] - p[j]), v = [0, 1, 2].map(j => r[j] - p[j]);
+          let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          if (n[0] * n[0] + n[1] * n[1] + n[2] * n[2] < 1e-10) continue;
+          if (n[1] < 0) { t = [t[0], t[2], t[1]]; n = n.map(w => -w); }
+          for (const w of t) for (let j = 0; j < 3; j++) sums[w][j] += n[j];
+          tris.push(t);
+        }
       }
-      for (let i = 0; i < 4; i++) lift = lift.map((v, k) => Math.max(v, (lift[Math.max(k - 1, 0)] + lift[Math.min(k + 1, rows)]) / 2));
-      return lift;
+      const normals = sums.map((n, q) => {              // what lies in the snow is lit as the snow there is
+        const [x, y, z] = flat[q], h = this.snow.height(x, z);
+        if (h !== null && y < h - DEEP / 2) n = [this.high(x - 1, z, y) - this.high(x + 1, z, y), 2, this.high(x, z - 1, y) - this.high(x, z + 1, y)];
+        const l = Math.hypot(...n) || 1; return n.map(v => v / l);
+      });
+      for (const t of tris) { const tri = t.map(q => flat[q]); this.piled.push([tri, t.map(q => normals[q])]); this.ride.push(tri); }
+    }
+    dye(a, b, c, d, colour) { this.quad(...[a, b, c, d].map(([x, y, z]) => [x, y + 0.03, z]), colour); }       // a line sprayed on the snow
+    across(half) { const cols = Math.max(2, Math.ceil(half / 3)); return Array.from({ length: cols + 1 }, (_, k) => -half + 2 * half * k / cols); }
+    heap(at, half, parts, dyed = [], ends = [true, true]) {      // a pile with one outline, `parts` of [s, h] that meet in an edge
+      const ts = this.across(half);
+      parts.forEach((part, n) => {
+        const rows = part.map(([s, h]) => ts.map(t => at(s, t, h)));
+        if (n === 0 && ends[0]) rows.unshift(this.foot(rows[0], this.back));
+        if (n === parts.length - 1 && ends[1]) rows.push(this.foot(rows[rows.length - 1], this.ahead));
+        this.pile(rows, rows.map(() => this.right));
+      });
+      for (const [s0, h0, s1, h1, colour] of dyed) for (let k = 0; k + 1 < ts.length; k++) this.dye(at(s0, ts[k], h0), at(s1, ts[k], h1), at(s1, ts[k + 1], h1), at(s0, ts[k + 1], h0), colour);
+    }
+    behind(at, half, s, h) {            // the steep back of a jump, from its lip down to the snow
+      const lip = this.across(half).map(t => at(s, t, h)), end = this.foot(lip, this.ahead, 1);
+      const rows = [0, 0.3, 0.65, 1].map(q => lip.map((p, i) => p.map((a, j) => a + (end[i][j] - a) * (j === 1 ? 1 - (1 - q) ** 2 : q))));
+      this.pile(rows, rows.map(() => this.right));
+    }
+    // A half-pipe along a line. Its walls rise out of the snow at the start and
+    // go down in it at the end.
+    pipe(n, it) {
+      const h = size(it, "height"), half = size(it, "width") / 2, [line, rights] = pipeLine(it), count = line.length, S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
+      const fars = [0]; for (let k = 1; k < count; k++) fars.push(fars[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
+      if (line.some(([x, z]) => this.snow.height(x, z) === null)) throw new Error(`item ${n} (halfpipe) stands outside the slope`);
+      const smooth = v => v.map((q, k) => (v[Math.max(k - 1, 0)] + 2 * q + v[Math.min(k + 1, count - 1)]) / 4), rise = Math.tan((it.pitch || 0) * Math.PI / 180), total = fars[count - 1];
+      let base = line.map(([x, z], k) => this.snow.height(x, z) - SUNK + (it.lift || 0) + rise * fars[k]);
+      let tilt = line.map(([x, z], k) => { const y = this.snow.height(x, z), [rx, , rz] = rights[k]; return (this.high(x + rx * half, z + rz * half, y) - this.high(x - rx * half, z - rz * half, y)) / (2 * half); });
+      for (let i = 0; i < 3; i++) { base = smooth(base); tilt = smooth(tilt); }
+      const wall = Math.min(h * 1.2, half - 0.5), ramp = Math.min(2.5 * h + 2, total * 0.4);
+      const bowl = [6, 5, 4, 3, 2, 1, 0].map(k => [-half + wall * (1 - Math.sin(1.3 * k / 6) / S13), (1 - Math.cos(1.3 * k / 6)) / C13]);
+      bowl.push(...bowl.map(([t, y]) => [-t, y]).reverse());
+      let rows = line.map(([x, z], k) => { const [rx, , rz] = rights[k], tall = h * Math.min(eased(fars[k] / ramp), eased((total - fars[k]) / ramp)); return bowl.map(([t, u]) => [x + rx * t, base[k] + tilt[k] * t + tall * u, z + rz * t]); });
+      let lift = rows.map(row => Math.max(0, ...row.map(p => this.high(p[0], p[2], -1e9) - SUNK - p[1])));
+      for (let i = 0; i < 4; i++) lift = lift.map((v, k) => Math.max(v, (lift[Math.max(k - 1, 0)] + lift[Math.min(k + 1, count - 1)]) / 2));      // no steps in it, and never under the snow
+      rows = rows.map((row, k) => row.map(([x, y, z]) => [x, y + lift[k], z]));
+      const [first, last] = [rights[0], rights[count - 1]].map(r => [r[2], 0, -r[0]]);       // against the ride
+      rows = [this.foot(rows[0], first), ...rows, this.foot(rows[rows.length - 1], last.map(v => -v))];
+      const ways = [rights[0], ...rights, rights[count - 1]];
+      this.sheet(rows);
+      for (const side of [0, bowl.length - 1]) {
+        this.sheet(rows.map((row, k) => { const [rx, , rz] = ways[k], out = side ? [rx, 0, rz] : [-rx, 0, -rz]; return [row[side], ...this.bank(row[side], out)]; }));
+        for (let k = 1; k + 2 < rows.length; k++) {
+          const p = rows[k][side], q = rows[k + 1][side], w = side ? 0.25 : -0.25, [ax, , az] = ways[k], [bx, , bz] = ways[k + 1];
+          this.dye(p, q, [q[0] + bx * w, q[1], q[2] + bz * w], [p[0] + ax * w, p[1], p[2] + az * w], "Blue");
+        }
+      }
     }
     add(n, it) {
+      if (it.kind === "halfpipe") { this.pipe(n, it); return; }
       const [at, ground, length, half] = this.place(n, it), h = KINDS[it.kind].height ? size(it, "height") : 0, S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
       const steps = (c, f) => Array.from({ length: c + 1 }, (_, k) => f(k / c));
       if (it.kind === "jump") {
-        const c = size(it, "curve");
-        this.profile(at, ground, steps(8, u => [length * u, h * ((1 - c) * u + c * u * u)]), half, SNOW, [length]);
+        const c = size(it, "curve"), pts = steps(6, u => [length * u, h * ((1 - c) * u + c * u * u)]);
+        this.heap(at, half, [pts], [lip(pts, grade(it))], [true, false]);
+        this.behind(at, half, length, h);
       } else if (it.kind === "tabletop") {
-        const up = (length - size(it, "top")) / 2;
-        const pts = steps(6, u => [up * u, h * (0.4 * u + 0.6 * u * u)]);
-        for (const u of [1, 0.5, 0]) pts.push([length - up * u, h * u]);
-        this.profile(at, ground, pts, half, SNOW, [up]);
+        const up = (length - size(it, "top")) / 2, pts = steps(5, u => [up * u, h * (0.4 * u + 0.6 * u * u)]);
+        const deck = [[1, 1], [0.85, 0.9], [0.5, 0.5], [0.15, 0.1], [0, 0]].map(([u, v]) => [length - up * u, h * v]);
+        this.heap(at, half, [pts, [[up, h], ...deck]], [lip(pts, grade(it)), [length - up - LINE, h, length - up, h, "Blue"]]);
       } else if (it.kind === "roller") {
-        this.profile(at, ground, steps(12, u => [length * u, h * Math.sin(Math.PI * u) ** 2]), half, SNOW);
+        this.heap(at, half, [steps(10, u => [length * u, h * Math.sin(Math.PI * u) ** 2])]);
       } else if (it.kind === "quarter") {
-        this.profile(at, ground, steps(10, u => [h * 1.3 * Math.sin(1.3 * u) / S13, h * (1 - Math.cos(1.3 * u)) / C13]), half, SNOW, [length]);
+        this.heap(at, half, [steps(8, u => [h * 1.3 * Math.sin(1.3 * u) / S13, h * (1 - Math.cos(1.3 * u)) / C13]), [[length, h], [length + DECK, h]]], [[length, h, length + LINE, h, "Blue"]], [true, false]);
+        this.behind(at, half, length + DECK, h);
       } else if (it.kind === "box") {
-        this.profile(at, ground, [[0, h], [length / 2, h], [length, h]], half, WOOD);
+        this.slab(at, ground, length, half, h);
         for (const t of [-half, half]) this.rails.push([at(0, t, h), at(length, t, h)]);
-      } else if (it.kind === "halfpipe") {
-        const wall = Math.min(h * 1.2, half - 0.5);
-        const cross = steps(8, u => [-half + wall * (1 - Math.sin(1.3 * (1 - u)) / S13), h * (1 - Math.cos(1.3 * (1 - u))) / C13]);
-        cross.push(...cross.map(([t, y]) => [-t, y]).reverse());
-        const rows = Math.max(1, Math.ceil(length / 5)), lift = this.follow(at, cross, length, rows);
-        const pipe = (k, t, y) => at(length * k / rows, t, y + lift[k]);
-        for (let k = 0; k < rows; k++) {
-          const s0 = length * k / rows, s1 = length * (k + 1) / rows;
-          for (let i = 0; i + 1 < cross.length; i++) {
-            const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
-            this.quad(pipe(k, t0, h0), pipe(k + 1, t0, h0), pipe(k + 1, t1, h1), pipe(k, t1, h1), i === 0 || i === cross.length - 2 ? MARK : SNOW, true);
-          }
-          for (const [t, out] of [[-half, this.left], [half, this.right]]) this.wall(ground(s0, t), ground(s1, t), pipe(k + 1, t, h), pipe(k, t, h), SNOW, out);
-        }
-        for (const [s, k, out] of [[0, 0, this.back], [length, rows, this.ahead]]) for (let i = 0; i + 1 < cross.length; i++) {
-          const [t0, h0] = cross[i], [t1, h1] = cross[i + 1];
-          this.wall(ground(s, t0), ground(s, t1), pipe(k, t1, h1), pipe(k, t0, h0), SNOW, out);
-        }
       } else if (it.kind === "rail") {
         const e = has(it, "endHeight") ? it.endHeight : h, c = Math.max(1, Math.ceil(length / 6));
         const top = steps(c, u => at(length * u, 0, h + (e - h) * u)), r = (it.rotation || 0) * Math.PI / 180;
@@ -499,6 +590,6 @@ const Mountain = (() => {
         ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, problems, size, unzip, Terrain, readRails, Shapes, stopped };
+  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, MAX_RIDE, MAX_BENDS, MAX_PIPE, GRADES, GRADED, steepness, grade, pipeLine, problems, size, unzip, Terrain, readRails, Shapes, stopped };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;
