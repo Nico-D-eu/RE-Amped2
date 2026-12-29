@@ -405,7 +405,7 @@ WALLS = ("Timber", "Barn", "Tarred", "White")   # of a cabin, by its colour
 PLAIN = {"ClothRed": (196, 30, 36), "ClothBlue": (30, 80, 180), "ClothGreen": (28, 130, 66), "ClothYellow": (240, 184, 30),
          "Timber": (134, 88, 52), "Barn": (142, 40, 32), "Tarred": (64, 52, 46), "White": (228, 230, 232),
          "Glass": (44, 60, 80), "Stone": (128, 126, 122), "Roof": None}     # the snow on a roof is the level's
-NIGHT_ROOF = (150, 185, 255)            # but at night the light on things is brown, and only this looks like snow
+NIGHT_ROOF = (190, 203, 238)            # but at night the light on things is brown, and only this looks like snow
 EAVES, RISE, PORCH = 0.6, 0.5, 2.0      # a cabin's roof: how far out, how steep; the terrace before the door
 
 
