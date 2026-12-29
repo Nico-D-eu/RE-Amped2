@@ -430,6 +430,46 @@ static uint32_t with_new_starts(char *text, uint32_t size, const char *path)
     return size;
 }
 
+/* Goals kept before the last score goal opened the record leave a finished
+ * mountain without any score on screen. As the game writes them: an entry
+ * starts with one tab, its fields with two. Returns the text's new size. */
+static uint32_t with_records(char *text, uint32_t size)
+{
+    static const char *const goal[2] = { "\n\tHighScore3 = ", "\n\tMediaScore3 = " };
+    static const char *const record[2] = { "RecordHS", "RecordMS" };
+    int i;
+    for (i = 0; i < 2; i++) {
+        char *g = strstr(text, goal[i]), *end = g ? strstr(g, "\n\t}") : NULL, *p, own[24];
+        int done, n;
+        if (!end)
+            continue;
+        p = strstr(g, "\n\t\tState = \"Complete\"");
+        done = p && p < end;
+        p = strstr(g, "\n\t\tUnlockChallenge = ");
+        if (p && p < end && (p = strchr(p, '{')) != NULL && p[1 + strspn(p + 1, " \t\r\n")] == '}'
+            && size + sizeof own < SCRIPT_MAX) {
+            n = snprintf(own, sizeof own, "\"%s\",", record[i]);
+            memmove(p + 1 + n, p + 1, size - (uint32_t)(p + 1 - text) + 1);
+            memcpy(p + 1, own, (size_t)n);
+            size += (uint32_t)n;
+        }
+        snprintf(own, sizeof own, "\n\t%s = ", record[i]);
+        if (!done || !(g = strstr(text, own)) || !(end = strstr(g, "\n\t}"))
+            || !(p = strstr(g, "\n\t\tState = \"Locked\"")) || p > end || size + 4 >= SCRIPT_MAX)
+            continue;
+        p += strlen("\n\t\tState = \"");
+        memmove(p + 9, p + 6, size - (uint32_t)(p + 6 - text) + 1);
+        memcpy(p, "Available", 9);
+        size += 3;
+        if ((p = strstr(g, "Unlocked = false")) != NULL && p < end + 3) {
+            memmove(p + 15, p + 16, size - (uint32_t)(p + 16 - text) + 1);
+            memcpy(p + 11, "true", 4);
+            size -= 1;
+        }
+    }
+    return size;
+}
+
 int amped2_mountain_script(int what, uint32_t *va, uint32_t *size)
 {
     static uint32_t room[MTN_SCRIPTS];      /* one of each is read at a time */
@@ -445,6 +485,7 @@ int amped2_mountain_script(int what, uint32_t *va, uint32_t *size)
     if (what == MTN_PROGRESS && (*size = mountain_save_goals((char *)XBOX_PTR(room[what]), SCRIPT_MAX)) != 0) {
         *va = room[what];
         *size = with_new_starts((char *)XBOX_PTR(room[what]), *size, path);
+        *size = with_records((char *)XBOX_PTR(room[what]), *size);
         s_script_size[what] = 0;            /* the room has other text now */
         return 1;
     }

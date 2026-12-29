@@ -726,8 +726,10 @@ slope's level with these things handed to it:
   it has entries (`+0x50`), whatever its nodes were told before. The list
   outlives its screen, count and all, so the set-up mustn't fill in rows past
   the count when it is opened again (`0x00110650`).
-- An open `RecordHS`/`RecordMS` goal is shown in the place of the pro and
-  photo scores, so nothing opens them.
+- **The score panels** during a run belong to the goals that are open: with all
+  three pro (or photo) scores reached there is none, unless `RecordHS`
+  (`RecordMS`) is open, which shows the rider's own record as the target.
+  `HighScore3` (`MediaScore3`) opens it through its `UnlockChallenge`.
 
 ### Marker distance: snowmen and gaps (2026-11-06)
 

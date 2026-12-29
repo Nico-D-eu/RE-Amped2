@@ -1405,11 +1405,13 @@ def progress(script, used):
     entries = dict((m.group(1), m.group(0)) for m in
                    re.finditer(r"^  (\w+) = \{(?:[^\r\n]*\},?\r?$|.*?^  \},?\r?$)", script, re.S | re.M))
     out = ['  %s = {State = "Available", StateOnComplete = "Improve"}' % ident for ident in sorted(used)]
-    # They open nothing: an opened record goal would be shown in their place.
-    for ident in ["%s%d" % (g, n) for g in ("HighScore", "MediaScore") for n in (1, 2, 3)]:
+    # The last of the three opens the record, as on the game's own runs: it is
+    # shown in their place, and without it a finished mountain has no scores.
+    for ident, record in [("%sScore%d" % (g, n), '"Record%sS"' % g[0] if n == 3 else "")
+                          for g in ("High", "Media") for n in (1, 2, 3)]:
         out.append('  %s = {State = "Available", StateOnComplete = "Complete", ActivateWhenUnlocked = "AT_ONCE",'
-                   ' LockedByChallenge = {}, LockedByRank = 0, UnlockChallenge = {},'
-                   ' Parts = {{State = "Available", StateOnComplete = "Complete"}}}' % ident)
+                   ' LockedByChallenge = {}, LockedByRank = 0, UnlockChallenge = {%s},'
+                   ' Parts = {{State = "Available", StateOnComplete = "Complete"}}}' % (ident, record))
         entries.pop(ident, None)
     out += [e.rstrip().rstrip(",") for ident, e in entries.items() if KEPT_GOALS.match(ident)]
     return "Progress = {\n" + ",\n".join(out) + "\n}\n"
