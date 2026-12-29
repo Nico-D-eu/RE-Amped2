@@ -2,7 +2,7 @@
  * editor.js - the mountain editor's page: the view, the mouse, the panels.
  * What a mountain is and how things are shaped is in mountain.js; a blank
  * mountain's ground, its brushes and the worked-out ride are in ground.js, its
- * trees in trees.js, and things saved to be placed again in groups.js.
+ * trees in trees.js, a real mountain's heights in survey.js, and things saved to be placed again in groups.js.
  */
 "use strict";
 (() => {
@@ -462,7 +462,8 @@
   }
   function show() {
     rebuild();
-    for (const k of ["name", "creator"]) if (document.activeElement !== $(k)) $(k).value = doc[k];
+    for (const k of ["name", "creator", "credit"]) if (document.activeElement !== $(k)) $(k).value = doc[k] || "";
+    $("creditBox").hidden = !("credit" in doc);
     $("level").value = land ? "Blank mountain" : doc.level ? `${LEVEL_NAMES[doc.level] || doc.level} (${doc.level})` : "open a level file";
     for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
       $(id).querySelectorAll("input").forEach((i, n) => { if (document.activeElement !== i) i.value = doc[key][M.RANKS[n]]; });
@@ -918,6 +919,97 @@
     saved = false; $("ends").checked = true;
     if ($("newTrees").checked) { wood = { ...wood, list: T.fill(land, wood.forest, "mixed", 1, 0.5, clearOf(), T.MAX) }; show(); }
   });
+
+  // ---- a real mountain ----
+  const V = Survey, map = $("realMap"), at = { x: 0, y: 0, turn: 0, tilesX: 13, tilesZ: 3, step: 2.5 };     // at: the frame, see survey.js
+  let survey = null, view = { x: 0, y: 0, px: 4 }, seen = null, drawing = 0, busy = false, hold = null;      // view: the map's middle, metres a point
+  $("newReal").onclick = $("newReal2").onclick = () => { $("realBox").showModal(); };
+  $("realNo").onclick = () => $("realBox").close();
+  $("realBox").addEventListener("close", () => { if (!busy) { survey = seen = null; $("realPick").hidden = true; $("realHow").hidden = false; $("realMake").disabled = true; $("realSays").textContent = ""; } });
+  const failed = x => { $("realSays").textContent = x.message[0].toUpperCase() + x.message.slice(1) + "."; };
+  $("realFiles").onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ""; if (!files.length) return;
+    try {
+      const s = await V.open(files); survey = s; $("realSays").textContent = "";
+      const [x0, y0, x1, y1] = s.box; view = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, px: Math.max((x1 - x0) / map.width, (y1 - y0) / map.height) * 1.03 };
+      Object.assign(at, { x: view.x, y: view.y, turn: 0, tilesX: 13, tilesZ: 3, step: 2.5 }, await downTheHill(s, view.x, view.y));
+      $("realHow").hidden = true; $("realPick").hidden = false; $("realMake").disabled = false; $("realCredit").value = V.credit(s);
+      for (const id of ["realTrees", "realGroom"]) { $(id).disabled = !s.tops.length; $(id).checked = !!s.tops.length; }
+      if (!s.tops.length) $("realSays").textContent = "No file of the treetops, so it comes without trees.";
+      frameText(); drawMap();
+    } catch (x) { failed(x); }
+  };
+  async function downTheHill(s, x, y) {        // facing the way the hill goes there, most of all
+    let best = null;
+    for (let turn = 0; turn < 180; turn += 15) {
+      const up = await V.uphill(s, { ...at, x, y, turn }), f = V.frame(up), h = await V.heights(s, [f.to(f.W * 0.9, f.L / 2), f.to(f.W * 0.1, f.L / 2)]), drop = h[0] - h[1];
+      if (drop > (best ? best.drop : -1)) best = { drop, turn: up.turn };
+    }
+    return best ? { turn: best.turn } : {};
+  }
+  function frameText(changed) {
+    // At most 39 tiles: the side that wasn't touched gives way.
+    if (at.tilesX * at.tilesZ > G.MAX_TILES) { if (changed === "tilesZ") at.tilesX = Math.floor(G.MAX_TILES / at.tilesZ); else at.tilesZ = Math.floor(G.MAX_TILES / at.tilesX); }
+    $("realLong").value = at.tilesX; $("realWide").value = at.tilesZ; $("realStep").value = at.step; $("realTurn").value = at.turn;
+    $("realLongText").textContent = `${at.tilesX * G.TILE * at.step} m`; $("realWideText").textContent = `${at.tilesZ * G.TILE * at.step} m`; $("realStepText").textContent = `${at.step} m`; $("realTurnText").textContent = `${at.turn}°`; $("realSnowText").textContent = `${$("realSnow").value} m`;
+  }
+  const slot = (id, key) => { $(id).oninput = () => { at[key] = Number($(id).value); frameText(key); drawFrame(); }; };
+  slot("realLong", "tilesX"); slot("realWide", "tilesZ"); slot("realStep", "step"); slot("realTurn", "turn"); $("realSnow").oninput = () => frameText();
+  async function drawMap() {                    // the hills, read again for every new view; the frame at once
+    const mine = ++drawing, s = survey, v = { ...view }, w = map.width, h = map.height; drawFrame(); $("realBusy").hidden = false;
+    await new Promise(r => setTimeout(r, seen ? 120 : 0)); if (mine !== drawing || !s) return;
+    try {
+      const d = await V.draw(s, v.x - w / 2 * v.px, v.y + h / 2 * v.px, w, h, v.px); if (mine !== drawing) return;
+      const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(new ImageData(d, w, h), 0, 0);
+      seen = { c, v }; drawFrame();
+    } catch (x) { failed(x); }
+    if (mine === drawing) $("realBusy").hidden = true;
+  }
+  const onMap = ([x, y]) => [(x - view.x) / view.px + map.width / 2, (view.y - y) / view.px + map.height / 2];
+  function drawFrame() {
+    if (survey) $("realSays").textContent = survey.tops.length ? "" : "No file of the treetops, so it comes without trees.";
+    const g = map.getContext("2d"), f = V.frame(at); g.clearRect(0, 0, map.width, map.height);
+    if (seen) { const k = seen.v.px / view.px, [x, y] = onMap([seen.v.x, seen.v.y]); g.drawImage(seen.c, x - map.width / 2 * k, y - map.height / 2 * k, map.width * k, map.height * k); }
+    const path = p => { g.beginPath(); p.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q)); };
+    g.lineJoin = "round"; path(f.corners.map(onMap)); g.closePath(); g.fillStyle = "rgba(240,122,60,.13)"; g.fill();
+    for (const [c, w] of [["rgba(255,255,255,.9)", 5], ["#c9480f", 2.5]]) {
+      g.strokeStyle = c; g.lineWidth = w; path(f.corners.map(onMap)); g.closePath(); g.stroke();
+      path([[0.85, 0.5], [0.15, 0.5]].map(([a, b]) => onMap(f.to(a * f.W, b * f.L)))); g.stroke();
+      path([[0.15 + 0.12 * f.L / f.W, 0.38], [0.15, 0.5], [0.15 + 0.12 * f.L / f.W, 0.62]].map(([a, b]) => onMap(f.to(a * f.W, b * f.L)))); g.stroke();
+    }
+  }
+  const mapSpot = e => { const b = map.getBoundingClientRect(); return [view.x + ((e.clientX - b.left) / b.width - 0.5) * map.width * view.px, view.y - ((e.clientY - b.top) / b.height - 0.5) * map.height * view.px]; };
+  const inFrame = p => { const f = V.frame(at), [a, b] = f.from(...p); return a >= 0 && b >= 0 && a <= f.W && b <= f.L; };
+  map.onpointerdown = e => { if (!survey) return; const p = mapSpot(e); map.setPointerCapture(e.pointerId); hold = { p, frame: e.button === 0 && inFrame(p) }; };
+  map.onpointermove = e => {
+    if (!survey) return; const p = mapSpot(e); map.style.cursor = inFrame(p) ? "move" : "grab"; if (!hold) return;
+    const dx = p[0] - hold.p[0], dy = p[1] - hold.p[1];
+    if (hold.frame) { at.x += dx; at.y += dy; hold.p = p; drawFrame(); } else { view.x -= dx; view.y -= dy; drawMap(); }
+  };
+  map.onpointerup = map.onpointercancel = async () => {
+    const was = hold; hold = null; if (!was || !was.frame) return;
+    try { const up = await V.uphill(survey, at); if (up.turn !== at.turn) { at.turn = up.turn; frameText(); drawFrame(); } } catch { /* outside the files: making it says so */ }
+  };
+  map.addEventListener("wheel", e => {
+    e.preventDefault(); if (!survey) return; const by = e.deltaY || e.deltaX;
+    if (e.ctrlKey || e.metaKey) { at.turn = (at.turn + (by > 0 ? 2 : 358)) % 360; frameText(); drawFrame(); return; }
+    const p = mapSpot(e), next = Math.min(40, Math.max(0.5, view.px * Math.exp(Math.max(-100, Math.min(100, by)) * 0.0016))), k = next / view.px;
+    view = { x: p[0] + (view.x - p[0]) * k, y: p[1] + (view.y - p[1]) * k, px: next }; drawMap();
+  }, { passive: false });
+  $("realMake").onclick = async () => {
+    const credit = $("realCredit").value.trim();
+    if (!credit) { $("realSays").textContent = "Say whose heights they are."; $("realCredit").focus(); return; }
+    if (!saved && !confirm("Leave the changes that aren't saved?")) return;
+    busy = true; $("realMake").disabled = true; $("realBusy").hidden = false;
+    try {
+      const up = await V.uphill(survey, at), m = await V.make(survey, up, { snow: Number($("realSnow").value), trees: $("realTrees").checked, groom: $("realGroom").checked });
+      takeLand(m.land, { ...blank(), level: $("realSky").value, creator: doc.creator, credit, ground: { tilesX: m.land.tilesX, tilesZ: m.land.tilesZ, step: m.land.step },
+        starts: [m.start], finish: m.finish, runs: [m.run], photos: [] }, m.wood);
+      saved = false; $("ends").checked = false; busy = false; $("realBox").close();
+    } catch (x) { failed(x); }
+    busy = false; $("realMake").disabled = !survey; $("realBusy").hidden = true;
+  };
+
   // ---- saved groups, in this browser and in files ----
   const GROUPS = "re-amped2-mountain-groups"; let groups = [];
   try { const g = localStorage.getItem(GROUPS); groups = g ? R.check(JSON.parse(g)) : R.READY.slice(); } catch { groups = R.READY.slice(); }
@@ -965,7 +1057,7 @@
 
   for (const id of Object.keys(G.SIZES)) { const o = document.createElement("option"); o.value = id; o.textContent = G.SIZES[id][0]; o.selected = id === "medium"; $("newSize").append(o); }
   for (const [id, name] of Object.entries(G.SHAPES)) { const o = document.createElement("option"); o.value = id; o.textContent = name; o.selected = id === "valley"; $("newShape").append(o); }
-  for (const id of ["sky", "newSky"]) for (const [level, [name]] of Object.entries(T.SKIES)) { const o = document.createElement("option"); o.value = level; o.textContent = name + (T.NIGHTS.includes(level) ? " (night)" : ""); $(id).append(o); }
+  for (const id of ["sky", "newSky", "realSky"]) for (const [level, [name]] of Object.entries(T.SKIES)) { const o = document.createElement("option"); o.value = level; o.textContent = name + (T.NIGHTS.includes(level) ? " (night)" : ""); $(id).append(o); }
   for (const level of Object.keys(T.FORESTS)) { const o = document.createElement("option"); o.value = level; o.textContent = T.FORESTS[level].slice(0, 2).map(k => k[0].toLowerCase()).join(", ").replace(/^./, c => c.toUpperCase()) + ` (${Object.values(T.SKIES).find(s => s[1] === level && s[0] !== "New Zealand")[0].replace(/ \d$/, "")})`; $("forest").append(o); }
   $("area").onclick = () => use(tool === "area" ? null : "area"); $("area").dataset.tool = "area";
   const button = (box, text, t) => { const b = document.createElement("button"); b.textContent = text; b.dataset.tool = t; b.onclick = () => use(tool === t ? null : t); $(box).append(b); };
@@ -978,7 +1070,7 @@
   }
   for (const [id, key] of [["pro", "proScores"], ["photo", "photoScores"]])
     M.RANKS.forEach(r => field($(id), r[0].toUpperCase() + r.slice(1), doc[key][r], 1, 10000000, 1, v => { doc[key][r] = v; }));
-  for (const k of ["name", "creator"]) $(k).addEventListener("input", () => change(() => { doc[k] = $(k).value; }));
-  window.mountainEditor = { openLevel, openJson, written, use, brush, get doc() { return doc; }, get land() { return land; }, get wood() { return wood; }, get groups() { return groups; }, chosen, choose, show, get ride() { return lastRide; }, get selected() { return selected; }, cam, draw };      // for the page's own test
+  for (const k of ["name", "creator", "credit"]) $(k).addEventListener("input", () => change(() => { doc[k] = $(k).value; }));
+  window.mountainEditor = { at, drawFrame, openLevel, openJson, written, use, brush, get doc() { return doc; }, get land() { return land; }, get wood() { return wood; }, get groups() { return groups; }, chosen, choose, show, get ride() { return lastRide; }, get selected() { return selected; }, cam, draw };      // for the page's own test
   start(); showBrush(); showGroups(); show();
 })();

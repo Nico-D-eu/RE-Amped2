@@ -58,6 +58,41 @@ screen brings it back. Save it to a file all the same.
   (P) works out a ride down the first run: speed, time, jumps, how far and
   how high they go.
 
+### A real mountain
+
+*Real mountain...* makes a blank mountain out of measured heights, for example a
+run in Trysil. It takes GeoTIFF files, the kind mapping agencies hand out:
+
+- a **ground** model (DTM), in metres and on a map grid in metres (UTM);
+- if there is one, a **surface** model (DOM or DSM) of the same place. What
+  stands over the ground in it becomes the forest: trees where the real ones
+  are, of about their height, at most 5000. The page tells the two apart by
+  itself.
+
+For Norway, this fetches both around a latitude and longitude, some 40 MB:
+
+    python tools/mountain-editor/norway.py 61.3096 12.2154 --name trysil
+
+Or take the files from hoydedata.no. The page reads only the parts it needs,
+so Kartverket's 15 x 15 km files of 1 GB open as well. It sends nothing.
+
+Move the frame over the run. It turns so that the arrow points down the hill.
+The finest heights, every 2.5 m, fit up to 1300 x 300 m; every 6 m, 3120 x 720 m.
+*Snow evens out* smooths what snow would cover: stones, ditches, ruts. The snow
+between the trees is groomed, and a first run finds its way down the open
+ground. Then it is a blank mountain like any other.
+
+Know this about the result:
+
+- The heights are of summer ground, as old as the survey. A park's jumps are
+  of snow, so they aren't there: build them. Runs cut since then have trees.
+- *Whose heights are they?* goes into the file as `credit`, and the game shows
+  it with the mountain. Kartverket's are free to use (CC BY 4.0) when it says
+  "© Kartverket". Only use heights you may share.
+- Don't copy lines out of OpenStreetMap into a mountain you share: its licence
+  (ODbL) would come along. Looking up where a park is, is fine.
+- Leave out logos and sponsors.
+
 With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and
 wheel pitches it, Ctrl+Shift and wheel raises it, the arrow keys nudge it.
 
@@ -144,6 +179,8 @@ A blank mountain has these too:
 
 - `level` is the slope whose sky, mountains around, light and snow it borrows:
   any of the ten above.
+- `credit`, up to 80 characters, says whose heights a real mountain is made of.
+  Any mountain can have it.
 - `trees` can be left out. `forest` is the level whose trees they are: `ML1`,
   `LX1`, `BR2`, `BK1`, `AU2` or `HD2`, on any sky. `places` has 6 bytes a tree,
   then zlib and base64: its kind (u8, the place in the forest's list in
@@ -167,7 +204,9 @@ A blank mountain has these too:
    or an attached `.json` file. Never an archive or anything else.
 2. `python tools/mods/mountain.py check content/mountains/<id>.json`. This
    refuses anything that isn't names, goals and placements.
-3. Read the name and the creator; they are shown to players.
+3. Read the name, the creator and the credit; they are shown to players. A
+   real mountain needs a credit, and a licence that lets the project ship it:
+   add both to `NOTICE.md`.
 4. `python tools/mods/mountain.py build content/mountains/<id>.json`, then
    ride it: every element, both goals, and once past the last thing.
 5. `python tools/mountain-editor/test.py`, commit the JSON file and close the

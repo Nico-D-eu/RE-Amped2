@@ -65,9 +65,10 @@ const Mountain = (() => {
     if (m.format !== FORMAT) return [`not a mountain file ("format" is not "${FORMAT}")`];
     if (m.version !== VERSION) return [`made for version ${String(m.version).slice(0, 10)} of the format; this editor reads version ${VERSION}`];
     const own = has(m, "ground");       // a blank mountain, with a ground of its own
-    only(m, ["format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items", ...(own ? ["ground", "trees", "starts", "finish", "runs", "photos"] : [])], "the mountain");
+    only(m, ["format", "version", "name", "creator", "credit", "type", "level", "proScores", "photoScores", "items", ...(own ? ["ground", "trees", "starts", "finish", "runs", "photos"] : [])], "the mountain");
     text(m.name, 40, "the mountain name");
     text(m.creator, 40, "the creator");
+    if (has(m, "credit")) text(m.credit, 80, "whose heights they are");       // of a real mountain, measured by others
     if (m.type === "event") out.push("events can't be built yet, only regular mountains");
     else if (m.type !== "regular") out.push('the type has to be "regular"');
     if (LATER.includes(m.level)) out.push(`${m.level} is a slope for events or lessons, which mountains can't use yet`);

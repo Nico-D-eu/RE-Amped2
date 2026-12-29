@@ -139,10 +139,12 @@ def problems(m):
         return ["made for version %s of the format; this tool reads version %d"
                 % (str(m.get("version"))[:10], VERSION)]
     own = "ground" in m             # a blank mountain, with a ground of its own
-    only(m, ("format", "version", "name", "creator", "type", "level", "proScores", "photoScores", "items")
+    only(m, ("format", "version", "name", "creator", "credit", "type", "level", "proScores", "photoScores", "items")
          + (("ground", "trees", "starts", "finish", "runs", "photos") if own else ()), "the mountain")
     text(m.get("name"), 40, "the mountain name")
     text(m.get("creator"), 40, "the creator")
+    if "credit" in m:               # of a real mountain, measured by others
+        text(m["credit"], 80, "whose heights they are")
     if m.get("type") == "event":
         bad("events can't be built yet, only regular mountains")
     elif m.get("type") != "regular":
@@ -1103,8 +1105,8 @@ def menu(project):
     for n, (ident, m) in enumerate(found, 1):
         key = "Mountains_%d" % n
         strings[key] = (like, shown(m["name"]).upper() or ident.upper())
-        strings[key + "_Help"] = (like_help, "By %s, on the slope of %s. Pro score %s, photo score %s." % (
-            shown(m["creator"]) or "unknown", dev_challenge.MOUNTAINS[m["level"]],
+        strings[key + "_Help"] = (like_help, "By %s, %s. Pro score %s, photo score %s." % (
+            shown(m["creator"]) or "unknown", "heights " + shown(m["credit"]) if shown(m.get("credit", "")) else "on the slope of " + dev_challenge.MOUNTAINS[m["level"]],
             format(m["proScores"]["high"], ","), format(m["photoScores"]["high"], ",")))
         items.append(("$" + key, key, key + "_Help", [
             "$FlyButton", 'StartMountain("%s")' % ident, 'SetActiveControl("")', "FlyEverythingOff()",

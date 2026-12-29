@@ -80,4 +80,5 @@ body:
           required: true
         - label: RE-Amped2 may change it, include it in releases under the project's MIT licence, and name me as its creator.
           required: true
+        - label: If it is a real mountain, its heights are free to share, and *Heights from* names who measured them.
         - label: I have ridden it in the game.

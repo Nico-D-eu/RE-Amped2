@@ -48,6 +48,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 #groups { list-style:none; margin:0; padding:0; } #groups li { display:flex; gap:4px; margin-bottom:4px; } #groups button:first-child { flex:1; text-align:left; }
 #check { margin:0; padding-left:18px; color:var(--bad); } .ok { color:var(--good); } .hint { color:var(--soft); font-size:12.5px; margin:6px 0 0; }
 .row { display:flex; flex-wrap:wrap; gap:6px; }
+#realBox { width:min(820px,96vw); } #realBox code { font-size:12.5px; } #realMap { width:100%; display:block; background:var(--field); border:1px solid var(--line); border-radius:6px; touch-action:none; cursor:grab; } #realBusy { position:absolute; left:10px; top:6px; background:var(--panel); border-radius:4px; padding:1px 7px; margin:0; }
 @media (max-width:900px) { body { grid-template-columns:1fr; grid-template-rows:auto 60vh auto auto; } html, body { height:auto; } #stage { grid-row:2; } #left, #right { border:0; border-top:1px solid var(--line); } }
 </style>
 </head>
@@ -55,6 +56,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 <header>
   <h1>Mountain editor</h1>
   <button id="newBlank">New blank mountain…</button>
+  <button id="newReal" title="From measured heights">Real mountain…</button>
   <label class="file" style="margin:0;font-size:14px">Open level…<input id="openLevel" type="file" multiple accept=".gfx,.res"></label>
   <label class="file" style="margin:0;font-size:14px">Open mountain…<input id="openJson" type="file" accept=".json"></label>
   <button id="save" class="main">Save mountain</button>
@@ -91,7 +93,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   <canvas id="view" tabindex="0" aria-label="The slope"></canvas>
   <div id="hello"><div>
     <p><b>Start with a blank mountain, or on one of the game's slopes.</b></p>
-    <div class="row" style="margin-bottom:14px"><button id="newBlank2" class="main">New blank mountain…</button><button id="resume" hidden></button></div>
+    <div class="row" style="margin-bottom:14px"><button id="newBlank2" class="main">New blank mountain…</button><button id="newReal2">Real mountain…</button><button id="resume" hidden></button></div>
     <p>For one of the game's slopes, use <i>Open level…</i>. In your game folder, go to <code>Levels</code>, then the level (for example <code>ML1</code>), and choose its <code>.gfx</code> file. Choose the <code>.res</code> file as well to see the level's own rails.</p>
     <p id="helloNote">Everything stays on this computer. A saved mountain holds names, goals and placements, and nothing from the game.</p>
   </div></div>
@@ -104,6 +106,22 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <label>Sky and mountains around<select id="newSky"></select></label>
     <label class="tick"><input id="newRough" type="checkbox" checked> Natural bumps</label><label class="tick"><input id="newTrees" type="checkbox" checked> A forest beside the run</label>
     <div class="row"><button value="make" class="main">Make it</button><button value="no">Cancel</button></div></form></dialog>
+  <dialog id="realBox"><h2>Real mountain</h2>
+    <div id="realHow"><p>Makes a mountain from measured heights: a GeoTIFF of the ground (called DTM), in metres. Open one of the treetops (DOM or DSM) with it, and the real forest comes along.</p>
+      <p><b>Norway:</b> with the source code of RE-Amped2 and Python, this fetches a place by its latitude and longitude:</p><p><code>python tools/mountain-editor/norway.py 61.3096 12.2154 --name trysil</code></p>
+      <p>Or take the files from hoydedata.no. Many other countries give theirs away as well.</p></div>
+    <div id="realPick" hidden><div style="position:relative"><canvas id="realMap" width="760" height="350" aria-label="The map: the frame is the piece you take"></canvas><span id="realBusy" class="hint" hidden>Reading…</span></div>
+      <p class="hint" style="margin-bottom:8px">Drag the frame to move it, the map to move that. Wheel: zoom. Ctrl and wheel: turn the frame. The arrow points down the hill.</p>
+      <div class="three"><label>Length <output id="realLongText"></output><input id="realLong" type="range" min="2" max="13" step="1"></label>
+        <label>Width <output id="realWideText"></output><input id="realWide" type="range" min="2" max="13" step="1"></label>
+        <label>Heights every <output id="realStepText"></output><input id="realStep" type="range" min="2.5" max="6" step="0.25"></label>
+        <label>Turned <output id="realTurnText"></output><input id="realTurn" type="range" min="0" max="359" step="1"></label>
+        <label>Snow evens out <output id="realSnowText"></output><input id="realSnow" type="range" min="0" max="8" step="0.5" value="2"></label>
+        <label>Sky and mountains around<select id="realSky"></select></label></div>
+      <div class="two"><label class="tick"><input id="realTrees" type="checkbox" checked> The real trees</label><label class="tick"><input id="realGroom" type="checkbox" checked> Groom the snow between them</label></div>
+      <label>Whose heights are they? Shown with the mountain<input id="realCredit" maxlength="80" placeholder="© the agency that measured them"></label></div>
+    <p id="realSays" class="hint" style="color:var(--bad)"></p>
+    <div class="row" style="margin-top:10px"><label class="file" style="margin:0;font-size:14px">Open height files…<input id="realFiles" type="file" multiple accept=".tif,.tiff"></label><button id="realMake" class="main" disabled>Make it</button><button id="realNo">Cancel</button></div></dialog>
 </main>
 <aside id="right">
   <section id="markBox" hidden><h2 id="markTitle"></h2><div id="markFields"></div><p class="hint" id="markHint"></p><div class="row" style="margin-top:8px"><button id="markDel">Remove</button></div></section>
@@ -116,6 +134,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
   <section><h2>Mountain</h2>
     <label>Mountain name<input id="name" maxlength="40"></label>
     <label>Creator<input id="creator" maxlength="40"></label>
+    <label id="creditBox">Heights from<input id="credit" maxlength="80"></label>
     <label>Type<select id="type"><option value="regular">Regular</option><option value="event" disabled>Event (later)</option></select></label>
     <label>Level<input id="level" readonly></label>
     <label class="forBlank">Sky and mountains around<select id="sky"></select></label><p class="hint" id="lampNote" hidden>Your lamps only shine under a night sky.</p></section>
@@ -126,6 +145,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
 </aside>
 <script src="ground.js"></script>
 <script src="trees.js"></script>
+<script src="survey.js"></script>
 <script src="mountain.js"></script>
 <script src="groups.js"></script>
 <script src="editor.js"></script>

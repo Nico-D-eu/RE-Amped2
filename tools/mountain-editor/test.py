@@ -9,19 +9,22 @@ no game files; the levels in game/Levels are compared too if they are there.
 """
 import json
 import math
+import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "tools" / "mods"))
+sys.path[:0] = [str(ROOT / "tools" / "mods"), str(HERE)]
 import blank as B  # noqa: E402
 import ground as G  # noqa: E402
 import lamps as L  # noqa: E402
 import mountain as M  # noqa: E402
+import norway  # noqa: E402
 import trees as T  # noqa: E402
 
 # Straight down at x, with one thing at (100, 100): does it stop the rider?
@@ -81,6 +84,19 @@ const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20)
   for (const g of R.check(JSON.parse(R.file(R.READY)))) {
     const there = R.put(g, 210, 140, -77), back = R.put(R.take("again", there, 31), ...R.middle(there), 31);
     out.groups.push([g.name, Math.max(...there.flatMap((it, i) => ["x", "z", "rotation"].map(k => { const d = Math.abs(it[k] - back[i][k]); return k === "rotation" ? Math.min(d, 360 - d) : d; }))), there.map(i => i.rotation)]);
+  }
+  // Measured heights: every way a file can be packed gives the same mountain.
+  const S = require(require("path").join(require("path").dirname(process.argv[2]), "survey.js"));
+  const file = f => { const b = new Blob([fs.readFileSync(f)]); b.name = f; return b; };
+  out.surveys = [];
+  for (const files of job.surveys) {
+    try {
+      const s = await S.open(files.map(file)), up = await S.uphill(s, job.piece), m = await S.make(s, up, { snow: 0, forest: "HD2" }), f = S.frame(up);
+      out.surveys.push({ tops: s.tops.length, credit: S.credit(s), turn: up.turn, drop: m.drop, low: m.low, spots: job.spots.map(p => { const [x, z] = f.from(...p); return m.land.height(x, z) + m.low - 2; }),
+        trees: m.wood.list.map(t => { const [x, z] = T.at(m.land, t); return [...f.to(x, z), T.size(t) * T.FORESTS.HD2[t[0]][3]]; }), run: m.run, starts: [m.start, m.finish],
+        groomed: m.land.s.reduce((n, k) => n + (k === 1), 0) / m.land.s.length,
+        wrong: M.problems({ ...job.verdicts[0], level: "NZ1", credit: "© Kartverket", items: [], ground: await m.land.write(), starts: [m.start], finish: m.finish, runs: [m.run], ...(m.wood.list.length ? { trees: await T.write(m.wood) } : {}) }) });
+    } catch (e) { out.surveys.push(e.message); }
   }
   out.badGroups = job.badGroups.map(g => { try { R.check(g); return 0; } catch { return 1; } });
   fs.writeFileSync(process.argv[4], JSON.stringify(out));
@@ -158,6 +174,137 @@ def bad_ground():
     yield but("a banner with a pitch", items=[{"kind": "banner", "x": 90, "z": 90, "pitch": 5}])
 
 
+# ---- measured heights ----
+EAST, NORTH, WIDE, LONG = 350000, 6800000, 700, 420         # the made-up survey: its top left corner and its size in metres
+WOOD = [(e, n, 6 + (e + n) % 13) for e in range(EAST + 30, EAST + WIDE - 30, 23) for n in range(NORTH - LONG + 30, NORTH - 30, 19) if not NORTH - 230 < n < NORTH - 170]      # a run is cut through it
+
+
+def hill(e, n):
+    """Down to the east, and a little to the south."""
+    return 900 - 0.25 * (e - EAST) + 0.05 * (n - NORTH) + 4 * math.sin((e - EAST) / 60) * math.cos((n - NORTH) / 45)
+
+
+def tif(heights, w, h, pack="", bits=32, big=False, end="<", tile=0, ahead=1, epsg=25833, x=EAST, y=NORTH, px=1):
+    """A GeoTIFF of heights, in one of the ways they come in."""
+    kind, code = (3, {32: "f", 64: "d"}[bits]) if bits != 16 else (2, "h")
+    tw, th = (tile, tile) if tile else (w, 50)
+    data = []
+    for r in range(0, h, th):
+        for c in range(0, w, tw):
+            rows = [[heights[j * w + i] if i < w and j < h else -32767 for i in range(c, c + tw)] for j in range(r, r + th if tile else min(h, r + th))]
+            raw = b""
+            for v in rows:
+                if ahead == 3:                                  # by weight, the heaviest first, then differences
+                    b = struct.pack(">%d%s" % (tw, code), *v)
+                    b = bytes(b[i * bits // 8 + k] for k in range(bits // 8) for i in range(tw))
+                    raw += bytes((b[i] - (b[i - 1] if i else 0)) & 255 for i in range(len(b)))
+                elif ahead == 2:
+                    raw += struct.pack(end + "%dH" % tw, *((v[i] - (v[i - 1] if i else 0)) & 65535 for i in range(tw)))
+                else:
+                    raw += struct.pack("%s%d%s" % (end, tw, code), *v)
+            data.append(zlib.compress(raw) if pack == "deflate" else lzw(raw) if pack == "lzw" else raw)
+    where = [(322, 3, [tw]), (323, 3, [th])] if tile else [(278, 3, [th])]
+    tags = sorted([(256, 3, [w]), (257, 3, [h]), (258, 3, [bits]), (259, 3, [{"": 1, "lzw": 5, "deflate": 8}[pack]]), (277, 3, [1]), (317, 3, [ahead]), (339, 3, [kind]), *where,
+                   (324 if tile else 273, 4, [0] * len(data)), (325 if tile else 279, 4, [len(d) for d in data]), (33550, 12, [px, px, 0]), (33922, 12, [0, 0, 0, x, y, 0]),
+                   (34735, 3, [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, epsg]), (42113, 2, b"-32767\0")])
+    head, entry, n, room = (16, 20, "Q", 8) if big else (8, 12, "I", 4)
+    at = head + (8 if big else 2) + entry * len(tags) + room
+    sizes = {3: 2, 4: 4, 12: 8, 2: 1}
+    rest = at + sum(len(v) * sizes[t] + 7 & ~7 for _, t, v in tags if len(v) * sizes[t] > room)
+    places = [rest + sum(map(len, data[:i])) for i in range(len(data))]
+    ifd = tail = b""
+    for tag, t, v in tags:
+        v = places if tag in (273, 324) else v
+        d = v if t == 2 else struct.pack("%s%d%s" % (end, len(v), {3: "H", 4: "I", 12: "d"}[t]), *v)
+        if len(d) > room:
+            d, tail = struct.pack(end + n, at + len(tail)), tail + d + b"\0" * (-len(d) % 8)
+        ifd += struct.pack(end + "HH" + n, tag, t, len(v)) + d.ljust(room, b"\0")
+    mark = b"II" if end == "<" else b"MM"
+    first = mark + (struct.pack(end + "HHHQ", 43, 8, 0, 16) if big else struct.pack(end + "HI", 42, 8))
+    return first + struct.pack(end + ("Q" if big else "H"), len(tags)) + ifd + b"\0" * room + tail + b"".join(data)
+
+
+def lzw(raw):
+    """Packs as TIFF's LZW does."""
+    out, bits, n, table, wide, s = bytearray(), 0, 0, None, 9, b""
+
+    def put(code):
+        nonlocal bits, n
+        bits, n = bits << wide | code, n + wide
+        while n >= 8:
+            n -= 8
+            out.append(bits >> n & 255)
+            bits &= (1 << n) - 1
+    put(256)
+    table = {bytes([i]): i for i in range(256)}
+    for b in raw:
+        t = s + bytes([b])
+        if t in table:
+            s = t
+            continue
+        put(table[s])
+        table[t] = len(table) + 2
+        size = len(table) + 2
+        wide = 9 if size < 512 else 10 if size < 1024 else 11 if size < 2048 else 12
+        if size == 4094:
+            put(256)
+            table, wide = {bytes([i]): i for i in range(256)}, 9
+        s = bytes([b])
+    put(table[s])
+    size = len(table) + 3
+    wide = 9 if size < 512 else 10 if size < 1024 else 11 if size < 2048 else 12
+    put(257)
+    if n:
+        out.append(bits << 8 - n & 255)
+    return bytes(out)
+
+
+def surveys(d):
+    """(what it is, its files, is it good)"""
+    ground = [hill(EAST + i % WIDE + 0.5, NORTH - i // WIDE - 0.5) for i in range(WIDE * LONG)]
+    top = ground[:]
+    for e, n, y in WOOD:                # a cone each
+        for a in range(-3, 4):
+            for b in range(-3, 4):
+                i = (NORTH - n + b) * WIDE + e - EAST + a
+                top[i] = max(top[i], ground[i] + y * (1 - math.hypot(a, b) / 4))
+    for i in range(20):                 # and a house
+        top[380 * WIDE + 40 + i % 5 * 1:380 * WIDE + 52] = [ground[380 * WIDE + 40] + 6] * 12
+    west = [v for r in range(LONG) for v in ground[r * WIDE:r * WIDE + 400]]
+    east = [v for r in range(LONG) for v in ground[r * WIDE + 390:(r + 1) * WIDE]]
+    holes = ground[:]
+    for r in range(100, 300):
+        holes[r * WIDE + 200:r * WIDE + 500] = [-32767] * 300
+    n = [0]
+
+    def file(*a, **k):
+        n[0] += 1
+        p = d / ("%d.tif" % n[0])
+        p.write_bytes(tif(*a, **k))
+        return str(p)
+    tops = file(top, WIDE, LONG, "lzw", tile=128)
+    own = d / "norway.tif"
+    norway.write(own, __import__("array").array("f", ground), EAST, NORTH, WIDE, LONG)
+    yield "plain", [file(ground, WIDE, LONG)], True
+    yield "with its tops", [tops, file(ground, WIDE, LONG, "deflate")], True
+    yield "norway.py's", [str(own), tops], True
+    yield "LZW in tiles", [file(ground, WIDE, LONG, "lzw", tile=128)], True
+    yield "LZW in strips", [file(ground, WIDE, LONG, "lzw")], True
+    yield "64 bits, big end first", [file(ground, WIDE, LONG, "deflate", bits=64, end=">")], True
+    yield "BigTIFF", [file(ground, WIDE, LONG, big=True, tile=64)], True
+    yield "differences of numbers with decimals", [file(ground, WIDE, LONG, "deflate", ahead=3, tile=128)], True
+    yield "the same, 64 bits", [file(ground, WIDE, LONG, "lzw", bits=64, ahead=3)], True
+    yield "whole metres", [file([round(v) for v in ground], WIDE, LONG, "lzw", bits=16, ahead=2)], True
+    yield "two files side by side", [file(west, 400, LONG), file(east, WIDE - 390, LONG, x=EAST + 390)], True
+    yield "a hole", [file(holes, WIDE, LONG)], False
+    yield "elsewhere", [file(ground, WIDE, LONG, x=0)], False
+    yield "two grids", [tops, file(ground, WIDE, LONG, epsg=25832)], False
+    for what, data in (("cut short", (d / "1.tif").read_bytes()[:90000]), ("no header", (d / "1.tif").read_bytes()[:12]), ("not a TIFF", b"x" * 5000), ("nothing", b"")):
+        p = d / (what + ".tif")
+        p.write_bytes(data)
+        yield what, [str(p)], False
+
+
 def trees_on_a_level():
     return {**good(), "trees": forest()}
 
@@ -181,6 +328,9 @@ def bad():
     yield but("quote in the name", name='a" .. os.exit() .. "')
     yield but("newline in the name", name="a\nb")
     yield but("creator a number", creator=7)
+    yield but("credit empty", credit="")
+    yield but("credit with markup", credit="<a>")
+    yield but("credit too long", credit="x" * 81)
     yield but("event", type="event")
     yield but("level", level="../ML1")
     yield but("scores fall", proScores={"low": 3, "medium": 2, "high": 1})
@@ -219,7 +369,11 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
         (d / "run.js").write_text(NODE, "utf-8")
+        real = list(surveys(d))
+        # The frame is given the wrong way round: the top of the run has to turn west.
+        piece, spots = {"x": EAST + 350, "y": NORTH - 210, "turn": 95, "tilesX": 5, "tilesZ": 2, "step": 2.5}, [[EAST + 350 + a, NORTH - 210 + b] for a in range(-200, 201, 40) for b in range(-60, 61, 30)]
         (d / "job.json").write_text(json.dumps({
+            "surveys": [files for _, files, _ in real], "piece": piece, "spots": spots,
             "verdicts": [good()] + [m for _, m in wrong] + [blank()], "shapes": items, "ways": [[it, x] for it, x, _ in WAYS], "ground": ground(), "points": check_points, "trees": forest(), "badGroups": list(bad_groups()),
             "levels": [[str(p), n + ".pgf", pts] for p, n, _, pts in levels]}), "utf-8")
         subprocess.run(["node", str(d / "run.js"), str(HERE / "mountain.js"), str(d / "job.json"), str(d / "out.json")],
@@ -271,6 +425,18 @@ def main():
     check(n > 200 and least > 0.55 * gap, "%d trees planted, the nearest %g m apart" % (n, least))
     check(all(k < len(T.FORESTS[f]) for f, k in out["others"]), "another forest's kinds")
     check(all(off < 0.2 for _, off, _ in out["groups"]), "a group comes back differently: %s" % out["groups"])
+    for (what, _, good_one), js in zip(real, out["surveys"]):
+        if not good_one or isinstance(js, str):
+            check(not good_one and isinstance(js, str) and "undefined" not in js, "measured heights, %s: %s" % (what, js if isinstance(js, str) else "taken"))
+            continue
+        off = max(abs(hill(*p) - y) for p, y in zip(spots, js["spots"]))
+        check(off < (0.7 if what == "whole metres" else 0.12), "measured heights, %s: %.2f m off" % (what, off))
+        check(js["turn"] == 275 and js["wrong"] == [] and js["credit"] == "© Kartverket", "measured heights, %s: %s" % (what, [js["turn"], js["wrong"], js["credit"]]))
+        check(js["starts"][0]["x"] > 400 and js["starts"][1]["x"] < 120, "measured heights, %s: starts at %s" % (what, js["starts"]))
+        if js["tops"]:
+            near = [min(WOOD, key=lambda t: math.hypot(t[0] + 0.5 - e, t[1] - 0.5 - n)) for e, n, _ in js["trees"]]
+            check(len(near) > 100 and all(math.hypot(t[0] + 0.5 - e, t[1] - 0.5 - n) < 1.1 and (abs(t[2] - y) < 0.6 or not 5 < t[2] < 33) for t, (e, n, y) in zip(near, js["trees"])), "measured heights, %s: the trees stand elsewhere" % what)
+            check(0.3 < js["groomed"] < 0.8, "measured heights, %s: %.2f groomed" % (what, js["groomed"]))
     check(all(out["badGroups"]), "the page takes a bad group: %s" % out["badGroups"])
     for (_, name, t, pts), (count, heights) in zip(levels, out["levels"]):
         check(count == len(t.tris), "%s: %d triangles here, %d on the page" % (name, len(t.tris), count))
