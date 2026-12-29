@@ -41,6 +41,16 @@ reference.
 RE-Amped2 is free. Nothing in it is sold, and nothing is put behind a paid
 subscription.
 
+## Heights of real mountains
+
+*Trysil Park*, *Geilo Park* and *Tryvann Park* (`content/mountains/`) are made
+from the national height model of Norway, DTM1 and DOM1, © Kartverket
+(https://www.kartverket.no/), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Changed: cut out, turned, made
+coarser and smoothed, with carved runs, trees where the model has tall ones, and
+jumps, rails and pipes added. RE-Amped2 has no connection with the resorts or
+with Kartverket.
+
 ## Third-party components
 
 | Component | Licence | Where | How it is used |

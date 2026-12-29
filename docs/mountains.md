@@ -120,6 +120,17 @@ snow's texture, light and shadows, and a line of dye marks the lip.
   red while a turn is too sharp. Drag the round marks of a picked pipe to bend
   it. Its walls rise out of the slope at the top and run out at the bottom.
 
+### Spacing
+
+A run feels empty with more than 40 m between things. A rider who holds A does
+about 20 m/s (72 km/h), one who doesn't 14 m/s, so 25 to 30 m of open snow after a
+landing is a second or two: time to line up the next one. Put two or three
+choices next to each other, 8 to 10 m apart: a jump with a rail on one side and
+a box on the other. A deck is right when that rider lands 3 to 5 m past its
+end, about 9 m of flight for blue and 12 m for red. Keep the ends of rails
+under 1 m, or their posts stop whoever rides beside them. Trysil, Geilo and
+Tryvann Park in `content/mountains` are made this way; open them to see.
+
 ### Saved groups
 
 Pick several things with Ctrl and click, or with *Pick an area*, and drag, turn
@@ -156,7 +167,7 @@ there is one start for each. A blank mountain has the starts you put on it.
 
     {
      "format": "re-amped2-mountain", "version": 1,
-     "name": "First Tracks", "creator": "RE-Amped2",
+     "name": "My Mountain", "creator": "Me",
      "type": "regular", "level": "ML1",
      "proScores": {"low": 10000, "medium": 20000, "high": 40000},
      "photoScores": {"low": 4000, "medium": 10000, "high": 20000},
