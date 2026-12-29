@@ -707,6 +707,26 @@
     window.open(`${REPO}/issues/new?${q}`, "_blank", "noopener");
   };
 
+  // ---- the guide ----
+  const guide = $("guide"), pages = [...document.querySelectorAll("#guideText section")];
+  for (const s of pages) {
+    const a = document.createElement("a"); a.href = "#" + s.id; a.textContent = s.querySelector("h3").textContent; $("guideNav").append(a);
+  }
+  const turnTo = id => { const s = $(id); if (s) $("guideText").scrollTop = s.offsetTop - $("guideText").offsetTop; };
+  function here() {                      // marks the part that is being read
+    const box = $("guideText"), y = box.scrollTop + box.offsetTop + 60, end = box.scrollTop + box.clientHeight > box.scrollHeight - 4;
+    const now = end ? pages[pages.length - 1] : pages.filter(s => s.offsetTop <= y).pop() || pages[0];
+    document.querySelectorAll("#guideNav a").forEach(a => a.classList.toggle("on", a.hash === "#" + now.id));
+  }
+  const openGuide = id => { if (!guide.open) guide.showModal(); turnTo(id); here(); $("guideText").focus(); };
+  $("guideText").addEventListener("scroll", here);
+  guide.addEventListener("click", e => {
+    const a = e.target.closest("a[href^='#']");
+    if (a) { e.preventDefault(); turnTo(a.hash.slice(1)); }
+    else if (e.target === guide) guide.close();      // beside it
+  });
+  $("help").onclick = $("help2").onclick = () => openGuide("g-first"); $("help3").onclick = () => openGuide("g-ride"); $("guideClose").onclick = () => guide.close();
+
   // ---- mouse and keys ----
   let drag = null;
   canvas.addEventListener("contextmenu", e => e.preventDefault());
@@ -794,6 +814,8 @@
   $("groupCopy").onclick = () => { const all = several().map(it => ({ ...it, x: round(it.x + 8), z: round(it.z + 8) })); change(() => { const n = doc.items.length; doc.items.push(...all); choose(all.map((_, i) => n + i)); }); };
   $("copy").onclick = () => { const it = { ...doc.items[selected] }; it.x = round(it.x + 6); it.z = round(it.z + 6); change(() => { doc.items.push(it); selected = doc.items.length - 1; }); };
   addEventListener("keydown", e => {
+    if (e.key === "F1") { e.preventDefault(); openGuide("g-first"); return; }
+    if (document.querySelector("dialog[open]")) return;
     const typing = /^(INPUT|SELECT)$/.test(document.activeElement.tagName), k = e.key.toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === "s") { e.preventDefault(); $("save").click(); return; }
     if (typing) return;
