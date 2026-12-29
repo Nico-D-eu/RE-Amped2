@@ -94,6 +94,11 @@ if [ -n "$TOOLS" ]; then
     export CC="$TOOLS/zig/bin/cc" CXX="$TOOLS/zig/bin/c++"
     export PKG_CONFIG="$KIT/bin/pkg-config" PKG_CONFIG_LIBDIR="$KIT/lib/pkgconfig" PKG_CONFIG_PATH=''
     export CMAKE_PREFIX_PATH="$KIT" OPENSSL_ROOT_DIR="$KIT"
+    # Kits unpacked by 0.6.4 and older have their full path in the .pc files,
+    # which pkg-config splits at a space: the link then fails with "drm
+    # free/.../kit/lib: unrecognized file extension". The tools are not
+    # fetched again, so put it right here (portable_tools.py now writes this).
+    sed -i 's|^prefix=.*|prefix=${pcfiledir}/../..|' "$KIT"/lib/pkgconfig/*.pc
     # zig builds its libc stubs once and keeps them here.
     export ZIG_GLOBAL_CACHE_DIR="$TOOLS/zig-cache" ZIG_LOCAL_CACHE_DIR="$TOOLS/zig-cache"
 fi
