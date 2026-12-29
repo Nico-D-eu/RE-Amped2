@@ -84,7 +84,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
     <p class="hint" id="marksList"></p><div class="row"><button id="lightRuns" title="Lamps down both sides, beside a run as wide as is set above">Light the runs</button><button id="dropRun">Remove the last run line</button></div></section>
   <section><h2>Jumps and rails</h2><div id="palette" class="tools"></div>
     <p class="hint" style="margin:10px 0 4px">How hard a jump is</p><div id="grades" class="four"></div>
-    <div id="pipeBox" hidden style="margin-top:10px"><div class="two"><label>Pipe width (m)<input id="pipeWidth" type="number" min="8" max="40" value="16"></label><label>Wall height (m)<input id="pipeHeight" type="number" min="1" max="8" step="0.5" value="4"></label></div>
+    <div id="pipeBox" hidden style="margin-top:10px"><div class="two"><label>Pipe width (m)<input id="pipeWidth" type="number" min="8" max="40" value="22"></label><label>Wall height (m)<input id="pipeHeight" type="number" min="1" max="8" step="0.5" value="6"></label></div>
       <p class="hint" id="pipeSays"></p></div><h2 style="margin-top:12px">Scenery</h2><div id="scenery" class="tools"></div>
     <p class="hint" id="placeHint">Pick a thing, then click on the slope. It faces downhill by itself.</p></section>
   <section><h2>Saved groups</h2><ul id="groups"></ul><p class="hint">Pick several things with Ctrl and click, or with Pick an area, and save them under a name. Then place them again here or on another mountain.</p>
@@ -122,6 +122,7 @@ dialog { background:var(--panel); color:var(--ink); border:1px solid var(--line)
         <label>Heights every <output id="realStepText"></output><input id="realStep" type="range" min="2.5" max="6" step="0.25"></label>
         <label>Turned <output id="realTurnText"></output><input id="realTurn" type="range" min="0" max="359" step="1"></label>
         <label>Snow evens out <output id="realSnowText"></output><input id="realSnow" type="range" min="0" max="8" step="0.5" value="2"></label>
+        <label>Steeper than it is <output id="realSteepText"></output><input id="realSteep" type="range" min="1" max="2.5" step="0.1" value="1.8" title="Real runs are 10 to 15 degrees steep, the game's own 20 to 28"></label>
         <label>Sky and mountains around<select id="realSky"></select></label></div>
       <div class="two"><label class="tick"><input id="realTrees" type="checkbox" checked> The real trees</label><label class="tick"><input id="realGroom" type="checkbox" checked> Groom the snow between them</label></div>
       <label>Whose heights are they? Shown with the mountain<input id="realCredit" maxlength="80" placeholder="© the agency that measured them"></label></div>

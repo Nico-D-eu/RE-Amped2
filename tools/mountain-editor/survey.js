@@ -264,8 +264,9 @@ const Survey = (() => {
     return soft.filter((p, i) => i % 4 === 0 || i === soft.length - 1).map(p => p.map(v => Math.round(v * 10) / 10));
   }
 
-  // The piece as a blank mountain. snow: how many metres it evens out.
-  async function make(survey, at, { snow = 2, trees = true, groom = true, forest = "HD2" } = {}) {
+  // The piece as a blank mountain. snow: how many metres it evens out; steep:
+  // how many times as high it gets, for real runs are flat beside the game's.
+  async function make(survey, at, { snow = 2, trees = true, groom = true, forest = "HD2", steep = 1 } = {}) {
     const px = Math.max(survey.px, at.step / 4), g = await piece(survey, at, survey.ground, px), { f, w, h } = g;
     let none = 0; const land = new G.Land(at.tilesX, at.tilesZ, at.step), soft = blur(g.d, w, h, Math.hypot(snow, at.step * 0.4) / px), height = g.look(soft), raw = g.look(g.d);
     for (let r = 0, i = 0; r <= land.rows; r++) for (let c = 0; c <= land.cols; c++, i++) {
@@ -273,9 +274,9 @@ const Survey = (() => {
       if (isNaN(raw(...p))) none++;
     }
     if (none > land.h.length * 0.02 || land.h.some(isNaN)) throw new Error("a part of the piece has no heights in these files. Move it, or make it smaller");
-    const [lo, hi] = land.range();
-    if (hi - lo > G.TOP - 4) throw new Error(`this piece drops ${Math.round(hi - lo)} m; the most is ${Math.floor(G.TOP - 4)}. Make it shorter`);
-    for (let i = 0; i < land.h.length; i++) land.h[i] += 2 - lo;
+    const [lo, hi] = land.range(), drop = (hi - lo) * steep;
+    if (drop > G.TOP - 4) throw new Error(`this piece drops ${Math.round(drop)} m; the most is ${Math.floor(G.TOP - 4)}. Make it shorter or less steep`);
+    for (let i = 0; i < land.h.length; i++) land.h[i] = 2 + (land.h[i] - lo) * steep;
     land.s.fill(0);
     let found = [], dense = () => 0;
     if (survey.tops.length) {
@@ -288,7 +289,7 @@ const Survey = (() => {
     const run = way(land, dense), line = G.curve(run, 4), all = found.length;
     found = found.filter(([x, z]) => line.every(([a, b]) => Math.hypot(a - x, b - z) > 7));
     const wood = plant(land, forest, found), a = run[0], b = run[run.length - 1], face = (p, q) => Math.round(Math.atan2(q[0] - p[0], q[1] - p[1]) * 180 / Math.PI);
-    return { land, wood, found: all, run, low: lo, drop: hi - lo, start: { x: a[0], z: a[1], rotation: face(a, run[1]) }, finish: { x: b[0], z: b[1], rotation: face(run[run.length - 2], b), width: Math.min(80, land.long / 2), length: 40 } };
+    return { land, wood, found: all, run, low: lo, drop, start: { x: a[0], z: a[1], rotation: face(a, run[1]) }, finish: { x: b[0], z: b[1], rotation: face(run[run.length - 2], b), width: Math.min(80, land.long / 2), length: 40 } };
   }
 
   // A picture of the map: hills in light and shade, trees green. box: x, y of

@@ -82,6 +82,11 @@ The finest heights, every 2.5 m, fit up to 1300 x 300 m; every 6 m, 3120 x 720 m
 between the trees is groomed, and a first run finds its way down the open
 ground. Then it is a blank mountain like any other.
 
+*Steeper than it is* stretches the heights. Real park runs are 10 to 15 degrees
+steep, and feel flat in this game: its own slopes are 20 to 28 degrees where
+they are ridden (NZ1 45). 1.8 times brings most of them there. 1 keeps the
+hill as it is.
+
 Know this about the result:
 
 - The heights are of summer ground, as old as the survey. A park's jumps are
@@ -120,10 +125,24 @@ snow's texture, light and shadows, and a line of dye marks the lip.
   red while a turn is too sharp. Drag the round marks of a picked pipe to bend
   it. Its walls rise out of the slope at the top and run out at the bottom.
 
+  The game keeps you in it: go up a wall, and you land back inside. Its own are
+  17 to 34 m wide and 4 to 12 m deep, on slopes of 15 to 30 degrees; a small
+  one on a flat slope runs out of speed.
+- **Shape of a rail:** straight, a curve to either side, an S-bend, a kink
+  (down, flat, down) or a rainbow, under *Shape* with a rail picked.
+
+### What the game's own slopes have
+
+Measured on seven of them: ground of 20 to 28 degrees, rails mostly 15 to 28 m
+long (some 60) and 1 to 2 m high, more than half of them bent, and 4 to 7 m down
+behind a typical lip. Much of that is the ground itself: a lip that rises and
+falls away to a steep landing, a hollow with high sides. The brushes make
+those, and they do more for a run than one more jump on an even slope.
+
 ### Spacing
 
 A run feels empty with more than 40 m between things. A rider who holds A does
-about 20 m/s (72 km/h), one who doesn't 14 m/s, so 25 to 30 m of open snow after a
+about 20 m/s (72 km/h), one who doesn't 14 m/s, so 20 to 30 m of open snow after a
 landing is a second or two: time to line up the next one. Put two or three
 choices next to each other, 8 to 10 m apart: a jump with a rail on one side and
 a box on the other. A deck is right when that rider lands 3 to 5 m past its

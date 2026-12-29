@@ -91,8 +91,8 @@ const slope = { height: (x, z) => 100 - 0.3 * z + 0.1 * x + 2 * Math.sin(x / 20)
   out.surveys = [];
   for (const files of job.surveys) {
     try {
-      const s = await S.open(files.map(file)), up = await S.uphill(s, job.piece), m = await S.make(s, up, { snow: 0, forest: "HD2" }), f = S.frame(up);
-      out.surveys.push({ tops: s.tops.length, credit: S.credit(s), turn: up.turn, drop: m.drop, low: m.low, spots: job.spots.map(p => { const [x, z] = f.from(...p); return m.land.height(x, z) + m.low - 2; }),
+      const s = await S.open(files.map(file)), up = await S.uphill(s, job.piece), m = await S.make(s, up, { snow: 0, forest: "HD2" }), f = S.frame(up), twice = await S.make(s, up, { snow: 0, forest: "HD2", steep: 2 });
+      out.surveys.push({ tops: s.tops.length, credit: S.credit(s), turn: up.turn, drop: m.drop, low: m.low, steep: [twice.drop / m.drop, Math.max(...job.spots.map(p => { const at = f.from(...p); return Math.abs(twice.land.height(...at) - 2 - 2 * (m.land.height(...at) - 2)); }))], spots: job.spots.map(p => { const [x, z] = f.from(...p); return m.land.height(x, z) + m.low - 2; }),
         trees: m.wood.list.map(t => { const [x, z] = T.at(m.land, t); return [...f.to(x, z), T.size(t) * T.FORESTS.HD2[t[0]][3]]; }), run: m.run, starts: [m.start, m.finish],
         groomed: m.land.s.reduce((n, k) => n + (k === 1), 0) / m.land.s.length,
         wrong: M.problems({ ...job.verdicts[0], level: "NZ1", credit: "© Kartverket", items: [], ground: await m.land.write(), starts: [m.start], finish: m.finish, runs: [m.run], ...(m.wood.list.length ? { trees: await T.write(m.wood) } : {}) }) });
@@ -472,6 +472,7 @@ def main():
         if js["tops"]:
             near = [min(WOOD, key=lambda t: math.hypot(t[0] + 0.5 - e, t[1] - 0.5 - n)) for e, n, _ in js["trees"]]
             check(len(near) > 100 and all(math.hypot(t[0] + 0.5 - e, t[1] - 0.5 - n) < 1.1 and (abs(t[2] - y) < 0.6 or not 5 < t[2] < 33) for t, (e, n, y) in zip(near, js["trees"])), "measured heights, %s: the trees stand elsewhere" % what)
+            check(abs(js["steep"][0] - 2) < 0.01 and js["steep"][1] < 0.1, "measured heights, %s: twice as steep is off, %s" % (what, js["steep"]))
             check(0.3 < js["groomed"] < 0.8, "measured heights, %s: %.2f groomed" % (what, js["groomed"]))
     check(all(out["badGroups"]), "the page takes a bad group: %s" % out["badGroups"])
     for (_, name, t, pts), (count, heights) in zip(levels, out["levels"]):

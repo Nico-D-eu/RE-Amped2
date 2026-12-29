@@ -1066,10 +1066,10 @@
     // At most 39 tiles: the side that wasn't touched gives way.
     if (at.tilesX * at.tilesZ > G.MAX_TILES) { if (changed === "tilesZ") at.tilesX = Math.floor(G.MAX_TILES / at.tilesZ); else at.tilesZ = Math.floor(G.MAX_TILES / at.tilesX); }
     $("realLong").value = at.tilesX; $("realWide").value = at.tilesZ; $("realStep").value = at.step; $("realTurn").value = at.turn;
-    $("realLongText").textContent = `${at.tilesX * G.TILE * at.step} m`; $("realWideText").textContent = `${at.tilesZ * G.TILE * at.step} m`; $("realStepText").textContent = `${at.step} m`; $("realTurnText").textContent = `${at.turn}°`; $("realSnowText").textContent = `${$("realSnow").value} m`;
+    $("realLongText").textContent = `${at.tilesX * G.TILE * at.step} m`; $("realWideText").textContent = `${at.tilesZ * G.TILE * at.step} m`; $("realStepText").textContent = `${at.step} m`; $("realTurnText").textContent = `${at.turn}°`; $("realSteepText").textContent = `${Number($("realSteep").value).toFixed(1)} ×`; $("realSnowText").textContent = `${$("realSnow").value} m`;
   }
   const slot = (id, key) => { $(id).oninput = () => { at[key] = Number($(id).value); frameText(key); drawFrame(); }; };
-  slot("realLong", "tilesX"); slot("realWide", "tilesZ"); slot("realStep", "step"); slot("realTurn", "turn"); $("realSnow").oninput = () => frameText();
+  slot("realLong", "tilesX"); slot("realWide", "tilesZ"); slot("realStep", "step"); slot("realTurn", "turn"); $("realSnow").oninput = $("realSteep").oninput = () => frameText();
   async function drawMap() {                    // the hills, read again for every new view; the frame at once
     const mine = ++drawing, s = survey, v = { ...view }, w = map.width, h = map.height; drawFrame(); $("realBusy").hidden = false;
     await new Promise(r => setTimeout(r, seen ? 120 : 0)); if (mine !== drawing || !s) return;
@@ -1117,7 +1117,7 @@
     if (!saved && !confirm("Leave the changes that aren't saved?")) return;
     busy = true; $("realMake").disabled = true; $("realBusy").hidden = false;
     try {
-      const up = await V.uphill(survey, at), m = await V.make(survey, up, { snow: Number($("realSnow").value), trees: $("realTrees").checked, groom: $("realGroom").checked });
+      const up = await V.uphill(survey, at), m = await V.make(survey, up, { snow: Number($("realSnow").value), steep: Number($("realSteep").value), trees: $("realTrees").checked, groom: $("realGroom").checked });
       takeLand(m.land, { ...blank(), level: $("realSky").value, creator: doc.creator, credit, ground: { tilesX: m.land.tilesX, tilesZ: m.land.tilesZ, step: m.land.step },
         starts: [m.start], finish: m.finish, runs: [m.run], photos: [] }, m.wood);
       saved = false; $("ends").checked = false; busy = false; $("realBox").close();
