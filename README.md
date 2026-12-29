@@ -439,8 +439,9 @@ game's own goals and your rank stay as they are.
 
 ![The mountain editor in a browser, with Trysil Park open: two runs with jumps, rails and cabins between the trees, the tools on the left, the name and score goals on the right](screenshots/mountain-editor.png)
 
-Open [`tools/mountain-editor/index.html`](tools/mountain-editor/index.html)
-in a browser. It needs no server and sends nothing anywhere.
+The editor comes with the game: open `Mountain editor.html` in the install
+folder. It runs in your browser and sends nothing anywhere. Its **Guide**
+button takes you through your first mountain in about ten minutes.
 
 - **Start** with a blank mountain, with the measured heights of a real one, or
   with a slope from your own copy of the game.
@@ -448,12 +449,14 @@ in a browser. It needs no server and sends nothing anywhere.
   pick one of ten skies, two of them nights with lamps.
 - **Build** jumps, half-pipes, rails, boxes, lifts and cabins, and draw the
   runs. The ride preview works out speed and air before you try it.
+- **Ride it:** drag the saved mountain onto `Add my mountains.cmd` in the
+  install folder (on Linux, put it in `my-mountains` and run
+  `./add-my-mountains.sh`). It is then under *Ride!*, *Custom created runs*.
 - **Share it:** *Copy and submit* copies the mountain and opens a form here on
   GitHub, and the good ones ship in later releases. A mountain is a small text
   file with heights, placements and names, and nothing from the game.
 
-[docs/mountains.md](docs/mountains.md) has the details, and how to ride your
-own before you send it.
+[docs/mountains.md](docs/mountains.md) has the details and the file format.
 
 ### Settings
 

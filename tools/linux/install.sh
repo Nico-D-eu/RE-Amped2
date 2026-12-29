@@ -524,6 +524,48 @@ EOF
     say "Added RE-Amped2 to the applications menu."
 fi
 
+# The mountain editor, for the player to use: the page in mountain-editor/,
+# "Mountain editor.html" that opens it, and add-my-mountains.sh, which makes
+# what is in my-mountains/ (or named after it) ready to ride, with
+# tools/mods/mountain.py and its few helpers (standard library only).
+mkdir -p "$DEST/mountain-editor" "$DEST/my-mountains" "$DEST/tools/mods" "$DEST/tools/assets" "$DEST/tools/bin"
+for f in index.html editor.js ground.js groups.js mountain.js survey.js trees.js norway.py; do
+    install -m 644 "$WORK/src/amped2/tools/mountain-editor/$f" "$DEST/mountain-editor/$f"
+done
+for f in mods/mountain.py mods/blank.py mods/ground.py mods/lamps.py mods/trees.py mods/dev_challenge.py \
+        assets/lua50beta.py assets/rui_actions.py assets/string_table.py bin/unluac.jar; do
+    install -m 644 "$WORK/src/amped2/tools/$f" "$DEST/tools/$f"
+done
+cat > "$DEST/Mountain editor.html" <<'EOF'
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>RE-Amped2 mountain editor</title>
+<meta http-equiv="refresh" content="0; url=mountain-editor/index.html">
+<p><a href="mountain-editor/index.html">Open the mountain editor</a></p>
+EOF
+{
+    cat <<'EOF'
+#!/bin/bash
+# RE-Amped2: makes the mountains in my-mountains (and the files named after
+# this command) ready to ride: Ride! > Custom created runs.
+files=(); for f in "$@"; do files+=("$(realpath "$f")"); done
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+EOF
+    if [ -n "$IN_BOX" ]; then
+        echo "[ -n \"\${CONTAINER_ID:-}\" ] || exec distrobox-enter -n \"$IN_BOX\" -- \"\$PWD/add-my-mountains.sh\" \"\${files[@]}\""
+    fi
+    if [ -n "$TOOLS" ]; then
+        printf 'export PATH=%q:"$PATH"\n' "$TOOLS/python/bin:$TOOLS/java/bin"
+    fi
+    echo 'exec python3 -I tools/mods/mountain.py mine "${files[@]}"'
+} > "$DEST/add-my-mountains.sh"
+chmod 755 "$DEST/add-my-mountains.sh"
+if [ "$MENUS_OK" = 1 ] && ls "$DEST"/my-mountains/*.json >/dev/null 2>&1; then
+    logged "$DEST/add-my-mountains.sh" ||
+        say "Some of your own mountains could not be added; run $DEST/add-my-mountains.sh to see why."
+fi
+say "Added the mountain editor: open \"$DEST/Mountain editor.html\" in a browser."
+
 # HD movies: the recipe (tools/mods/movie_pack.py, standard library only)
 # and a script that runs it, through the container if the game runs in one.
 rm -f "$DEST/convert-hd-movies.sh"

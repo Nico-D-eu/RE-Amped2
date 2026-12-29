@@ -119,7 +119,8 @@
     "{install}/game/UDATA",
     "{install}/game/TDATA",
     "{install}/amped2.ini",
-    "{install}/devchallenges.json"
+    "{install}/devchallenges.json",
+    "{install}/my-mountains"
   ],
   "config": [
     {
@@ -505,6 +506,11 @@
       {
         "path": "{install}/mods"
       }
+    ],
+    "mountains": [
+      {
+        "path": "{install}/my-mountains"
+      }
     ]
   },
   "actions": [
@@ -517,6 +523,12 @@
       "id": "open_mods",
       "label": "Open the mods folder",
       "open": "mods"
+    },
+    {
+      "id": "open_mountains",
+      "label": "Open your own mountains",
+      "help": "The mountain editor is in the folder above: open \"Mountain editor.html\". Its Guide explains the rest.",
+      "open": "mountains"
     },
     {
       "id": "clear_crash",

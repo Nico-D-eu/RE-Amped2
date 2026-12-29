@@ -6,9 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Made with the mountain editor (`tools/mountain-editor/index.html`)? Its **Copy and submit** button fills in this form and copies the mountain. All that's left is to paste it below.
+        Made with the mountain editor (*Mountain editor* in your RE-Amped2 folder)? Its **Copy and submit** button fills in this form and copies the mountain. All that's left is to paste it below.
 
-        A blank mountain can be too long to paste. Save it, attach the `.json` file, and write "attached" in the box.
+        A mountain can be too long to paste. Save it, drag the `.json` file into *How do you ride it?*, and write "attached" in the box for the mountain.
 
         A mountain is only names, goals, heights and placements. **Never attach game files, mods, code or your disc image.** They will be removed.
   - type: input

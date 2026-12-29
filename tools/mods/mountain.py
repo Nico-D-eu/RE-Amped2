@@ -1509,7 +1509,7 @@ def menu(project):
         "Mountains_Original": (like, "ORIGINAL RUNS"),
         "Mountains_Original_Help": (like_help, "Ride the mountains that came with the game."),
         "Mountains_Custom": (like, "CUSTOM CREATED RUNS"),
-        "Mountains_Custom_Help": (like_help, "Ride runs built by other players. Your career doesn't change."),
+        "Mountains_Custom_Help": (like_help, "Ride runs built by players. The skill points you earn count."),
         "Mountains_Title": (like, "CUSTOM CREATED RUNS")}
     items = []
     for n, (ident, m) in enumerate(found, 1):
@@ -1669,6 +1669,84 @@ def build(project, m):
              len(shapes.rails), len(starts), pack))
 
 
+OWN_README = """Your own mountains
+==================
+
+Put the mountains you saved in the mountain editor here (the .json files), or
+those a friend sent you. Then run "Add my mountains" in the folder above (on
+Linux add-my-mountains.sh). They are in the game under Ride!, Custom created
+runs.
+
+To take one out, delete its file here and run it again.
+
+The editor is "Mountain editor.html" in the folder above. Its Guide button
+explains everything.
+"""
+
+
+def mine(project, files):
+    """The player's own: every mountain in my-mountains/, and `files`, which
+    are copied there first. A pack made here has a file `mine` in it, and goes
+    again once its mountain does. The packs of the release stay as they are."""
+    folder, packs, bad = project / "my-mountains", project / "mods" / "packs", 0
+    folder.mkdir(exist_ok=True)
+    (folder / "README.txt").write_text(OWN_README, "utf-8")
+    if not (project / "mods" / "build" / "game").is_dir():
+        print("The game was installed without the RE-Amped2 menus, where the mountains are picked.\n"
+              "Run the installer again with the menus ticked, then this.")
+        return 1
+    if not shutil.which("java"):
+        print("This needs Java, and it wasn't found. Run the RE-Amped2 installer again: it can fetch it.")
+        return 1
+    ships = lambda ident: (packs / ("mountain-" + ident)).exists() and not (packs / ("mountain-" + ident) / "mine").exists()
+    for f in map(Path, files):
+        try:
+            m = load(f)
+            to = folder / (mountain_id(m) + ".json")
+            if ships(mountain_id(m)):
+                raise ValueError("RE-Amped2 comes with a mountain called %s. Give this one another name in the editor." % m["name"])
+            if not to.exists():
+                shutil.copyfile(f, to)
+            elif not to.samefile(f):
+                if load(to)["creator"] != m["creator"]:     # not a newer version of it
+                    raise ValueError("my-mountains has another %s, by %s. Give one of them another name in the editor."
+                                     % (m["name"], load(to)["creator"]))
+                shutil.copyfile(f, to)
+        except (OSError, ValueError) as e:
+            bad += 1
+            print("%s can't be used:\n  %s" % (f.name, e))
+    wanted = {}
+    for f in sorted(folder.glob("*.json"), key=lambda f: f.stat().st_mtime):    # of two with one name, the newer
+        try:
+            m = load(f)
+            wanted[mountain_id(m)] = m
+        except (OSError, ValueError) as e:
+            bad += 1
+            print("my-mountains/%s can't be used:\n  %s" % (f.name, e))
+    for ident, m in wanted.items():
+        pack = packs / ("mountain-" + ident)
+        if ships(ident):        # perhaps this very one, sent in and accepted
+            print("%s comes with RE-Amped2 now, so the one in my-mountains is left out." % m["name"])
+            continue
+        try:
+            build(project, m)
+            (pack / "mine").write_text("made from my-mountains\n", "utf-8")
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as e:
+            bad += 1
+            print("%s: %s" % (m["name"], e))
+    if not bad:                 # a file that can't be read may be one of these
+        for mark in packs.glob("mountain-*/mine"):
+            if mark.parent.name[len("mountain-"):] not in wanted:
+                shutil.rmtree(mark.parent, ignore_errors=True)
+                print("Taken out: " + mark.parent.name[len("mountain-"):])
+    menu(project)
+    if not wanted:
+        print("There are no mountains in the my-mountains folder. Make one with the mountain editor.")
+    elif not bad:
+        print("Done. Start the game, choose Ride!, then Custom created runs.")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Player-made mountains (docs/mountains.md)")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1682,7 +1760,12 @@ def main():
     p.add_argument("--project", type=Path, default=ROOT)
     p = sub.add_parser("menu", help="make the menu's list of the installed mountains again")
     p.add_argument("--project", type=Path, default=ROOT)
+    p = sub.add_parser("mine", help="add the player's own, from my-mountains/ (and FILES, copied there)")
+    p.add_argument("files", nargs="*")
+    p.add_argument("--project", type=Path, default=ROOT)
     a = ap.parse_args()
+    if a.cmd == "mine":
+        return mine(a.project, a.files)
     if a.cmd == "check":
         failed = 0
         for f in a.files:

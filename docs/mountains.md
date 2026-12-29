@@ -74,6 +74,8 @@ For Norway, this fetches both around a latitude and longitude, some 40 MB:
 
     python tools/mountain-editor/norway.py 61.3096 12.2154 --name trysil
 
+In an installed RE-Amped2 it is `mountain-editor/norway.py`.
+
 Or take the files from hoydedata.no. The page reads only the parts it needs,
 so Kartverket's 15 x 15 km files of 1 GB open as well. It sends nothing.
 
@@ -162,8 +164,14 @@ Trees and marks aren't part of a group. The page comes with three to start with.
 
 ## Trying one
 
-It takes the source code of RE-Amped2, Python 3, Java, and `unluac.jar` in
-`tools/bin` ([tools/assets/README.md](../tools/assets/README.md)):
+In an installed RE-Amped2, drag the saved file onto `Add my mountains.cmd`.
+On Linux, put it in `my-mountains` and run `./add-my-mountains.sh`. Both make
+every mountain in `my-mountains` ready to ride, take out those whose file is
+gone, and leave the mountains of the release alone. They need the RE-Amped2
+menus. The installer makes them again after an update.
+
+From the source code it takes Python 3, Java, and `unluac.jar` in `tools/bin`
+([tools/assets/README.md](../tools/assets/README.md)):
 
     python tools/mods/mountain.py build my-mountain.json --project "C:\Games\RE-Amped2"
 
