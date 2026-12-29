@@ -2547,7 +2547,8 @@ static void amped2_pushmenu(void)
  * goals reached (al = yes). A custom run counts in the copy of the career
  * only, so the game said "You unlocked the Event 1 level!" about one that was
  * locked again once the menu was back: nothing is opened there. */
-extern void sub_00048C00_gen(void), sub_000465A0_gen(void);
+extern void sub_00048C00_gen(void);    /* one a line: the recompiler looks for them so */
+extern void sub_000465A0_gen(void);
 void sub_00048C00(void)
 {
     if (!amped2_mountain_on()) {
