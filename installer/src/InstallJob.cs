@@ -600,7 +600,7 @@ namespace Amped2Installer
                     .AppendLine("rem RE-Amped2: makes the mountains in my-mountains (and files dropped on this) ready to ride.")
                     .AppendLine("title RE-Amped2: adding your mountains")
                     .AppendLine("cd /d \"%~dp0\"")
-                    .AppendLine("tasklist /fi \"imagename eq " + ExeName + "\" 2>nul | find /i \"" + ExeName + "\" >nul")
+                    .AppendLine("%SystemRoot%\\System32\\tasklist.exe /fi \"imagename eq " + ExeName + "\" 2>nul | %SystemRoot%\\System32\\find.exe /i \"" + ExeName + "\" >nul")
                     .AppendLine("if not errorlevel 1 (echo RE-Amped2 is running. Close it first, then run this again.& goto end)")
                     .AppendLine($"set \"PY={_tools.PythonExe}\"")
                     .AppendLine($"set \"JAVA={java}\"")
