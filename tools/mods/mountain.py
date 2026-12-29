@@ -13,6 +13,7 @@ the things on it and writes the pack mods\packs\mountain-<id>\:
 
 - mountain.bin: what can be ridden, and what a rider runs into (src/mountain.c);
 - loose\Levels\<L>\<L>.res\<L>.rl: the level's rails and the mountain's;
+- loose\Levels\<L>\<L>.res\<L>.hp: the same for half- and quarter-pipes;
 - loose\Objects\Objects.gfx\REA_<material>_<L>.pgf: what it all looks like,
   this project's own shapes and textures in the game's model format;
 - <L>_ScriptedObjectsMap.scm.lua: the level's script, which also places those
@@ -435,6 +436,7 @@ class Shapes:
     def __init__(self, snow):
         self.snow = snow
         self.ride, self.show, self.rails = [], [], []
+        self.pipes = []         # (outline, a flag for each of its edges, one side only), see add_pipes
         self.solid = []         # (triangle, what it is made of), counter-clockwise from the outside
         # The game's models: (name, place, turn, scale, x and z of the way up); lines of lifts; lamps
         self.objects, self.lifts, self.lamps = [], [], []
@@ -649,15 +651,20 @@ class Shapes:
         bowl = [(-half + wall * (1 - math.sin(a) / math.sin(1.3)), (1 - math.cos(a)) / (1 - math.cos(1.3)))
                 for a in (1.3 * k / 6 for k in range(6, -1, -1))]
         bowl += [(-t, y) for t, y in reversed(bowl)]
-        rows, far = [], 0.0
+        rows, high, far = [], [], 0.0
         for k, ((x, z), (rx, _, rz)) in enumerate(zip(line, rights)):
             far += math.dist(line[k - 1], line[k]) if k else 0
             tall = h * min(eased(far / ramp), eased((total - far) / ramp))
+            high.append(tall >= 0.5 * h)
             rows.append([(x + rx * t, base[k] + tilt[k] * t + tall * u, z + rz * t) for t, u in bowl])
         lift = [max(0.0, *(self.high(*p[::2], -1e9) - SUNK - p[1] for p in row)) for row in rows]
         for _ in range(4):                  # no steps in it, and never under the snow
             lift = [max(v, (lift[max(k - 1, 0)] + lift[min(k + 1, count - 1)]) / 2) for k, v in enumerate(lift)]
         rows = [[(x, y + up, z) for x, y, z in row] for row, up in zip(rows, lift)]
+        edge = [row for row, ok in zip(rows, high) if ok]
+        if len(edge) > 1:                   # the game keeps a rider in it between these lips
+            sides = [1] * (len(edge) - 1) + [0]
+            self.pipes.append(([row[0] for row in edge] + [row[-1] for row in reversed(edge)], sides * 2, False))
         first, last = ((rights[k][2], 0, -rights[k][0]) for k in (0, -1))       # against the ride
         rows = [self.foot(rows[0], first)] + rows + [self.foot(rows[-1], [-v for v in last])]
         rights = [rights[0]] + rights + [rights[-1]]
@@ -707,6 +714,7 @@ class Shapes:
                    for a in (1.3 * k / 8 for k in range(9))]
             self.heap(at, half, [pts, [(length, h), (length + DECK, h)]], [(length, h, length + LINE, h, "Blue")], (True, False))
             self.behind(at, half, length + DECK, h)
+            self.pipes.append(([at(length, -half, h), at(length, half, h), at(-h, half, 0), at(-h, -half, 0)], [1, 0, 0, 0], True))
         elif kind == "box":
             self.slab(at, ground, length, half, h)
             for t in (-half, half):         # both edges can be ground
@@ -907,6 +915,40 @@ def add_rails(data, rails, material=300):
         head.append([material, *mid, max(math.dist(mid, q) for q in p), len(p), a, b, b + 12 * len(dirs)])
         tail += b"".join(struct.pack("<3f", *q) for q in list(p) + dirs + ups)
     out = b"".join(struct.pack("<I4f4I", *h) for h in head) + body + tail
+    return struct.pack("<3I", 1, len(head), 12 + len(out)) + out
+
+
+def add_pipes(data, pipes):
+    """A level's .hp (docs/mountains.md) with more half- and quarter-pipes at
+    its end. Without them a rider who goes up a wall flies out over it: the
+    game brings one back over the snow between the lips only where it knows
+    of a pipe."""
+    ver, count, total = struct.unpack_from("<3I", data, 0)
+    if ver != 1 or total != len(data):
+        raise ValueError("not a half-pipe file this tool knows")
+    size_of = 41
+    head = [list(struct.unpack_from("<4f3I3fB", data, 12 + size_of * i)) for i in range(count)]
+    body = data[12 + size_of * count:]
+    for h in head:
+        h[5], h[6] = h[5] + size_of * len(pipes), h[6] + size_of * len(pipes)
+    at, tail = size_of * (count + len(pipes)) + len(body), b""
+    for points, lips, one_side in pipes:
+        turn = sum(a[0] * b[2] - b[0] * a[2] for a, b in zip(points, points[1:] + points[:1]))
+        if turn > 0:                        # the game's all go round the same way
+            points, lips = points[::-1], lips[-2::-1] + lips[-1:]
+        lo, hi = [min(q[k] for q in points) for k in range(3)], [max(q[k] for q in points) for k in range(3)]
+        mid = [(a + b) / 2 for a, b in zip(lo, hi)]
+        first = lips.index(1)               # along that lip, uphill; the game's files have x the other way
+        last = first
+        while last + 1 < len(lips) and lips[last + 1]:
+            last += 1
+        a, b = points[first], points[(last + 1) % len(points)]
+        way = [q - p for p, q in zip(a, b)] if b[1] >= a[1] else [p - q for p, q in zip(a, b)]
+        n = at + len(tail)
+        head.append([*mid, max(math.dist(mid, q) for q in points) + 8, len(points), n, n + 12 * len(points),
+                     -way[0], way[1], way[2], int(one_side)])
+        tail += b"".join(struct.pack("<3f", *q) for q in points) + bytes(lips)
+    out = b"".join(struct.pack("<4f3I3fB", *h) for h in head) + body + tail
     return struct.pack("<3I", 1, len(head), 12 + len(out)) + out
 
 
@@ -1389,7 +1431,8 @@ def build(project, m):
     night = own and level in lamps.NIGHTS
     lit = [lamps.Lamp(*one) for one in shapes.lamps] if night else []
     with zipfile.ZipFile(folder / (level + ".res")) as z:
-        rails_name = entry(z, level + ".rl")
+        rails_name, pipes_name = entry(z, level + ".rl"), entry(z, level + ".hp")
+        pipes = struct.pack("<3I", 1, 0, 12) if own else z.read(pipes_name)
         rails = struct.pack("<3I", 1, 0, 12) if own else z.read(rails_name)
         map_name = entry(z, level + "_ScriptedObjectsMap.scm.lua")
         goals_name = entry(z, level + "_Challenges.lua")
@@ -1411,7 +1454,6 @@ def build(project, m):
             media = entry(z, "MediaObjectsMap.scm.lua")
             new.update({res + entry(z, "LevelInfo.lua"): blank.level_info(info, snow, box).encode("latin-1"),
                         res + entry(z, level + ".bnd"): blank.boundary(m, snow),
-                        res + entry(z, level + ".hp"): struct.pack("<3I", 1, 0, 12),
                         res + media: blank.photographers(decompile(z.read(media)), m, snow).encode("latin-1")})
             if any(n.lower() == "blowingsnow.lua" for n in z.namelist()):       # it blows only in some levels
                 new[res + entry(z, "BlowingSnow.lua")] = b"BlowingSnow = {\n  Emitters = {}\n}\n"
@@ -1440,6 +1482,8 @@ def build(project, m):
         script = place_object(script, "REA_%d%s" % (n, up), at, name, turn, scale)
     if shapes.lifts:
         script, new[res + level + "_Lifts.pth"] = blank.lift_files(script, level, shapes.lifts)
+    if own or shapes.pipes:
+        new[res + pipes_name] = add_pipes(pipes, shapes.pipes)
     new.update({res + rails_name: add_rails(rails, shapes.rails), res + map_name: script.encode("latin-1"),
                 res + goals_name: goals.encode("latin-1"), **models})
     shutil.rmtree(out, ignore_errors=True)
