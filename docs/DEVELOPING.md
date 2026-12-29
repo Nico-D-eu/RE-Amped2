@@ -696,8 +696,17 @@ slope's level with these things handed to it:
 - **Skill points.** The player's +0x2DD climbs to +0x2DE, the goals done
   (`0x000469E0`), and every even count passed gives a point. Custom goals are
   paid by a count of their own (`Paid`), or half of them would give nothing.
-  A skill and its board stop at 17 (`0x001D26E0`), and the screen can't be left
-  with a point over, so nothing is paid that wouldn't fit.
+  The screen can't be left with a point over, so nothing is paid that wouldn't
+  fit.
+- **A skill's top is 17**, the rider's points and the board's together. The
+  totals (rider `+0xC64+0x18`: spin, balance, jump, speed, switch; the board's
+  part at `+0xCA0`) pick straight from tables of 18 entries behind them, and
+  nothing checks the end: spin at 18 read 0.01 and 0 from the next tables
+  where 59 and 13 belong, and the rider span wildly. The points screen
+  (`0x001D26E0`, its limit 0x11) forgets the board's part for the rider's own
+  points. The game's own goals hardly give enough points to get there; custom
+  runs do. Now the screen counts both, and `0x00173280`, which stores the
+  totals, caps them.
 - **What a run opens.** After the results `0x00048C00` looks for a locked
   level whose rank the rider now has (`[player+0x170]`, +0x22 and +0x25) and
   marks it open, and `0x000465A0` for the video of a level with six goals

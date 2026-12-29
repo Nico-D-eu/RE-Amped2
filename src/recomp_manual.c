@@ -1591,7 +1591,7 @@ enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/mountain.c */
 extern int amped2_mountain_script(int what, uint32_t *va, uint32_t *size);
 extern int amped2_mountain_kept(uint32_t text, uint32_t size, uint32_t *va, uint32_t *n);
 extern void amped2_mountain_tick(void);
-extern int amped2_mountain_paid(int add), amped2_mountain_room(void);
+extern int amped2_mountain_paid(int add);
 extern const char *amped2_mountain_start(const char *id), *amped2_mountain_name(void);
 extern int amped2_mountain_career(const char *name, const char *career, int writes, char *out, size_t size);
 static int g_mtn_ridden;                    /* the shell comes back from a custom run */
@@ -2568,6 +2568,61 @@ void sub_000465A0(void)
     g_esp += 8;                             /* ret 4 */
 }
 
+/* The most a skill can be, the rider's points and the board's together: the
+ * tables it picks a number from (spin torque and the rest, behind the skills
+ * at rider +0xC64) have 18 entries each, and nothing looks at their end. */
+#define SKILL_TOP 17
+
+/* 0x00173280: the rider's five skills, board included (eax = rider + 0xC64;
+ * three on the stack, edx, ecx). One past the top read the next table: spin
+ * at 18 turned the rider many times too fast. */
+extern void sub_00173280_gen(void);
+void sub_00173280(void)
+{
+    int i;
+    for (i = 1; i <= 3; i++)
+        if ((int32_t)MEM32(g_esp + 4 * i) > SKILL_TOP)
+            MEM32(g_esp + 4 * i) = SKILL_TOP;
+    if ((int32_t)g_edx > SKILL_TOP)
+        g_edx = SKILL_TOP;
+    if ((int32_t)g_ecx > SKILL_TOP)
+        g_ecx = SKILL_TOP;
+    sub_00173280_gen();
+}
+
+/* 0x001D26E0: one point more for the skill picked on the points screen
+ * (thiscall; own skills at +0x64, points added now +0x88, the board's +0xAC,
+ * points left +0xBC, the skill at [+0x3C]+0x24; +0xC4: the rider's points,
+ * else a new board's). For the rider's it leaves the board's out, so a skill
+ * could end above the top. With no points left it refuses, as it should. */
+extern void sub_001D26E0_gen(void);
+void sub_001D26E0(void)
+{
+    uint32_t scr = g_ecx, k = MEM32(MEM32(scr + 0x3C) + 0x24), left = MEM32(scr + 0xBC);
+    int full = MEM8(scr + 0xC4) != 0 && k < 5
+               && (int32_t)(MEM32(MEM32(scr + 0x64) + 4 * k) + MEM32(MEM32(scr + 0x88) + 4 * k)
+                            + MEM32(MEM32(scr + 0xAC) + 4 * k)) >= SKILL_TOP;
+    if (full)
+        MEM32(scr + 0xBC) = 0;
+    sub_001D26E0_gen();
+    if (full)
+        MEM32(scr + 0xBC) = left;
+}
+
+/* The skill points this player still has room for. The screen that hands them
+ * out can't be left with one over. */
+static int amped2_skill_room(uint32_t player)
+{
+    uint32_t rider = MEM32(player + 0x170), total = rider ? MEM32(rider + 0xC7C) : 0;
+    int i, room = 0;
+    if (!total)
+        return 255;
+    for (i = 0; i < 5; i++)
+        if ((int32_t)MEM32(total + 4 * i) < SKILL_TOP)
+            room += SKILL_TOP - (int32_t)MEM32(total + 4 * i);
+    return room;
+}
+
 /* The level session's update (vtable 0x00344860, sub_00018B40, thiscall,
  * `ret 8`; the flow object 0x003AD688, +0x10 = the player). It runs the
  * end of a run (results, rewards); each frame looks for a developer
@@ -2682,14 +2737,18 @@ static void amped2_session_update(void)
         odd = 1 + ((uint32_t)(amped2_mountain_paid(0) ^ MEM8(player + 0x2DD)) & 1);
         MEM8(player + 0x2DD) += (uint8_t)(odd - 1);
         MEM8(player + 0x2DE) += (uint8_t)(odd - 1);
-        before = MEM8(player + 0x2DD);
-        /* A point for each even count passed, if the rider can take them. */
-        if ((int)((MEM8(player + 0x2DE) + 1u) / 2 - (before + 1u) / 2) > amped2_mountain_room()) {
-            fprintf(stderr, "  [MOUNTAIN] every skill is full: no points\n");
-            MEM8(player + 0x2DD) = MEM8(player + 0x2DE);
-            before = MEM8(player + 0x2DD);
-        }
     }
+    /* A point for each even count passed, as far as the rider can take them. */
+    if (player && MEM32(sess + 0x20) == 0 && MEM32(sess + 0x1C) == 0 && MEM32(sess + 0x28) == 2
+        && MEM8(player + 0x2DD) < MEM8(player + 0x2DE)) {
+        int room = amped2_skill_room(player), over = 0;
+        while ((int)((MEM8(player + 0x2DE) + 1u) / 2 - (MEM8(player + 0x2DD) + 1u) / 2) > room)
+            MEM8(player + 0x2DD)++, over++;
+        if (over)
+            fprintf(stderr, "  [SKILLS] room for %d point(s): %d goal(s) give none\n", room, over);
+    }
+    if (odd)
+        before = MEM8(player + 0x2DD);
     sub_00018B40();
     amped2_mountain_tick();
     if (odd) {

@@ -38,7 +38,7 @@
 #define COPY "\\Device\\Harddisk0\\Partition5\\rea_mtn_"
 #define TEXT_MAX 0x8000u
 #define SKILLS 5
-#define FULL 14                         /* points a skill and its board take: 17 bars, up to 3 of them the rider's from the start */
+#define FULL 17                         /* the most a skill can be, the board's points included */
 #define STILL 30                        /* frames without a career file opened: the game has written them */
 
 static const char *const s_skill[SKILLS] = { "Balance", "Jump", "Speed", "Spin", "Switch" };
@@ -285,28 +285,6 @@ int amped2_mountain_paid(int add)
     return r.paid;
 }
 
-/* How many skill points there is still room for. The screen that hands them
- * out can't be left with one over, and nothing takes any once all is full. */
-int amped2_mountain_room(void)
-{
-    static char text[TEXT_MAX + 1];
-    char *board, *own, *p;
-    Rider r;
-    int i, n, room = 0;
-
-    if (!load(COPY "Career.boarder", text, sizeof text) || !(own = skills_in(text))
-        || !(board = strstr(text, "BoardSkills = ")))
-        return 0;
-    rider_load(s_career, &r);
-    for (i = 0; i < SKILLS; i++) {
-        n = (p = number_of(own, s_skill[i])) != NULL ? atoi(p) : 0;
-        n = n > r.skill[i] ? n : r.skill[i];
-        n += (p = number_of(board, s_skill[i])) != NULL && p < own ? atoi(p) : 0;
-        room += n < FULL ? FULL - n : 0;
-    }
-    return room;
-}
-
 /* text with the number at p made another. Returns where the text goes on. */
 static char *renumber(char *text, char *p, int value)
 {
@@ -353,9 +331,14 @@ int amped2_mountain_kept(uint32_t text, uint32_t size, uint32_t *va, uint32_t *n
                 return 0;
         if (!rider_load(career, &r) || !(p = skills_in(t)))
             return 0;
-        for (i = 0; i < SKILLS; i++)
-            if ((q = number_of(p, s_skill[i])) != NULL && atoi(q) < r.skill[i])
-                renumber(t, q, r.skill[i]), changed = 1;
+        for (i = 0; i < SKILLS; i++) {
+            char *board = strstr(t, "BoardSkills = "), *b = number_of(board, s_skill[i]);
+            int most = FULL - (b && b < p ? atoi(b) : 0), skill = r.skill[i] < most ? r.skill[i] : most;
+            if ((q = number_of(p, s_skill[i])) != NULL && atoi(q) < skill) {
+                renumber(t, q, skill);
+                changed = 1;
+            }
+        }
         if (changed)
             fprintf(stderr, "  [MOUNTAIN] career %s: skills from custom runs\n", career);
     } else {
