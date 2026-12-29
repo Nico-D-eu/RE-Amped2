@@ -416,7 +416,19 @@ mountain `shade` puts their shadows in the light picture.
   what is under it and bends the rest to meet its edge within 900 m.
 - **Textures:** snow repeats every 5 to 7 m, ice every 12, rock every 20 to 60.
   Rock laid like snow turns into rows of dots.
-- **`.hp`** (half-pipes) and **`.rl`** with nothing in them: `{1, 0, 12}`.
+- **`.rl`** (rails) with nothing in it: `{1, 0, 12}`, and then the mountain's.
+- **`.hp`** (half- and quarter-pipes): `{1, count, bytes}`, then 41 bytes for
+  each: a sphere (4 floats), the number of points, where the points and the
+  flags are (from byte 12), a direction along the lip (uphill, with x turned
+  round), and 1 for a quarter-pipe or 0 for a half-pipe. The points are an
+  outline: down along one lip and back along the other, always the same way
+  round. A flag a side of it: 1 for a lip, 0 for an open end. In the air over
+  an outline the game steers a rider back inside it. Without one a wall is a
+  jump like any other, and the rider lands outside. `add_pipes` writes them,
+  on the game's own slopes behind those they have.
+- **Shadow outlines** (16 bytes a corner, only in AU2 and HD2): a corner with 0
+  as its fourth number is a direction of the light, not a place. Moved like a
+  place it throws a shadow a kilometre long, so `surround` hides them.
 - **Photographers:** two lists `ScriptedObjectData` of one length in
   `<L>_MediaObjectsMap`: the icons, about 10 m up, and the people.
 - **Lifts:** a `LiftChairManager` in the level's objects names a chair model,

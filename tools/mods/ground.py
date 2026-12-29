@@ -341,6 +341,7 @@ def sphere(points):
     return struct.pack("<2B4f", 0x42, 0x0F, *mid, max(math.dist(mid, p) for p in points) + 0.1), lo + hi
 
 
+SHADOW = 16             # bytes a corner of a shadow's outline has: a place, and 1, or a direction, and 0
 REACH = 900             # metres from the edge to where the mountains around are the level's own again
 
 
@@ -384,11 +385,13 @@ def surround(m, ground, hit, known, spheres):
             continue
         stride = m.records[b][9]
         points = [struct.unpack_from("<3f", v, at) for at in range(0, len(v) - 11, stride)]
+        if stride == SHADOW:        # its corners without a place are directions of the light: never to be moved
+            points = [p for k, p in enumerate(points) if struct.unpack_from("<f", v, k * stride + 12)[0]] or points
         size = max(max(p[k] for p in points) - min(p[k] for p in points) for k in range(3))
         inside = sum(old[0] < p[0] < old[3] and old[2] < p[2] < old[5] for p in points)
         if not inside or (size > 60 and inside < 100):
             continue            # the sky, clouds
-        if size <= 60:
+        if size <= 60 or stride == SHADOW:
             spheres[b] = hide(m, b, (ground.x0, below, ground.z0))
             continue
         new, out = [], bytearray(v)
