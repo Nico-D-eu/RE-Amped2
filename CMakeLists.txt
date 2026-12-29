@@ -57,6 +57,7 @@ set(GAME_SOURCES
     src/lua_probe.c         # hand copies of generated functions, instrumented
     src/coverage.c          # which guessed or missing code a run reached
     src/mountain.c          # player-made mountains: ground the level doesn't have
+    src/mountain_save.c     # what a rider keeps from them: skills, goals, scores
     src/movie_pack.c        # mods\movie_pack: higher-resolution movie pictures
     src/achievements.c      # RecompLauncher achievements, from the career save
     # Add game-specific sources here, e.g.:

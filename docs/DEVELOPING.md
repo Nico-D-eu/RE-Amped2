@@ -687,6 +687,22 @@ slope's level with these things handed to it:
   becomes a copy on Z:, made at the first opening. A progress file that has
   been edited isn't accepted (`career.sig`), so the mountain's own progress is
   handed out where Lua reads the text (`getS`, `0x000F3640`).
+- **What a rider keeps.** The copy is thrown away, so `src/mountain_save.c`
+  takes the skills, the goals and the best scores out of it once the game has
+  saved, into `TDATA\4d530041\rea_mountains\`. They come back in `getS`: the
+  goals for that mountain, the skills for every load of that career (the higher
+  number counts), so the disc's own runs have them too and the career's next
+  save holds them. The career's files are never written by the port.
+- **Skill points.** The player's +0x2DD climbs to +0x2DE, the goals done
+  (`0x000469E0`), and every even count passed gives a point. Custom goals are
+  paid by a count of their own (`Paid`), or half of them would give nothing.
+  A skill and its board stop at 17 (`0x001D26E0`), and the screen can't be left
+  with a point over, so nothing is paid that wouldn't fit.
+- **What a run opens.** After the results `0x00048C00` looks for a locked
+  level whose rank the rider now has (`[player+0x170]`, +0x22 and +0x25) and
+  marks it open, and `0x000465A0` for the video of a level with six goals
+  reached (a byte per level from +0x2E7). On a custom run both say no, as only
+  the copy of the career would have them open.
 - **Start points** come from `Levels.res`, opened once when the game starts,
   so a pack's `<L>_DropPoints.lua` in `<L>.res` isn't read. They too are
   handed out in `getS`. They need IDs of their own: the level's string table

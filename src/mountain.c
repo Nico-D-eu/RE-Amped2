@@ -100,6 +100,11 @@ static int s_seeded, s_goals_kept;
 static uint32_t s_script_size[MTN_SCRIPTS];       /* of the scripts read for this mountain */
 static void (*s_prev_hook)(const char *xbox_path);
 
+/* mountain_save.c: what the rider keeps */
+extern void mountain_save_begin(const char *mountain, const char *level), mountain_save_end(void);
+extern void mountain_save_opened(const char *career, const char *file, int writes);
+extern uint32_t mountain_save_goals(char *text, uint32_t size);
+
 static int same(const char *a, const char *b, int n)
 {
     while (n > 0 && toupper((unsigned char)*a) == toupper((unsigned char)*b))
@@ -295,6 +300,7 @@ const char *amped2_mountain_start(const char *id)
     s_on = i;
     s_seeded = 0;
     s_goals_kept = 0;
+    mountain_save_begin(id, s_mtn[i].level);
     memset(s_script_size, 0, sizeof s_script_size);
     fprintf(stderr, "  [MOUNTAIN] %s on %s\n", id, s_mtn[i].level);
     return s_mtn[i].level;
@@ -303,6 +309,7 @@ const char *amped2_mountain_start(const char *id)
 static void amped2_mountain_stop(void)
 {
     fprintf(stderr, "  [MOUNTAIN] %s: over\n", s_mtn[s_on].id);
+    mountain_save_end();
     s_on = -1;
     mod_loose_mountain(NULL, s_overlays);
 }
@@ -314,6 +321,7 @@ static void amped2_mountain_stop(void)
  * until the menu is back the game reads and writes the career's files
  * (U:\\<id>\\...) in a copy on the cache partition, each copied when it is
  * first opened. The menu then reads the real ones again, as it always does.
+ * mountain_save.c keeps what is the rider's: skills, this mountain's goals.
  * Other saves (replays) are left alone.
  *
  * name: the path a guest CreateFile got; career: the career's own folder.
@@ -365,6 +373,7 @@ int amped2_mountain_career(const char *name, const char *career, int writes, cha
     file = name + 16;
     if (!*file || strlen(file) >= sizeof s_seed[0] || strchr(file, '\\'))
         return 0;
+    mountain_save_opened(career, file, writes);
     snprintf(out, size, CAREER_COPY "%s", file);
     for (i = 0; i < s_seeded && !(strlen(s_seed[i]) == strlen(file) && same(s_seed[i], file, (int)strlen(file))); i++)
         ;
@@ -389,9 +398,38 @@ int amped2_mountain_career(const char *name, const char *career, int writes, cha
 
 /* The scripts a custom run gets instead of the level's, in guest memory: its
  * start points (starts.lua), and what a new career holds for them and its
- * goals, all open (progress.lua). The progress only until a run here has
- * been saved; from then on the copy knows better. */
+ * goals, all open (progress.lua), or the goals this rider reached here
+ * before. The progress only until a run has been saved; from then on the copy
+ * knows better. */
 enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/recomp_manual.c */
+
+/* Goals kept from before its maker gave the mountain more starts know nothing
+ * of the new ones: those are opened here. path: the mountain's progress.lua,
+ * with a line for each. Returns the text's new size. */
+static uint32_t with_new_starts(char *text, uint32_t size, const char *path)
+{
+    char line[256], name[24], own[96], *at = strchr(text, '{');
+    FILE *f = at ? fopen(path, "rb") : NULL;
+    if (!f)
+        return size;
+    while (fgets(line, sizeof line, f)) {
+        int n;
+        if (sscanf(line, "  %20[A-Za-z0-9] = {", name) != 1 || strncmp(name, "Custom", 6))
+            continue;
+        snprintf(own, sizeof own, "\t%s = ", name);
+        if (strstr(text, own))
+            continue;
+        n = snprintf(own, sizeof own, "\n\t%s = {State = \"Available\", StateOnComplete = \"Improve\"},", name);
+        if (size + (uint32_t)n >= SCRIPT_MAX)
+            break;
+        memmove(at + 1 + n, at + 1, size - (uint32_t)(at + 1 - text) + 1);
+        memcpy(at + 1, own, (size_t)n);
+        size += (uint32_t)n;
+    }
+    fclose(f);
+    return size;
+}
+
 int amped2_mountain_script(int what, uint32_t *va, uint32_t *size)
 {
     static uint32_t room[MTN_SCRIPTS];      /* one of each is read at a time */
@@ -404,6 +442,12 @@ int amped2_mountain_script(int what, uint32_t *va, uint32_t *size)
         return 0;
     snprintf(path, sizeof path, "mods" HOST_SEPS "packs" HOST_SEPS "mountain-%s" HOST_SEPS "%s.lua",
              s_mtn[s_on].id, what == MTN_STARTS ? "starts" : "progress");
+    if (what == MTN_PROGRESS && (*size = mountain_save_goals((char *)XBOX_PTR(room[what]), SCRIPT_MAX)) != 0) {
+        *va = room[what];
+        *size = with_new_starts((char *)XBOX_PTR(room[what]), *size, path);
+        s_script_size[what] = 0;            /* the room has other text now */
+        return 1;
+    }
     if (!s_script_size[what] && (f = fopen(path, "rb")) != NULL) {
         s_script_size[what] = (uint32_t)fread((void *)XBOX_PTR(room[what]), 1, SCRIPT_MAX, f);
         fclose(f);

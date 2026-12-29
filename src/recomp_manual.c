@@ -1589,6 +1589,9 @@ extern void amped2_mountain_tilt(uint32_t obj);
 extern int amped2_mountain_lit(uint32_t obj, uint32_t out);
 enum { MTN_PROGRESS, MTN_STARTS };   /* as in src/mountain.c */
 extern int amped2_mountain_script(int what, uint32_t *va, uint32_t *size);
+extern int amped2_mountain_kept(uint32_t text, uint32_t size, uint32_t *va, uint32_t *n);
+extern void amped2_mountain_tick(void);
+extern int amped2_mountain_paid(int add), amped2_mountain_room(void);
 extern const char *amped2_mountain_start(const char *id), *amped2_mountain_name(void);
 extern int amped2_mountain_career(const char *name, const char *career, int writes, char *out, size_t size);
 static int g_mtn_ridden;                    /* the shell comes back from a custom run */
@@ -1801,8 +1804,16 @@ static void amped2_lua_getS(void)
      * game began; the progress is text once the game has written it, and
      * before that the disc's compiled one, and is checked before it gets
      * here, so the file has to stay as it is. */
+    uint32_t own, own_size;
+    /* The career's files, with what the rider got on custom runs. */
+    if (text && size && amped2_mountain_kept(text, size, &own, &own_size)) {
+        MEM32(ud) = own;
+        MEM32(ud + 4) = own_size;
+        sub_000F3640();
+        return;
+    }
     if (text && size && amped2_mountain_on()) {
-        uint32_t own, own_size, unused;
+        uint32_t unused;
         int what = amped2_gmemmem(text, size, "DropLocX", &unused) ? MTN_STARTS
                  : amped2_gmemmem(text, size, "StateOnComplete", &unused)
                    && !amped2_gmemmem(text, size, "ChallengeInfo", &unused) ? MTN_PROGRESS : -1;
@@ -2530,6 +2541,33 @@ static void amped2_pushmenu(void)
     sub_002194B0();
 }
 
+/* What a run may open, asked once its results are shown. 0x00048C00 (`ret
+ * 12`): the next locked level the rider's rank now reaches (al = found one;
+ * it also marks it open). 0x000465A0 (`ret 4`): the video of a level with six
+ * goals reached (al = yes). A custom run counts in the copy of the career
+ * only, so the game said "You unlocked the Event 1 level!" about one that was
+ * locked again once the menu was back: nothing is opened there. */
+extern void sub_00048C00_gen(void), sub_000465A0_gen(void);
+void sub_00048C00(void)
+{
+    if (!amped2_mountain_on()) {
+        sub_00048C00_gen();
+        return;
+    }
+    g_eax = 0;
+    g_esp += 16;                            /* ret 12 */
+}
+
+void sub_000465A0(void)
+{
+    if (!amped2_mountain_on()) {
+        sub_000465A0_gen();
+        return;
+    }
+    g_eax = 0;                              /* the caller marks "none" itself */
+    g_esp += 8;                             /* ret 4 */
+}
+
 /* The level session's update (vtable 0x00344860, sub_00018B40, thiscall,
  * `ret 8`; the flow object 0x003AD688, +0x10 = the player). It runs the
  * end of a run (results, rewards); each frame looks for a developer
@@ -2587,7 +2625,7 @@ static void amped2_rec_unpause(void) { amped2_devrec_event(2); sub_0010F1C0(); }
 
 static void amped2_session_update(void)
 {
-    uint32_t sess = g_ecx, player = MEM32(sess + 0x10), bump = 0;
+    uint32_t sess = g_ecx, player = MEM32(sess + 0x10), bump = 0, odd = 0, before = 0;
     static uint32_t last = 0xFFFFFFFFu;
     static int trace = -1;
     if (trace < 0) {
@@ -2637,7 +2675,29 @@ static void amped2_session_update(void)
         bump = 2u * (uint32_t)g_devchal_award;
         MEM8(player + 0x2DE) += (uint8_t)bump;
     }
+    /* Goals of custom runs are paid by a count of their own: every other one
+     * is a point, whatever the career's own count is at. */
+    if (amped2_mountain_on() && player && MEM32(sess + 0x20) == 0 && MEM32(sess + 0x1C) == 0
+        && MEM32(sess + 0x28) == 2 && MEM8(player + 0x2DD) < MEM8(player + 0x2DE) && MEM8(player + 0x2DE) < 255) {
+        odd = 1 + ((uint32_t)(amped2_mountain_paid(0) ^ MEM8(player + 0x2DD)) & 1);
+        MEM8(player + 0x2DD) += (uint8_t)(odd - 1);
+        MEM8(player + 0x2DE) += (uint8_t)(odd - 1);
+        before = MEM8(player + 0x2DD);
+        /* A point for each even count passed, if the rider can take them. */
+        if ((int)((MEM8(player + 0x2DE) + 1u) / 2 - (before + 1u) / 2) > amped2_mountain_room()) {
+            fprintf(stderr, "  [MOUNTAIN] every skill is full: no points\n");
+            MEM8(player + 0x2DD) = MEM8(player + 0x2DE);
+            before = MEM8(player + 0x2DD);
+        }
+    }
     sub_00018B40();
+    amped2_mountain_tick();
+    if (odd) {
+        if (MEM8(player + 0x2DD) > before)
+            amped2_mountain_paid((int)(MEM8(player + 0x2DD) - before));
+        MEM8(player + 0x2DD) -= (uint8_t)(odd - 1);
+        MEM8(player + 0x2DE) -= (uint8_t)(odd - 1);
+    }
     if (bump) {
         int given = (int)(MEM8(player + 0x2DD) - (MEM8(player + 0x2DE) - bump)) / 2;
         MEM8(player + 0x2DE) -= (uint8_t)bump;
