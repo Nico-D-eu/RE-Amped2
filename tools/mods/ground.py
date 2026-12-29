@@ -342,6 +342,8 @@ def sphere(points):
 
 
 SHADOW = 16             # bytes a corner of a shadow's outline has: a place, and 1, or a direction, and 0
+AROUND = 60             # metres past the edge of the level's own ground that its things still stand
+FILL = 24               # metres between the corners of what closes the hole in the mountains around
 REACH = 900             # metres from the edge to where the mountains around are the level's own again
 
 
@@ -363,11 +365,110 @@ def hide(m, b, spot):
     return struct.pack("<2B4f", 0x42, 0x0F, *spot, 0.1)
 
 
-def surround(m, ground, hit, known, spheres):
+def fill(m, b, points, was, bend, box, spare):
+    """The mountains around, buffer b, have a hole where the level's own
+    ground was, bigger than most new grounds. The game doesn't clear the
+    picture first, so what was there a moment ago is seen in the hole. This
+    closes it in the same material. points: the corners before they were
+    bent; was: the height of the level's own ground by square of FILL metres;
+    bend: from a place to its height now; box: x0, z0, x1, z1 to look in;
+    spare: whether a place is out of sight anyway."""
+    x0, z0 = box[:2]
+    w, h = (int((box[k + 2] - box[k]) / FILL) + 2 for k in (0, 1))
+    first, ids = m.draws[m.of[b][0]], struct.unpack("<%dH" % (len(m.index[b]) // 2), m.index[b])
+    there, middles = {}, set()              # its height at the corners of the squares, and the squares whose middle it covers
+    for q in m.of[b]:
+        start, count = m.draws[q][1:3]
+        for t in range(start, min(start + count, len(ids) - 2)):
+            i = ids[t:t + 3]
+            if len(set(i)) < 3:
+                continue
+            (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (points[k] for k in i)
+            d = (bx - ax) * (cz - az) - (cx - ax) * (bz - az)
+            if abs(d) < 1e-6 or max(ax, bx, cx) < x0 or max(az, bz, cz) < z0:
+                continue
+            for off, seen in ((0, there), (0.5, None)):
+                for c in range(max(0, math.ceil((min(ax, bx, cx) - x0) / FILL - off)), min(w - 1, math.floor((max(ax, bx, cx) - x0) / FILL - off)) + 1):
+                    for e in range(max(0, math.ceil((min(az, bz, cz) - z0) / FILL - off)), min(h - 1, math.floor((max(az, bz, cz) - z0) / FILL - off)) + 1):
+                        x, z = x0 + (c + off) * FILL - ax, z0 + (e + off) * FILL - az
+                        u, v = (x * (cz - az) - (cx - ax) * z) / d, ((bx - ax) * z - x * (bz - az)) / d
+                        if u >= 0 and v >= 0 and u + v <= 1:
+                            if seen is None:
+                                middles.add((c, e))
+                            else:
+                                seen[c, e] = max(seen.get((c, e), -1e9), ay + u * (by - ay) + v * (cy - ay))
+    # In the hole the level's own ground tells the height, and where that has nothing, what is beside it.
+    high = {(c, e): there.get((c, e), was.get((math.floor(x0 / FILL + c), math.floor(z0 / FILL + e))))
+            for c in range(w) for e in range(h)}
+    blank = [k for k, y in high.items() if y is None]
+    while blank:
+        found = {}
+        for c, e in blank:
+            near = [y for y in (high.get((c + i, e + k)) for i, k in ((1, 0), (-1, 0), (0, 1), (0, -1))) if y is not None]
+            if near:
+                found[c, e] = sum(near) / len(near)
+        if not found:
+            return
+        high.update(found)
+        blank = [k for k in blank if k not in found]
+    place = {k: bend(x0 + k[0] * FILL, y - (2 if k in there else 0), z0 + k[1] * FILL) for k, y in high.items()}
+    four = lambda c, e: [(c, e), (c + 1, e), (c, e + 1), (c + 1, e + 1)]
+    open_ = {(c, e) for c in range(w - 1) for e in range(h - 1) if (c, e) not in middles or any(k not in there for k in four(c, e))}
+    open_ = {(c, e) for c in range(w - 1) for e in range(h - 1)      # and one more around, so nothing shows between
+             if any((c + i, e + k) in open_ for i in (-1, 0, 1) for k in (-1, 0, 1)) and not all(spare(*place[k]) for k in four(c, e))}
+    if not open_:
+        return
+    # The picture lies on them straight from above: u goes with x, v with z.
+    stride, on = m.records[b][9], sorted(set(ids[first[1]:first[1] + first[2] + 2]))
+    laid_ = []
+    for axis, at in ((0, 16), (2, 20)):
+        a = [(points[k][axis], struct.unpack_from("<f", m.verts[b], k * stride + at)[0]) for k in on]
+        n, sx, sy = len(a), sum(q[0] for q in a), sum(q[1] for q in a)
+        slope = (n * sum(p * q for p, q in a) - sx * sy) / (n * sum(p * p for p, _ in a) - sx * sx)
+        laid_.append((slope, (sy - slope * sx) / n))
+    corner, verts, index = {}, [], array("H", ids + ids[-1:] * (len(ids) % 2))
+    start = len(index)
+
+    def add(k):
+        if k not in corner:
+            c, e = k
+            side = lambda i, j: place.get((c + i, e + j), place[k])
+            (lx, ly, _), (rx, ry, _), (_, fy, fz), (_, by, bz) = side(-1, 0), side(1, 0), side(0, -1), side(0, 1)
+            n = (-(ry - ly) / ((rx - lx) or 1), 1, -(by - fy) / ((bz - fz) or 1))
+            l = math.hypot(*n)
+            corner[k] = len(points) + len(verts)
+            uv = [f * (o + q * FILL) + g for (f, g), o, q in zip(laid_, (x0, z0), k)]
+            verts.append(struct.pack("<3fI2f", *place[k], pack_normal([q / l for q in n]), *uv))
+        return corner[k]
+
+    for e in range(h - 1):
+        c = 0
+        while c < w - 1:
+            end = c
+            while (end, e) in open_:
+                end += 1
+            if end > c:
+                run = [add(q) for k in range(c, end + 1) for q in ((k, e + 1), (k, e))]
+                if len(index) > start:              # joined with triangles that have no area
+                    index.extend((index[-1], run[0]))
+                index.extend(run)
+            c = end + 1
+    if len(points) + len(verts) > 65535:
+        raise ValueError("too much to fill between the ground and the mountains around")
+    m.verts[b] += b"".join(verts)
+    m.index[b], w = index.tobytes(), m.records[b]
+    draws = [m.draws[q] for q in m.of[b]] + [first[:1] + [start, len(index) - start - 2] + first[3:]]
+    w[10] += len(verts)
+    w[6:8] = len(draws), 48 * len(m.draws)
+    m.draws += [list(q) for q in draws]
+
+
+def surround(m, ground, hit, known, spheres, was):
     """The mountains around, one mesh that goes on under the level: moved so
     that the new ground is in their middle, under it out of sight, and beside
-    it bent to meet its edge. Small things that stand in the level but aren't
-    in the lookup go out of sight."""
+    it bent to meet its edge. What stands within the level but isn't in the
+    lookup goes out of sight: ponds, fences, cables, strips of lit snow. Some
+    are over 100 m long, so it is where they stand that tells, not their size."""
     old = hit.node(0)[:6]
     wide, long = ground.cols * ground.step, ground.rows * ground.step
     dx, dz = moved(old, ground.x0 + wide / 2, ground.z0 + long / 2)
@@ -380,6 +481,19 @@ def surround(m, ground, hit, known, spheres):
                 for a in (-7, -3, 0, 3, 7) for b in (-7, -3, 0, 3, 7)]
         return min(some) - 3
 
+    def outside(x, z):
+        return math.hypot(max(ground.x0 - x, 0, x - ground.x0 - wide), max(ground.z0 - z, 0, z - ground.z0 - long))
+
+    def bend(x, y, z):          # from where it was in the level to where it is now
+        x, z = x + dx, z + dz
+        off, low = outside(x, z), under(x, z)
+        t = min(1, max(0, off - 40) / REACH)
+        return x, low - (4 if off <= 0 else 0) if t == 0 else low + (y - low) * t * t * (3 - 2 * t), z
+
+    def spare(x, y, z):         # well inside the new ground
+        return ground.x0 + 2 * FILL < x < ground.x0 + wide - 2 * FILL and ground.z0 + 2 * FILL < z < ground.z0 + long - 2 * FILL
+
+    most = None
     for b, v in enumerate(m.verts):
         if b in known:
             continue
@@ -387,23 +501,25 @@ def surround(m, ground, hit, known, spheres):
         points = [struct.unpack_from("<3f", v, at) for at in range(0, len(v) - 11, stride)]
         if stride == SHADOW:        # its corners without a place are directions of the light: never to be moved
             points = [p for k, p in enumerate(points) if struct.unpack_from("<f", v, k * stride + 12)[0]] or points
-        size = max(max(p[k] for p in points) - min(p[k] for p in points) for k in range(3))
         inside = sum(old[0] < p[0] < old[3] and old[2] < p[2] < old[5] for p in points)
-        if not inside or (size > 60 and inside < 100):
+        within = all(old[k] - AROUND < p[k] < old[k + 3] + AROUND for p in points for k in (0, 2))
+        if not inside or (not within and inside < 100):
             continue            # the sky, clouds
-        if size <= 60 or stride == SHADOW:
+        if within or stride == SHADOW:
             spheres[b] = hide(m, b, (ground.x0, below, ground.z0))
             continue
         new, out = [], bytearray(v)
-        for k, (x, y, z) in enumerate(points):
-            x, z = x + dx, z + dz
-            off = math.hypot(max(ground.x0 - x, 0, x - ground.x0 - wide), max(ground.z0 - z, 0, z - ground.z0 - long))
-            t = min(1, max(0, off - 40) / REACH)
-            low = under(x, z)
-            y = low - (4 if off <= 0 else 0) if t == 0 else low + (y - low) * t * t * (3 - 2 * t)
-            struct.pack_into("<3f", out, k * stride, x, y, z)
-            new.append((x, y, z))
+        for k, p in enumerate(points):
+            new.append(bend(*p))
+            struct.pack_into("<3f", out, k * stride, *new[-1])
         m.verts[b], spheres[b] = bytes(out), sphere(new)[0]
+        if stride == 24 and (most is None or inside > most[0]):
+            most = inside, b, points
+    if most is None:
+        raise ValueError("the mountains around were not found")
+    box = [min(old[0], ground.x0 - dx) - 60, min(old[2], ground.z0 - dz) - 60,
+           max(old[3], ground.x0 + wide - dx) + 60, max(old[5], ground.z0 + long - dz) + 60]
+    fill(m, *most[1:], was, bend, box, spare)
 
 
 def replace(data, ground, sky=()):
@@ -426,6 +542,11 @@ def replace(data, ground, sky=()):
         like[s] = next(w for w in m.draws if tuple(w[4:6]) == look[s][0])
     spheres = [m.spheres[18 * k:18 * k + 18] for k in range(len(m.verts))]
     below = min(ground.height) - 500
+    was = {}                                        # how high the level's own ground was, for the mountains around
+    for c in own:
+        for x, y, z in (struct.unpack_from("<3f", m.verts[c[6]], at) for at in range(0, len(m.verts[c[6]]) - 11, c[7])):
+            was.setdefault((math.floor(x / FILL), math.floor(z / FILL)), []).append(y)
+    was = {k: sum(q) / len(q) for k, q in was.items()}
     new = []
     for (tc, tr), c in zip(want, own):
         present, b = sorted(surfaces(ground, tc, tr), reverse=True), c[6]
@@ -444,7 +565,7 @@ def replace(data, ground, sky=()):
         if b in kept or b in sky:
             continue
         spheres[b] = hide(m, b, (ground.x0, below, ground.z0))
-    surround(m, ground, hit, {c[6] for c in cells}, spheres)
+    surround(m, ground, hit, {c[6] for c in cells}, spheres, was)
     m.spheres = b"".join(spheres) + m.spheres[18 * len(spheres):]     # AU2 has a few more
     m.hit = make_hit(sorted(new, key=lambda n: n[1]))
     return m.write()

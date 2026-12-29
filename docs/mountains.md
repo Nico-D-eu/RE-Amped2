@@ -437,6 +437,14 @@ mountain `shade` puts their shadows in the light picture.
 - **The mountains around** are one mesh that goes on under the level, a
   corner every 30 m or so. `ground.py` moves it round the new ground, hides
   what is under it and bends the rest to meet its edge within 900 m.
+  Whatever else stood within the level (ponds, fences, cables, strips of lit
+  snow, some over 100 m long) is hidden too.
+- **The hole in them:** they stop where the level's own ground was, 28 to 72%
+  of what lies around a small mountain. The game doesn't clear the picture
+  before it draws, so a hole shows what was there a moment ago: smeared trees,
+  repeated lamps, white slabs that crawl as the view moves. `fill` closes it
+  with a corner every 24 m, in the mountains' own picture, which lies on them
+  straight from above.
 - **Textures:** snow repeats every 5 to 7 m, ice every 12, rock every 20 to 60.
   Rock laid like snow turns into rows of dots.
 - **`.rl`** (rails) with nothing in it: `{1, 0, 12}`, and then the mountain's.
