@@ -96,6 +96,30 @@ Know this about the result:
 With a thing picked: Ctrl and wheel turns it, Shift and wheel sizes it, Alt and
 wheel pitches it, Ctrl+Shift and wheel raises it, the arrow keys nudge it.
 
+### Jumps and half-pipes
+
+They are heaps of snow: they slope down to the ground on every side, take the
+snow's texture, light and shadows, and a line of dye marks the lip.
+
+- **How hard a jump is:** green, blue, red or black, by the angle of its lip
+  and by its height. The harder of the two decides:
+
+  | | Lip up to | Height up to |
+  |---|---|---|
+  | Green | 14 degrees | 1.2 m |
+  | Blue | 22 degrees | 2.2 m |
+  | Red | 30 degrees | 3.6 m |
+  | Black | steeper | higher |
+
+  The four buttons set what new jumps and tabletops look like, and reshape the
+  ones that are picked. Change a size yourself, and the grade and the colour of
+  the lip follow. The grades are this project's own, after how parks mark them.
+- **Draw a pipe:** click where it starts, click the points its middle follows,
+  and click the last point again (or double-click, or press Enter) to end it.
+  Begin or end at the end of another half-pipe and the two become one. It is
+  red while a turn is too sharp. Drag the round marks of a picked pipe to bend
+  it. Its walls rise out of the slope at the top and run out at the bottom.
+
 ### Saved groups
 
 Pick several things with Ctrl and click, or with *Pick an area*, and drag, turn
@@ -155,9 +179,14 @@ there is one start for each. A blank mountain has the starts you put on it.
   `snowmobile`, `bus` and `helicopter`, which follow the slope and can have a
   `pitch` too, and `snowman`. Their sizes and limits are in
   `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
+- A `halfpipe` has a `length`, or `points`: `[[40, 0], [80, 12]]` are the points
+  its middle goes through after `x` and `z`, in metres forward and to the right
+  of its `rotation`. Up to 40, at least 4 m apart, 10 to 600 m in all, and no
+  turn tighter than half the width and 2 m.
 - What a rider runs into stops them: vehicles, posts, fences, banners,
-  snowmen, lift masts, and the sides of what is ridden where they stand more
-  than 1 m over the snow (a rider gets on what is lower). The page's ride
+  snowmen, lift masts, and the sides of boxes and rails where they stand more
+  than 1 m over the snow (a rider gets on what is lower). Jumps and half-pipes
+  are snow, and are ridden up from any side. The page's ride
   preview says when something stands in the way of the first run.
 - At most 300 things, 6 lifts and 1 MB. Anything the format doesn't know, an
   unknown field included, is refused: a mountain can't carry anything else.
@@ -221,7 +250,6 @@ A blank mountain has these too:
 - Lift chairs, cables and the arm of a lamp are ridden through. So is the bar
   of a rail, whose posts stop a rider only where it is over 1 m high.
 - Lamps light no trees, and cast no shadows.
-- More materials and colours, shadows.
 
 ## How the game finds the ground
 
@@ -359,6 +387,13 @@ follows the ground within 1 cm, flies off a kicker made in the ground, falls
 on a bad landing, is stopped by a rock wall; a jump placed by `mountain.py`,
 photographers, goals and the results screen work. The draws are written anew
 (a record has their number and place), so a tile can have any mix of surfaces.
+
+**Snow on top of it:** `ground.dress(model, piled)` draws jumps and half-pipes
+as part of the level's own tiles, with its packed snow. As objects of their own
+they looked like grey slabs, because the game lights objects another way than
+the slope. It works on a blank mountain and on the game's levels. The lookup for
+riders isn't touched; what is ridden comes from `mountain.bin`. On a blank
+mountain `shade` puts their shadows in the light picture.
 
 `tools/mods/blank.py` makes the rest of the level fit:
 
