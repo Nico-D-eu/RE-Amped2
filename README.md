@@ -413,7 +413,8 @@ slopes, or a whole mountain of its own, with its own Pro and Photo scores.
 Three come with RE-Amped2, made from the measured heights of real mountains in
 Norway: *Trysil Park*, *Geilo Park* and *Tryvann Park*, which is lit for the
 night and has a half-pipe where the superpipe was. The slopes are the real
-ones; the jumps, rails and trees on them are ours. To ride one, pick *Ride!* in Career or Free Ride, then
+ones, about twice as steep as they are; the jumps, rails and trees on them are
+ours. To ride one, pick *Ride!* in Career or Free Ride, then
 *Custom created runs*. *Original runs* takes you to the game's own mountains.
 Your career stays as it is: what you do on a custom run isn't saved.
 
