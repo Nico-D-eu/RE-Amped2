@@ -283,7 +283,7 @@ A blank mountain has these too:
 
 - Event mountains (`"type": "event"`): a start, gates, a time or a score to
   beat, on one line of the slope. With them, the game's event slopes.
-- Names for the start points, and scores kept from one visit to the next.
+- Names for the start points.
 - Trees and rocks on a level's line can't be taken away; place around them.
 - Lift chairs, cables and the arm of a lamp are ridden through. So is the bar
   of a rail, whose posts stop a rider only where it is over 1 m high.

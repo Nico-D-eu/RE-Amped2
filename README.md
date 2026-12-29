@@ -85,8 +85,9 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | | Pro challenges, snowskate runs | ✅ |
 | | Saves | ✅ |
 | | A full career to the end | ✅ |
-| | Legend challenges (they unlock after the career) | 🟡 not tested yet |
+| | Legend challenges (they unlock after the career) | ✅ beaten by several players |
 | | Developer challenges: races and photo shoots against the developer's own runs, a stat point per 3 wins | ✅ new in 0.4.0 |
+| | Custom runs: three real mountains from Norway, and an editor to make your own ([Player-made mountains](#player-made-mountains)) | ✅ new in 0.7.0 |
 | | Split-screen multiplayer | ⬜ hidden for now |
 | | Xbox Live | ➖ the service is gone |
 | **Graphics** | DirectX 11 renderer, steady 60 fps | ✅ |
@@ -110,9 +111,9 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | **Mods** | Mod packs, single-file replacements, script mods | ✅ |
 | | New characters and remixed levels | ⬜ planned |
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
-| | Linux (x86-64; arm64 through the install script) | ✅ an install script that builds the game from your disc, the AppImage, RecompLauncher, and a community-maintained AUR package `re-amped2` for Arch, CachyOS and the like. Tested under WSL2 and in clean Ubuntu and Arch containers; reports from more distros welcome |
+| | Linux (x86-64; arm64 through the install script) | ✅ an install script that builds the game from your disc, the AppImage, RecompLauncher, and a community-maintained AUR package `re-amped2` for Arch, CachyOS and the like. Played on the Steam Deck (SteamOS), and tested under WSL2 and in clean Ubuntu and Arch containers; reports from more distros welcome |
 | | Android phones and tablets (on-screen controls or a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
-| | Steam Deck | 🟡 through RecompLauncher (new in 0.6.1), which downloads its own build tools, or the install script in a Distrobox container, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck). Not yet tried on a Deck |
+| | Steam Deck (SteamOS) | ✅ plays well. Install it through RecompLauncher (new in 0.6.1), which downloads its own build tools, or the install script in a Distrobox container, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck) |
 | | macOS | ⬜ planned (builds, untested) |
 | **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows); Linux and Steam Deck new in 0.6.1, with the build tools downloaded into the game's folder (no administrator rights, no `sudo`) |
 | | RecompLauncher achievements and leaderboards: own the mountains, pro, photo and legendary challenges, event wins, rank #1; high and photo scores per mountain | ✅ new in 0.6.1 |
@@ -210,8 +211,9 @@ Settings › Apps if you don't need them.
 ### On Linux
 
 RE-Amped2 has run on Linux since 0.3.0 (x86-64, and arm64 through the
-install script). It has been tested under WSL2 (Ubuntu 24.04 on Windows)
-and in clean Ubuntu and Arch containers, with GCC and Clang.
+install script). It is played on the Steam Deck, and has been tested under
+WSL2 (Ubuntu 24.04 on Windows) and in clean Ubuntu and Arch containers, with
+GCC and Clang.
 Reports from your distro, working or not, help a lot.
 
 1. Download **`RE-Amped2-<version>-linux-source.tar.gz`** and its `.sha256` from
@@ -278,8 +280,8 @@ problems with the package itself (dependencies, updates) to its AUR page.
 
 #### On the Steam Deck
 
-The Steam Deck runs the Linux version. SteamOS keeps its system read-only,
-so the AUR package doesn't apply there. The easiest way is
+The Steam Deck runs the Linux version, and runs it well. SteamOS keeps its
+system read-only, so the AUR package doesn't apply there. The easiest way is
 **RecompLauncher**, which needs no system packages:
 
 1. In Desktop Mode, install RecompLauncher for Linux, add RE-Amped2 and
@@ -299,8 +301,12 @@ starts through that container.
 
 The Deck's screen is 16:10, so the default 16:9 picture has thin bars at
 the top and bottom; keep `AspectRatio` at `16:9` (the screen shapes are
-made for screens wider than 16:9). The Steam Deck hasn't been tried yet, so
-frame rates there are unknown; reports are very welcome.
+made for screens wider than 16:9). We have no measured frame rates from a
+Deck yet; F3 shows yours, and reports are very welcome.
+
+Up to 0.6.4, the install failed in a folder with a space in its path (such as
+`drm free/re-amped2`) when it used the downloaded build tools. That is fixed
+in 0.7.0.
 
 ### In RecompLauncher (new in 0.5.0)
 
@@ -408,23 +414,46 @@ challenges from your own game files.
 
 ### Player-made mountains
 
-A mountain is a set of jumps, pipes, rails and boxes on one of the game's
-slopes, or a whole mountain of its own, with its own Pro and Photo scores.
-Three come with RE-Amped2, made from the measured heights of real mountains in
-Norway: *Trysil Park*, *Geilo Park* and *Tryvann Park*, which is lit for the
-night and has a half-pipe where the superpipe was. The slopes are the real
-ones, about twice as steep as they are; the jumps, rails and trees on them are
-ours. To ride one, pick *Ride!* in Career or Free Ride, then
-*Custom created runs*. *Original runs* takes you to the game's own mountains.
-Your career stays as it is: what you do on a custom run isn't saved.
+New in 0.7.0: runs that aren't on the disc. Pick *Ride!* in Career or Free
+Ride, then *Custom created runs*. *Original runs* takes you to the game's own
+mountains.
 
-To make your own, open
-[`tools/mountain-editor/index.html`](tools/mountain-editor/index.html) in a
-browser. Start with a blank mountain, pick a sky, shape it with brushes and
-plant a forest, or load a
-slope from your copy of the game and build on that. *Copy and submit* sends
-it to us as an issue, and the good ones ship in later releases.
-[docs/mountains.md](docs/mountains.md) has the details.
+Three come with RE-Amped2, made from the measured heights of real mountains
+in Norway:
+
+| | Runs | Drop | On the way down | Pro scores (low / medium / high) | Photo scores |
+|---|---|---|---|---|---|
+| **Trysil Park** | 2, up to 1.2 km | 470 m | 14 jumps and tabletops, 64 rails and boxes, a half-pipe | 125,000 / 200,000 / 300,000 | 75,000 / 150,000 / 250,000 |
+| **Tryvann Park** (Oslo), at night under floodlights | 3, up to 1.3 km | 540 m | 20 jumps and tabletops, 87 rails and boxes, a half-pipe with its own start, where the superpipe was | 150,000 / 275,000 / 400,000 | 100,000 / 175,000 / 250,000 |
+| **Geilo Park** | 2, up to 1.2 km | 490 m | 14 jumps and tabletops, 62 rails and boxes, a half-pipe | 200,000 / 350,000 / 500,000 | 150,000 / 250,000 / 400,000 |
+
+The slopes are the real ones, about twice as steep as they are, because real
+park runs feel flat in this game. The jumps, rails and cabins on them are
+ours. The heights are © Kartverket (CC BY 4.0).
+
+The goals you reach, your best scores and the skill points you earn are kept
+with your career, and the skill points count on the game's own runs too. The
+game's own goals and your rank stay as they are.
+
+#### Make your own
+
+![The mountain editor in a browser, with Trysil Park open: two runs with jumps, rails and cabins between the trees, the tools on the left, the name and score goals on the right](screenshots/mountain-editor.png)
+
+Open [`tools/mountain-editor/index.html`](tools/mountain-editor/index.html)
+in a browser. It needs no server and sends nothing anywhere.
+
+- **Start** with a blank mountain, with the measured heights of a real one, or
+  with a slope from your own copy of the game.
+- **Shape it** with brushes, paint powder, ice and rock, plant a forest, and
+  pick one of ten skies, two of them nights with lamps.
+- **Build** jumps, half-pipes, rails, boxes, lifts and cabins, and draw the
+  runs. The ride preview works out speed and air before you try it.
+- **Share it:** *Copy and submit* copies the mountain and opens a form here on
+  GitHub, and the good ones ship in later releases. A mountain is a small text
+  file with heights, placements and names, and nothing from the game.
+
+[docs/mountains.md](docs/mountains.md) has the details, and how to ride your
+own before you send it.
 
 ### Settings
 
@@ -493,9 +522,11 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 In the current release (0.6.4):
 
-- **Linux has been tested under WSL2 and in containers**: install, menus
-  and riding a level. A controller hasn't been tried on Linux yet. Reports
-  from Ubuntu, Fedora, Arch, Bazzite, the Steam Deck and others are very
+- **Linux: the install fails in a folder with a space in its path** when it
+  uses the downloaded build tools (RecompLauncher's "Download the free build
+  tools"). Until 0.7.0, pick a folder without spaces.
+- **Linux is played on the Steam Deck** and tested under WSL2 and in
+  containers. Reports from Ubuntu, Fedora, Arch, Bazzite and others are very
   welcome, working or not.
 - **HD movies on Linux** (`./install.sh --hd-movies`) are made with a plain
   resize, not the AI upscaler, unless you add Real-ESRGAN yourself, and have
@@ -508,9 +539,8 @@ In the current release (0.6.4):
   S25; no other phone or tablet has been tried with them. Tell us how they
   feel on yours. Older phones are slow: a 2017 Mate 10 Pro runs levels at
   about 19 fps.
-- **RecompLauncher on Linux** is new and has been tested in a clean Ubuntu
-  container and under WSL2, not yet on a Steam Deck or another real Linux
-  PC; x86-64 only (on arm64, use the install script).
+- **RecompLauncher on Linux** is x86-64 only (on arm64, use the install
+  script).
 - **Achievements** read your career save: progress from before the first
   run with RecompLauncher counts when the game next saves, as "Casual"
   (earned earlier). There are no best-trick leaderboards yet.
@@ -519,8 +549,6 @@ In the current release (0.6.4):
   RecompLauncher, or to one from another PC) needs the old app uninstalled
   first, which deletes its saves. Copy `Android/data/org.reamped2.app/files/game/UDATA` off the phone
   first and back afterwards.
-- **Not checked yet:** the Legend challenges. If you get that far, we'd
-  like to hear how it went, good or bad.
 
 ---
 
@@ -573,16 +601,19 @@ Pre-release and dev-kit builds of the game don't: the installer says so.
 
 **Online play?** No. Xbox Live for the original Xbox shut down long ago.
 
-**Linux?** Yes, since 0.3.0: see [On Linux](#on-linux). Arch-based distros
-can use the community AUR package, and the Steam Deck goes through
-RecompLauncher ([On the Steam Deck](#on-the-steam-deck)). macOS is planned.
+**Linux? Steam Deck?** Yes, since 0.3.0: see [On Linux](#on-linux). Arch-based
+distros can use the community AUR package, and the Steam Deck plays it well,
+installed through RecompLauncher ([On the Steam Deck](#on-the-steam-deck)).
+macOS is planned.
 
 **Android?** Yes, with on-screen controls or a gamepad: see
 [On Android](#on-android-new-in-050). The Windows installer builds the game
 for it from your disc.
 
-**Can I install it with RecompLauncher?** Yes, on Windows: see
-[In RecompLauncher](#in-recomplauncher-new-in-050).
+**Can I install it with RecompLauncher?** Yes, on Windows
+([In RecompLauncher](#in-recomplauncher-new-in-050)), Linux
+([On Linux](#on-linux)) and the
+[Steam Deck](#on-the-steam-deck).
 
 **Xbox, PlayStation?** Planned or being explored; see [PLAN.md](PLAN.md),
 Parts C and D.
