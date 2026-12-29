@@ -15,6 +15,8 @@ const Mountain = (() => {
   const RANKS = ["low", "medium", "high"];
   const MAX_ITEMS = 300, MAX_BYTES = 1024 * 1024, SUNK = 0.04, MAX_CORNERS = 65535, MAX_RIDE = 20000;
   const SNOW = "Snow", WOOD = "Wood", METAL = "Metal", MARK = "Mark", EDGE = 0.08;
+  const BANNERS = [[2.6, 5], [3.9, 7], [6, 11]], CLOTH = ["ClothRed", "ClothBlue", "ClothGreen", "ClothYellow"];     // how wide a banner is, and in how many bands
+  const WALLS = ["Timber", "Barn", "Tarred", "White"], EAVES = 0.6, RISE = 0.5, PORCH = 2;                             // of a cabin
   // smallest, largest, default
   const KINDS = {
     jump: { length: [3, 40, 12], width: [2, 40, 8], height: [0.5, 12, 3], curve: [0, 1, 0.5] },
@@ -32,7 +34,7 @@ const Mountain = (() => {
     snowmobile: { scale: [0.5, 3, 1] },
     bus: { scale: [0.5, 3, 1] },
     helicopter: { scale: [0.5, 3, 1] },
-    snowman: { scale: [0.5, 5, 1] },
+    cabin: { length: [4, 30, 10], width: [3, 20, 7], height: [2.2, 12, 2.6], colour: [1, 4, 1] },
     lamp: { height: [3, 20, 8], reach: [5, 40, 18], colour: [1, 4, 1] },
   };
   const FOOT = { snowcat: [2.6, -2.6, 3.2], snowmobile: [1.6, -2.2, 5.4], bus: [2, -12, 0.4], helicopter: [1.6, -1.2, 3.4] };      // half the width, rear, front
@@ -42,7 +44,7 @@ const Mountain = (() => {
   const TILTED = ["jump", "tabletop", "roller", "quarter", "halfpipe", "box", "rail", ...Object.keys(FOOT)];    // can have a pitch
   const OWN_GROUND = ["lift", "lamp"];
   const WHOLE = ["style", "colour"];           // a choice, not a size
-  const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
+  const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 60;
   const MAX_BENDS = 40, MAX_PIPE = 600;       // points of a half-pipe's line, and its metres
   const MAX_RAIL = 150, SHARP = 45;           // metres of a bent rail, and the most it turns at a point, in degrees
   const DEEP = 0.08, LINE = 0.3, DECK = 1.5;  // the foot of piled snow under the snow around; a dyed line; behind a quarter-pipe
@@ -597,11 +599,17 @@ const Mountain = (() => {
         }
       } else if (it.kind === "lift") this.lift(it, ground, length, h);
       else if (it.kind === "banner") {
-        const wide = [2.6, 3.9, 6][size(it, "style") - 1], k = size(it, "scale");
-        for (const t of [-1, 1]) { const g = ground(0, t * (wide / 2 + 0.06) * k); this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); this.post(g, g[1] + 0.5 + 2.4 * k, 0.05 * k, SOUNDS[METAL]); }
-        const g = ground(0, 0);
-        this.block(this.level(g[0], g[1] + 0.5 + (it.lift || 0), g[2]), [-0.05, 0.05, -wide / 2 * k, wide / 2 * k, 0.8 * k, 2.4 * k], MESH);
-        this.objects.push([it.kind, [g[0], g[1] + 0.5 + 1.6 * k + (it.lift || 0), g[2]], it.rotation || 0, k, 0, 0]);
+        const [wide, bands] = BANNERS[size(it, "style") - 1], k = size(it, "scale"), feet = [-1, 1].map(t => ground(0, t * (wide / 2 + 0.06) * k));
+        for (const g of feet) { this.bar(g, [g[0], g[1] + 0.5 + 2.4 * k, g[2]], 0.05 * k, 0.05 * k, METAL); this.post(g, g[1] + 0.5 + 2.4 * k, 0.05 * k, SOUNDS[METAL]); }
+        const cloth = (t, y) => { const q = t / (wide + 0.12) + 0.5, p = feet[0].map((a, i) => a + (feet[1][i] - a) * q); return [p[0], p[1] + 0.5 + y * k + (it.lift || 0), p[2]]; };      // it hangs from post to post
+        const edge = (n, y) => cloth(-wide / 2 + wide * n / bands + (y === 1.6 && n > 0 && n < bands ? 0.3 : 0), y);
+        for (const out of [this.ahead, this.back]) {
+          for (let n = 0; n < bands; n++) for (const [low, high] of [[0.8, 1.6], [1.6, 2.4]])        // arrows, one in the colour, one white
+            this.quad(edge(n, low), edge(n + 1, low), edge(n + 1, high), edge(n, high), n % 2 ? "White" : CLOTH[size(it, "colour") - 1], false, out);
+          this.quad(cloth(-wide / 2, 0.8), cloth(wide / 2, 0.8), cloth(wide / 2, 2.4), cloth(-wide / 2, 2.4), null, false, out, MESH);
+        }
+      } else if (it.kind === "cabin") {
+        this.cabin(it, ground, length, half, h);
       } else if (it.kind === "lamp") {     // a post, and an arm forward with the light at its end
         const g = ground(0, 0), y = g[1] + 0.5 + h + (it.lift || 0), out = 0.15 * h, end = [g[0] + this.ahead[0] * out, y, g[2] + this.ahead[2] * out];
         this.bar(g, [g[0], y, g[2]], 0.09, 0.09, METAL);
@@ -635,6 +643,54 @@ const Mountain = (() => {
       for (const [[u0, v0], [u1, v1], out] of [[[-1, 1], [1, 1], up], [[1, 1], [1, -1], side], [[1, -1], [-1, -1], less(up)], [[-1, -1], [-1, 1], less(side)]])
         this.quad(at(a, u0, v0), at(b, u0, v0), at(b, u1, v1), at(a, u1, v1), tile, false, out);
       for (const [p, out] of [[a, less(d)], [b, d]]) this.quad(at(p, -1, -1), at(p, 1, -1), at(p, 1, 1), at(p, -1, 1), tile, false, out);
+    }
+    crate(at, [s0, s1, t0, t1, h0, h1], tile) {     // a closed box, as `block`, to be seen
+      const p = (s, t, y) => at(s ? s1 : s0, t ? t1 : t0, y ? h1 : h0);
+      for (const [a, b, c, d, out] of [[p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), this.left], [p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1), this.right],
+        [p(0, 0, 0), p(0, 1, 0), p(0, 1, 1), p(0, 0, 1), this.back], [p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), this.ahead],
+        [p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), [0, 1, 0]], [p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), [0, -1, 0]]]) this.quad(a, b, c, d, tile, false, out);
+    }
+    roof(at, length, half, h, over, low, high, tile, solid = null) {      // a layer of a roof, `over` past the walls
+      const w = half + over, up = [0, 1, 0], down = [0, -1, 0], p = (s, t, y) => at(s ? length + over : -over, t * w, h + RISE * (half - Math.abs(t) * w) + y);
+      for (const [t, out] of [[-1, this.left], [1, this.right]]) {
+        this.quad(p(0, t, high), p(1, t, high), p(1, 0, high), p(0, 0, high), tile, false, up, solid);
+        this.quad(p(0, t, low), p(1, t, low), p(1, 0, low), p(0, 0, low), tile, false, down, solid);
+        this.quad(p(0, t, low), p(1, t, low), p(1, t, high), p(0, t, high), tile, false, out, solid);
+        for (const s of [0, 1]) this.quad(p(s, t, low), p(s, 0, low), p(s, 0, high), p(s, t, high), tile, false, s ? this.ahead : this.back, solid);
+      }
+    }
+    cabin(it, ground, length, half, h) {        // stone down into the slope, walls, windows, a door and a terrace at the end it looks to, snow on its roof
+      const snow = [0, 1, 2].flatMap(s => [-1, 0, 1].map(t => ground(length * s / 2, half * t)[1] + 0.5)), floor = Math.max(...snow) + 0.15 + (it.lift || 0);
+      const low = Math.min(...snow, ...[-1, 0, 1].map(t => ground(length + PORCH, half * t)[1] + 0.5)) - 0.6 - floor, at = this.level(it.x, floor, it.z);
+      const walls = WALLS[size(it, "colour") - 1], top = h + RISE * half;
+      for (const [[s0, t0], [s1, t1], out] of [[[0, -half], [length, -half], this.left], [[0, half], [length, half], this.right], [[0, -half], [0, half], this.back], [[length, -half], [length, half], this.ahead]]) {
+        this.quad(at(s0, t0, low), at(s1, t1, low), at(s1, t1, 0), at(s0, t0, 0), "Stone", false, out);
+        this.quad(at(s0, t0, 0), at(s1, t1, 0), at(s1, t1, h), at(s0, t0, h), walls, false, out);
+      }
+      for (const [s, out] of [[0, this.back], [length, this.ahead]]) for (const t of [-half, half]) this.quad(at(s, t, h), at(s, 0, h), at(s, 0, top), at(s, t, h), walls, false, out);
+      for (const t of [-half, half]) this.quad(at(0, t, h), at(length, t, h), at(length, 0, top), at(0, 0, top), walls, false, [0, 1, 0]);
+      this.roof(at, length, half, h, EAVES, 0, 0.18, "Tarred");
+      this.roof(at, length, half, h, EAVES - 0.06, 0.18, 0.5, "Roof");
+      this.roof(at, length, half, h, EAVES, 0, 0.5, null, SOUNDS[SNOW]);
+      this.crate(at, [length * 0.3 - 0.4, length * 0.3 + 0.4, half * 0.4 - 0.4, half * 0.4 + 0.4, h, top + 0.9], "Stone");
+      this.crate(at, [length + 0.01, length + PORCH, -half, half, low, -0.06], WOOD);
+      this.block(at, [0, length, -half, half, low, h], SOUNDS[WOOD]);
+      this.block(at, [length, length + PORCH, -half, half, low, -0.06], SOUNDS[WOOD]);
+      const floors = Math.max(1, Math.floor(h / 2.5)), each = h / floors, tall = Math.min(1.3, each - 1.2), wide = 0.55;
+      const pane = (s, t, y, side) => {         // side: across the end walls, or along the others
+        for (const [more, out, tile] of [[0.12, 0.05, "White"], [0, 0.09, "Glass"]]) {
+          const a = wide + more, b = [y - more, y + tall + more];
+          this.crate(at, side ? [s - out, s + out, t - a, t + a, ...b] : [s - a, s + a, t - out, t + out, ...b], tile);
+        }
+      };
+      for (let f = 0; f < floors; f++) {
+        const y = f * each + 0.9;
+        let n = Math.max(1, Math.floor(length / 2.6));
+        for (let j = 0; j < n; j++) for (const t of [-half, half]) pane(length * (j + 0.5) / n, t, y, false);
+        n = Math.max(1, Math.floor(half / 1.3));
+        for (let j = 0; j < n; j++) { const t = half * (2 * (j + 0.5) / n - 1); pane(0, t, y, true); if (f || Math.abs(t) > 1.25) pane(length, t, y, true); }
+      }
+      this.crate(at, [length - 0.05, length + 0.06, -0.55, 0.55, 0, 2.05], WOOD);
     }
     lift(it, ground, length, h) {       // masts, a cable each way, a station at both ends; the chairs follow the line
       const n = Math.max(1, Math.ceil(length / 60)), side = 3, snow = s => ground(s, 0)[1] + 0.5;

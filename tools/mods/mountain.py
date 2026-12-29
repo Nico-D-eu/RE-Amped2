@@ -78,7 +78,7 @@ KINDS = {
     "snowmobile": {"scale": (0.5, 3, 1)},
     "bus":       {"scale": (0.5, 3, 1)},
     "helicopter": {"scale": (0.5, 3, 1)},
-    "snowman":   {"scale": (0.5, 5, 1)},
+    "cabin":     {"length": (4, 30, 10), "width": (3, 20, 7), "height": (2.2, 12, 2.6), "colour": (1, 4, 1)},
     "lamp":      {"height": (3, 20, 8), "reach": (5, 40, 18), "colour": (1, 4, 1)},
 }
 # Vehicles follow the slope. Where they touch it, in metres of the model: half
@@ -101,9 +101,8 @@ MAX_LIFTS = 6
 MAX_BENDS, MAX_PIPE = 40, 600           # points of a half-pipe's line, and its metres
 MAX_RAIL, SHARP = 150, 45               # metres of a bent rail, and the most it turns at a point, in degrees
 # Things that are models of the game's, by name: the player's copy has them.
-MODELS = {"snowcat": "Snow_Cat", "snowmobile": "Snowmobile", "bus": "Bus_Lower", "helicopter": "Helicopter",
-          "snowman": "Snowman"}
-BANNERS, BANNER_COLOURS = {1: ("A", 2.6), 2: ("B", 3.9), 3: ("C", 6.0)}, ("Red", "Blue", "Green", "Yellow")
+MODELS = {"snowcat": "Snow_Cat", "snowmobile": "Snowmobile", "bus": "Bus_Lower", "helicopter": "Helicopter"}
+BANNERS = ((2.6, 5), (3.9, 7), (6.0, 11))       # how wide a banner is, and in how many bands
 
 
 # ---- the file ----------------------------------------------------------------
@@ -401,6 +400,13 @@ DECK = 1.5              # metres to stand on behind a quarter-pipe
 # degrees over the slope, and the highest it may stand, in metres.
 GRADES = (("Green", 14, 1.2), ("Blue", 22, 2.2), ("Red", 30, 3.6), ("Black", 90, 99))
 DYES = {"Green": (30, 140, 70), "Blue": (40, 95, 200), "Red": (205, 35, 40), "Black": (30, 30, 36)}
+CLOTH = ("ClothRed", "ClothBlue", "ClothGreen", "ClothYellow")
+WALLS = ("Timber", "Barn", "Tarred", "White")   # of a cabin, by its colour
+PLAIN = {"ClothRed": (196, 30, 36), "ClothBlue": (30, 80, 180), "ClothGreen": (28, 130, 66), "ClothYellow": (240, 184, 30),
+         "Timber": (134, 88, 52), "Barn": (142, 40, 32), "Tarred": (64, 52, 46), "White": (228, 230, 232),
+         "Glass": (44, 60, 80), "Stone": (128, 126, 122), "Roof": None}     # the snow on a roof is the level's
+NIGHT_ROOF = (150, 185, 255)            # but at night the light on things is brown, and only this looks like snow
+EAVES, RISE, PORCH = 0.6, 0.5, 2.0      # a cabin's roof: how far out, how steep; the terrace before the door
 
 
 def steepness(it):
@@ -837,18 +843,25 @@ class Shapes:
         elif kind == "lift":
             self.lift(it, ground, length, h)
         elif kind == "banner":
-            letter, wide = BANNERS[int(size(it, "style"))]
-            k = size(it, "scale")
-            for t in (-1, 1):
-                g = ground(0, t * (wide / 2 + 0.06) * k)
+            (wide, bands), k = BANNERS[int(size(it, "style")) - 1], size(it, "scale")
+            feet = [ground(0, t * (wide / 2 + 0.06) * k) for t in (-1, 1)]
+            for g in feet:
                 self.bar(g, (g[0], g[1] + 0.5 + 2.4 * k, g[2]), 0.05 * k, 0.05 * k, METAL)
                 self.post(g, g[1] + 0.5 + 2.4 * k, 0.05 * k, SOUNDS[METAL])
-            g = ground(0, 0)
-            cloth = lambda s, t, y: (g[0] + s * self.ahead[0] + t * self.right[0], g[1] + 0.5 + y + it.get("lift", 0),
-                                     g[2] + s * self.ahead[2] + t * self.right[2])
-            self.block(cloth, (-0.05, 0.05, -wide / 2 * k, wide / 2 * k, 0.8 * k, 2.4 * k), MESH)
-            self.objects.append(("Banner_%s_%s" % (letter, BANNER_COLOURS[int(size(it, "colour")) - 1]),
-                                 (g[0], g[1] + 0.5 + 1.6 * k + it.get("lift", 0), g[2]), it.get("rotation", 0), k, 0, 0))
+
+            def cloth(t, h):                    # it hangs from post to post, however they stand
+                q = t / (wide + 0.12) + 0.5
+                x, y, z = (a + (b - a) * q for a, b in zip(*feet))
+                return x, y + 0.5 + h * k + it.get("lift", 0), z
+            edge = lambda n, h: cloth(-wide / 2 + wide * n / bands + (0.3 if h == 1.6 and 0 < n < bands else 0), h)
+            for out in (self.ahead, [-v for v in self.ahead]):
+                for n in range(bands):          # arrows, one in the colour, one white
+                    for low, high in ((0.8, 1.6), (1.6, 2.4)):
+                        self.quad(edge(n, low), edge(n + 1, low), edge(n + 1, high), edge(n, high),
+                                  "White" if n % 2 else CLOTH[int(size(it, "colour")) - 1], False, out)
+                self.quad(cloth(-wide / 2, 0.8), cloth(wide / 2, 0.8), cloth(wide / 2, 2.4), cloth(-wide / 2, 2.4), None, False, out, MESH)
+        elif kind == "cabin":
+            self.cabin(it, ground, length, half, h)
         elif kind == "lamp":                    # a post, and an arm forward with the light at its end
             g = ground(0, 0)
             y, out = g[1] + 0.5 + h + it.get("lift", 0), 0.15 * h
@@ -912,6 +925,75 @@ class Shapes:
             self.quad(at(a, u0, v0), at(b, u0, v0), at(b, u1, v1), at(a, u1, v1), tile, False, out)
         for p, out in ((a, less(d)), (b, d)):
             self.quad(at(p, -1, -1), at(p, 1, -1), at(p, 1, 1), at(p, -1, 1), tile, False, out)
+
+    def crate(self, at, box, tile):
+        """A closed box, as `block`, to be seen."""
+        s0, s1, t0, t1, h0, h1 = box
+        less = lambda v: [-q for q in v]
+        p = lambda s, t, h: at((s0, s1)[s], (t0, t1)[t], (h0, h1)[h])
+        for a, b, c, d, out in ((p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1), less(self.right)), (p(0, 1, 0), p(1, 1, 0), p(1, 1, 1), p(0, 1, 1), self.right),
+                                (p(0, 0, 0), p(0, 1, 0), p(0, 1, 1), p(0, 0, 1), less(self.ahead)), (p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1), self.ahead),
+                                (p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1), (0, 1, 0)), (p(0, 0, 0), p(1, 0, 0), p(1, 1, 0), p(0, 1, 0), (0, -1, 0))):
+            self.quad(a, b, c, d, tile, False, out)
+
+    def roof(self, at, length, half, h, over, low, high, tile, solid=None):
+        """A layer of a roof from low to high over its slopes, `over` past the walls."""
+        w, up, down = half + over, (0, 1, 0), (0, -1, 0)
+        p = lambda s, t, y: at((-over, length + over)[s], t * w, h + RISE * (half - abs(t) * w) + y)
+        for t in (-1, 1):
+            out = [t * v for v in self.right]
+            self.quad(p(0, t, high), p(1, t, high), p(1, 0, high), p(0, 0, high), tile, False, up, solid)
+            self.quad(p(0, t, low), p(1, t, low), p(1, 0, low), p(0, 0, low), tile, False, down, solid)
+            self.quad(p(0, t, low), p(1, t, low), p(1, t, high), p(0, t, high), tile, False, out, solid)
+            for s in (0, 1):
+                self.quad(p(s, t, low), p(s, 0, low), p(s, 0, high), p(s, t, high), tile, False, self.ahead if s else [-v for v in self.ahead], solid)
+
+    def cabin(self, it, ground, length, half, h):
+        """A house: stone down into the slope, walls, windows on every floor, a
+        door and a terrace at the end it looks to, snow on its roof."""
+        snow = [ground(length * s / 2, half * t)[1] + 0.5 for s in range(3) for t in (-1, 0, 1)]
+        floor = max(snow) + 0.15 + it.get("lift", 0)
+        low = min(snow + [ground(length + PORCH, half * t)[1] + 0.5 for t in (-1, 0, 1)]) - 0.6 - floor
+        (fx, _, fz), (rx, _, rz) = self.ahead, self.right
+        at = lambda s, t, y: (it["x"] + s * fx + t * rx, floor + y, it["z"] + s * fz + t * rz)
+        back, left, walls, top = [-v for v in self.ahead], [-v for v in self.right], WALLS[int(size(it, "colour")) - 1], h + RISE * half
+        for (s0, t0), (s1, t1), out in (((0, -half), (length, -half), left), ((0, half), (length, half), self.right),
+                                        ((0, -half), (0, half), back), ((length, -half), (length, half), self.ahead)):
+            self.quad(at(s0, t0, low), at(s1, t1, low), at(s1, t1, 0), at(s0, t0, 0), "Stone", False, out)
+            self.quad(at(s0, t0, 0), at(s1, t1, 0), at(s1, t1, h), at(s0, t0, h), walls, False, out)
+        for s, out in ((0, back), (length, self.ahead)):        # the gables, in halves
+            for t in (-half, half):
+                self.quad(at(s, t, h), at(s, 0, h), at(s, 0, top), at(s, t, h), walls, False, out)
+        for t in (-half, half):                 # under the roof
+            self.quad(at(0, t, h), at(length, t, h), at(length, 0, top), at(0, 0, top), walls, False, (0, 1, 0))
+        self.roof(at, length, half, h, EAVES, 0, 0.18, "Tarred")
+        self.roof(at, length, half, h, EAVES - 0.06, 0.18, 0.5, "Roof")
+        self.roof(at, length, half, h, EAVES, 0, 0.5, None, SOUNDS[SNOW])
+        self.crate(at, (length * 0.3 - 0.4, length * 0.3 + 0.4, half * 0.4 - 0.4, half * 0.4 + 0.4, h, top + 0.9), "Stone")
+        self.crate(at, (length + 0.01, length + PORCH, -half, half, low, -0.06), WOOD)
+        self.block(at, (0, length, -half, half, low, h), SOUNDS[WOOD])
+        self.block(at, (length, length + PORCH, -half, half, low, -0.06), SOUNDS[WOOD])
+        floors = max(1, math.floor(h / 2.5))
+        each = h / floors
+        tall, wide = min(1.3, each - 1.2), 0.55
+
+        def pane(s, t, y, side):                # side: across the end walls, or along the others
+            for more, out, tile in ((0.12, 0.05, "White"), (0, 0.09, "Glass")):
+                a, b = wide + more, (y - more, y + tall + more)
+                self.crate(at, (s - out, s + out, t - a, t + a, *b) if side else (s - a, s + a, t - out, t + out, *b), tile)
+        for f in range(floors):
+            y = f * each + 0.9
+            n = max(1, math.floor(length / 2.6))
+            for j in range(n):
+                for t in (-half, half):
+                    pane(length * (j + 0.5) / n, t, y, False)
+            n = max(1, math.floor(half / 1.3))
+            for j in range(n):
+                t = half * (2 * (j + 0.5) / n - 1)
+                pane(0, t, y, True)
+                if f or abs(t) > 1.25:
+                    pane(length, t, y, True)
+        self.crate(at, (length - 0.05, length + 0.06, -0.55, 0.55, 0, 2.05), WOOD)
 
     def lift(self, it, ground, length, h):
         """A lift: masts, a cable each way 3 m to the side, a station at both
@@ -1055,6 +1137,17 @@ def texture(tile, snow):
         if tile in DYES:                        # sprayed: the snow shows through
             v = 0.42 + 0.38 * grain
             return [c * v + s * (1 - v) for c, s in zip(DYES[tile], snow)]
+        if tile in PLAIN:                       # x along, y up
+            v = 0.9 + 0.1 * grain
+            if tile == "Timber":                # logs
+                v *= 0.55 + 0.45 * min(1, (y % 20) / 6)
+            elif tile in ("Barn", "Tarred"):    # boards
+                v *= 0.65 if x % 12 < 2 else 1
+            elif tile == "Glass":               # the sky in it
+                v *= 1 + 0.6 * ((x + 2 * y) % 128 < 40)
+            elif tile == "Stone":
+                v = (0.7 + 0.35 * ((x + y // 24 % 2 * 20) // 40 * 37 % 11 / 10)) * (0.6 if y % 24 < 2 or (x + y // 24 % 2 * 20) % 40 < 2 else 1) * v
+            return [c * v for c in PLAIN[tile] or snow]
         return (232, 96, 24) if y % 64 < 32 else snow
 
     def to565(c):
@@ -1091,7 +1184,7 @@ def model(template, shapes, centre, tile, level, own=False):
     shifts this one's texture a little: tiles of a shared one would show."""
     mark = struct.pack("<I", 0x0FFF0001)
     head = struct.unpack_from("<8I", template, 0)
-    tex = texture(tile, (OWN_SNOW if own else SNOW_COLOUR)[level])
+    tex = texture(tile, NIGHT_ROOF if tile == "Roof" and level in lamps.NIGHTS else (OWN_SNOW if own else SNOW_COLOUR)[level])
     geom = template[52 + head[4]:]
     i = geom.index(mark, 4)
     vb = struct.unpack_from("<I", geom, i + 4)[0]
@@ -1455,7 +1548,7 @@ def parts(show, owner, lit):
     side = 40
     while True:
         out = {}
-        for tile in (SNOW, WOOD, METAL, MARK, *DYES):
+        for tile in (SNOW, WOOD, METAL, MARK, *DYES, *PLAIN):
             for (tri, of, angle), it in zip(show, owner):
                 if of == tile:
                     far = not lit or it["kind"] in ("lift", "fence", "lamp")

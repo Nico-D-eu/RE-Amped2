@@ -9,9 +9,9 @@
   const M = Mountain, G = Ground, T = Trees, R = Groups, $ = id => document.getElementById(id);
   const REPO = "https://github.com/Nico-D-eu/RE-Amped2";
   const NAMES = { jump: "Jump", tabletop: "Tabletop", roller: "Roller", quarter: "Quarter-pipe", halfpipe: "Half-pipe", box: "Box", rail: "Rail",
-    gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", snowman: "Snowman", lamp: "Lamp" };
+    gate: "Gate", fence: "Fence", lift: "Lift", banner: "Banner", snowcat: "Snowcat", snowmobile: "Snowmobile", bus: "Bus", helicopter: "Helicopter", cabin: "Cabin", lamp: "Lamp" };
   const SIZES = { length: "Length (m)", width: "Width (m)", height: "Height (m)", curve: "Curve (0 straight, 1 steep lip)", top: "Flat top (m)", endHeight: "Height at the end (m)", style: "Style", colour: "Colour", scale: "Size (1 is life-size)", reach: "Light reaches (m)" };
-  const CHOICES = { colour: ["Red", "Blue", "Green", "Yellow"], banner: ["Short", "Medium", "Long"], lift: ["Chairs", "Gondolas"], lamp: ["Warm", "White", "Blue", "Red"] };
+  const CHOICES = { colour: ["Red", "Blue", "Green", "Yellow"], banner: ["Short", "Medium", "Long"], lift: ["Chairs", "Gondolas"], lamp: ["Warm", "White", "Blue", "Red"], cabin: ["Timber", "Red", "Dark", "White"] };
   const LEVEL_NAMES = { ML1: "Millicent 1", ML2: "Millicent 2", LX1: "Laax 1", LX2: "Laax 2", BR1: "Bear Mountain 1", BR2: "Bear Mountain 2", BR3: "Bear Mountain 3", BR4: "Bear Mountain 4", BK1: "Breckenridge 1", BK2: "Breckenridge 2", AU1: "Mt. Buller 1", AU2: "Mt. Buller 2", HD1: "Mt. Hood 1", HD2: "Mt. Hood 2", NZ1: "New Zealand" };
   const blank = () => ({ format: M.FORMAT, version: M.VERSION, name: "", creator: "", type: "regular", level: "",
     proScores: { low: 10000, medium: 25000, high: 50000 }, photoScores: { low: 5000, medium: 15000, high: 30000 }, items: [] });
@@ -303,17 +303,16 @@
   // Stand-ins for the game's own models: a box of about their size, width,
   // height, length and how far its middle is before the model's own.
   const STAND_IN = { snowcat: [7, 4.5, 9.6, 1.3, [0.75, 0.7, 0.15]], snowmobile: [3.8, 3.6, 9, 1.7, [0.15, 0.25, 0.5]], bus: [4.6, 5.7, 20, -6.2, [0.25, 0.4, 0.62]],
-    helicopter: [4, 4, 13, 0, [0.45, 0.2, 0.4]], snowman: [1.3, 1.9, 1.3, 0, [0.9, 0.93, 0.98]] };
+    helicopter: [4, 4, 13, 0, [0.45, 0.2, 0.4]] };
   const LIGHT = [[1, 0.8, 0.4], [0.9, 0.95, 1], [0.45, 0.66, 1], [1, 0.42, 0.34]];
-  const CLOTH = [[0.8, 0.2, 0.2], [0.2, 0.35, 0.75], [0.2, 0.6, 0.3], [0.9, 0.75, 0.2]];
-  function standIn(s, it, put) {
+  function standIn(s, put) {
     for (const [[x, y, z], , , colour] of s.lamps)
       for (const [a, b] of [[1, 0], [0, 1]]) { const p = [[-a, 0, -b], [a, 0, b], [a, -0.5, b], [-a, -0.5, -b]].map(q => [x + q[0] * 0.5, y + q[1], z + q[2] * 0.5]); put([p[0], p[1], p[2]], LIGHT[colour - 1]); put([p[0], p[2], p[3]], LIGHT[colour - 1]); }
     for (const [kind, [x, y, z], turn, k, nx, nz] of s.objects) {
-      const r = turn * Math.PI / 180, cloth = kind === "banner", [w, h, l, off, c] = cloth ? [[2.6, 3.9, 6][M.size(it, "style") - 1], 1.4, 0.1, 0, CLOTH[M.size(it, "colour") - 1]] : STAND_IN[kind];
+      const r = turn * Math.PI / 180, [w, h, l, off, c] = STAND_IN[kind];
       const ny = Math.sqrt(1 - nx * nx - nz * nz);          // the way up there; turned as src/mountain.c does
-      const at = (a, b, d) => { const A = a * Math.cos(r) + d * Math.sin(r), D = -a * Math.sin(r) + d * Math.cos(r), q = (A * nx + D * nz) / (1 + ny); return [x + (A + b * nx - q * nx) * k, y + (b * ny - A * nx - D * nz) * k, z + (D + b * nz - q * nz) * k]; }, lo = cloth ? -h / 2 : 0;
-      const p = [[-w / 2, lo, -l / 2], [w / 2, lo, -l / 2], [w / 2, lo, l / 2], [-w / 2, lo, l / 2], [-w / 2, lo + h, -l / 2], [w / 2, lo + h, -l / 2], [w / 2, lo + h, l / 2], [-w / 2, lo + h, l / 2]].map(([a, b, d]) => at(a, b, d + off));
+      const at = (a, b, d) => { const A = a * Math.cos(r) + d * Math.sin(r), D = -a * Math.sin(r) + d * Math.cos(r), q = (A * nx + D * nz) / (1 + ny); return [x + (A + b * nx - q * nx) * k, y + (b * ny - A * nx - D * nz) * k, z + (D + b * nz - q * nz) * k]; };
+      const p = [[-w / 2, 0, -l / 2], [w / 2, 0, -l / 2], [w / 2, 0, l / 2], [-w / 2, 0, l / 2], [-w / 2, h, -l / 2], [w / 2, h, -l / 2], [w / 2, h, l / 2], [-w / 2, h, l / 2]].map(([a, b, d]) => at(a, b, d + off));
       for (const [a, b, d, e] of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6, 7]]) { put([p[a], p[b], p[d]], c); put([p[a], p[d], p[e]], c); }
     }
   }
@@ -361,7 +360,8 @@
     }
     if (gl) mesh("marks", pos, i => col[Math.floor(i / 3)]);
   }
-  const TILE = { Green: [0.12, 0.56, 0.29], Blue: [0.18, 0.44, 0.84], Red: [0.82, 0.16, 0.18], Black: [0.14, 0.14, 0.16], Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12] }, PICKED = [1, 0.74, 0.25];
+  const TILE = { Green: [0.12, 0.56, 0.29], Blue: [0.18, 0.44, 0.84], Red: [0.82, 0.16, 0.18], Black: [0.14, 0.14, 0.16], Snow: [0.98, 0.99, 1], Wood: [0.72, 0.5, 0.3], Metal: [0.42, 0.45, 0.5], Mark: [0.93, 0.42, 0.12],
+    ClothRed: [0.77, 0.12, 0.14], ClothBlue: [0.12, 0.31, 0.71], ClothGreen: [0.11, 0.51, 0.26], ClothYellow: [0.94, 0.72, 0.12], Timber: [0.5, 0.33, 0.2], Barn: [0.55, 0.16, 0.13], Tarred: [0.25, 0.2, 0.18], White: [0.9, 0.9, 0.91], Glass: [0.17, 0.24, 0.32], Stone: [0.48, 0.47, 0.46], Roof: [0.98, 0.99, 1] }, PICKED = [1, 0.74, 0.25];
   function rebuild() {
     built = { corners: 0, ride: 0, errors: [] };
     const each = {};            // corners a material: each is a model of its own in the game
@@ -378,7 +378,7 @@
         for (const p of t) pos.push(...p);
         colours.push(some.includes(i) ? PICKED.map((v, k) => (v + TILE[tile][k]) / 2) : TILE[tile]);
       }
-      standIn(s, it, (t, c) => { for (const p of t) pos.push(...p); colours.push(some.includes(i) ? PICKED.map((v, k) => (v + c[k]) / 2) : c); });
+      standIn(s, (t, c) => { for (const p of t) pos.push(...p); colours.push(some.includes(i) ? PICKED.map((v, k) => (v + c[k]) / 2) : c); });
       for (const r of s.rails) for (let k = 0; k + 1 < r.length; k++) lines.push(...r[k].map((v, a) => a === 1 ? v + 0.05 : v), ...r[k + 1].map((v, a) => a === 1 ? v + 0.05 : v));
       for (const [, tile] of s.show) each[tile] = (each[tile] || 0) + 3;
     });

@@ -30,7 +30,7 @@ SURFACES = [G.SNOW, G.PACKED, G.HARD, G.ROCK]           # in the file: 0 to 3
 POWDER = 0.25                   # metres of loose snow on surface 0
 EDGE = 6.0                      # metres from the grid's end to the game's hard edge
 WARN = 10.0                     # and from there to the edge it warns at
-MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS = 4, 8, 100, 30
+MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS = 4, 8, 100, 60
 
 
 # ---- the file ----------------------------------------------------------------------
@@ -328,23 +328,33 @@ def level_info(script, slope, box):
 
 def photographers(script, m, slope):
     """Two lists of the same length: the icons in the air, and the people
-    under them, who look at the run."""
+    under them, who look at the run. The game's own mountains have 18 to 43,
+    65 to 115 m apart, 6 to 11 m from their icon; every line without enough
+    of the maker's gets some like that."""
     lines = m.get("runs") or [[[s["x"], s["z"]], [m["finish"]["x"], m["finish"]["z"]]] for s in m["starts"]]
     spots = [(p["x"], p["z"]) for p in m.get("photos", [])]
+    taken = [(i["x"], i["z"]) for i in m["items"]]
     along = []                                  # every 10 m of the lines, and which way they go
     for line in lines:
         for a, b in zip(line, line[1:]):
             n = max(1, int(math.dist(a, b) / 10))
             along += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n,
                        math.atan2(b[0] - a[0], b[1] - a[1])) for k in range(n)]
-    least = 8                                   # the game picks some of them each time
-    if len(spots) < least:
-        want = least - len(spots)
-        for k in range(want):
-            x, z, r = along[int((k + 0.7) / want * (len(along) - 1))]
-            side = 9 if k % 2 else -9
-            at = x + side * math.cos(r), z - side * math.sin(r)
-            spots.append((min(max(at[0], EDGE), slope.wide - EDGE), min(max(at[1], EDGE), slope.long - EDGE)))
+    far = lambda x, z, others: min((math.hypot(x - a, z - b) for a, b in others), default=1e9)
+    there = [min(along, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)[:2] for x, z in spots]
+    for x, z, r in along[3:-3] or along:
+        if len(spots) >= MAX_PHOTOS:
+            break
+        if far(x, z, there) < 80:
+            continue
+        sides = [(x + t * math.cos(r), z - t * math.sin(r)) for t in ((9, -9, 11, -11, 7, -7) if len(spots) % 2 else (-9, 9, -11, 11, -7, 7))]
+        sides = [(min(max(a, EDGE), slope.wide - EDGE), min(max(b, EDGE), slope.long - EDGE)) for a, b in sides]
+        spots.append(max(sides, key=lambda p: min(6, far(*p, taken), far(*p, [q[:2] for q in along]))))    # clear of things and runs
+        there.append((x, z))
+    while len(spots) < 8:                       # the game picks some of them each time
+        x, z, r = along[len(spots) * (len(along) - 1) // 8]
+        side = 9 if len(spots) % 2 else -9
+        spots.append((min(max(x + side * math.cos(r), EDGE), slope.wide - EDGE), min(max(z - side * math.sin(r), EDGE), slope.long - EDGE)))
     icons, people = [], []
     for x, z in spots:
         near = min(along, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)

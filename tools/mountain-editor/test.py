@@ -32,7 +32,7 @@ WAYS = [(it, x, stops) for it, x, stops in (
     ({"kind": "lamp"}, 100, True), ({"kind": "lamp"}, 102, False),
     ({"kind": "gate", "width": 12}, 100, False), ({"kind": "gate", "width": 12}, 106, True),
     ({"kind": "fence", "rotation": 90}, 110, True), ({"kind": "fence", "rotation": 90}, 97, False),
-    ({"kind": "banner"}, 100, True), ({"kind": "snowman"}, 100, True), ({"kind": "lift", "length": 100}, 100, True),
+    ({"kind": "banner"}, 100, True), ({"kind": "cabin"}, 100, True), ({"kind": "cabin"}, 105.5, False), ({"kind": "lift", "length": 100}, 100, True),
     ({"kind": "bus", "rotation": 90}, 90, True), ({"kind": "bus", "rotation": 90, "scale": 0.5}, 110, False),
     ({"kind": "snowmobile"}, 100, True), ({"kind": "snowcat", "scale": 2, "rotation": 180}, 100, True), ({"kind": "helicopter"}, 100, True),
     ({"kind": "box"}, 100, False), ({"kind": "box", "height": 2}, 100, True),

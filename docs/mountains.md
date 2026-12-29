@@ -52,8 +52,9 @@ screen brings it back. Save it to a file all the same.
   far. *Light the runs* puts them down both sides of every run you have drawn.
 - **Vehicles** stand on the slope the way it goes, on their wheels or tracks.
 - **Marks:** up to four starts, one finish (a ride ends inside its frame), and
-  photographers. If you place fewer than eight, the rest stand along the
-  runs.
+  photographers, up to 60. Where a run has none for 80 m, one is put there,
+  as the game's own mountains have them. A photographer's icon hangs over the
+  nearest point of a run, so 6 to 11 m from the run is a good place.
 - **Steepness** (G) colours the mountain by how steep it is. **Ride preview**
   (P) works out a ride down the first run: speed, time, jumps, how far and
   how high they go.
@@ -174,9 +175,10 @@ menus are the game's own.
 
 A custom run has the mountain's name, its own start and its own two goals,
 Pro and Photo score. The slope's sponsors, photo shoots, pros, gaps, tricks
-and snowmen are left out. The run uses a copy of the career that is thrown
-away, so nothing reached on it counts, and the career's own progress stays
-as it is. All goals are open from the start of each visit.
+and snowmen are left out. What you
+reach there is kept for the career you ride with: the goals, your best scores
+and the skill points, which count on the game's own runs too. The game's own
+goals and your rank stay as they are.
 
 On one of the game's slopes, the start is the slope's own start point that is
 closest uphill of the first thing placed. With several lines down the slope
@@ -207,7 +209,9 @@ there is one start for each. A blank mountain has the starts you put on it.
   the scenery `gate`, `fence`, `lift` (it runs; chairs or gondolas) and `lamp`
   (`reach`, `colour`), both on a blank mountain only, `banner`, `snowcat`,
   `snowmobile`, `bus` and `helicopter`, which follow the slope and can have a
-  `pitch` too, and `snowman`. Their sizes and limits are in
+  `pitch` too, and `cabin` (`length`, `width`, `height` of its walls, `colour`:
+  timber, red, dark or white), which stands upright on a stone foot and looks,
+  with its door and terrace, where its `rotation` points. Their sizes and limits are in
   `KINDS` in `tools/mods/mountain.py`. A size left out takes its default.
 - A `halfpipe` has a `length`, or `points`: `[[40, 0], [80, 12]]` are the points
   its middle goes through after `x` and `z`, in metres forward and to the right
@@ -218,7 +222,7 @@ there is one start for each. A blank mountain has the starts you put on it.
   `height` and is straight between them. Up to 40, at least 1 m apart, 2 to
   150 m in all, and no more than 45 degrees of turn at a point.
 - What a rider runs into stops them: vehicles, posts, fences, banners,
-  snowmen, lift masts, and the sides of boxes and rails where they stand more
+  cabins, lift masts, and the sides of boxes and rails where they stand more
   than 1 m over the snow (a rider gets on what is lower). Jumps and half-pipes
   are snow, and are ridden up from any side. The page's ride
   preview says when something stands in the way of the first run.
@@ -319,7 +323,8 @@ Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).
   game's own `0x000411C0` at the first hit.
 - A placed model can have a collision of its own, one more in the level set
   with its node's matrix. The snowcat, the bus, the snowmobile and the
-  helicopter have; the banners and the snowman don't. It only fits a
+  helicopter have; the game's banners don't (and their picture is laid on
+  askew, so a mountain's banners are drawn by the tool). It only fits a
   model in its own size, so for any other the game is told to pass over it
   (`mountain.bin` lists the places) and the tool's boxes stand in.
 - `ObjectScale` in a level's script is for the height alone (`0x00240850`
@@ -346,6 +351,8 @@ Worked out on 2026-12-23 (ML1; addresses in the USA and EU XBE).
   count the u32 at +0xFE.
 - **Goals.** `<L>_Challenges.lua`: `HighScore1`-`3` are the pro scores and
   `MediaScore1`-`3` the photo scores, low, medium and high, in `Value`.
+- **Photographers** hang 9 to 10 m over the snow in the game's own mountains,
+  18 to 43 of them, 65 to 115 m apart.
 - **Placed objects.** `<L>_ScriptedObjectsMap.scm.lua`: an entry of type
   `ScriptedObjectInstance` with `PGFName`, `Pos` and `YRotation`.
 
