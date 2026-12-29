@@ -2455,6 +2455,11 @@ mods loader (waits for the launcher team), split-screen (Phase 19; after
 the renderer split, which per-viewport state needs anyway), new content
 (Phase 8).
 
+**What 0.7.0 became (2026-12-29):** the speed work (1), Android with touch
+controls and an app that can be published (5), and player-made mountains
+(Phase 37). The renderer split, Vulkan, the install footprint and macOS
+(2, 3, 6, 7) move to the next release, and so do the criteria below.
+
 **Release criteria:** Vulkan at parity with GL on Linux and Android
 (ML1 at 60 fps on the S25, no shader failures, suite green), the Android
 launcher items done, and no regression on Windows (suite, 60-minute soak).
@@ -2687,7 +2692,7 @@ crash handler's Apple register names. It has never run on a Mac.
 
 ### Phase 37: player-made mountains (2026-12-23)
 
-**Status:** the first version works on Windows; branch `mountain-editor`.
+**Status:** in 0.7.0.
 [docs/mountains.md](docs/mountains.md) has the format, the guide and how the
 game's ground works.
 
@@ -2700,7 +2705,8 @@ game's ground works.
 4. [x] A GitHub form to send one in; the installers build what is in
    `content/mountains`.
 5. [x] Picked in the menus: *Ride!* asks for original or custom runs. A
-   custom run has its own name, start and goals, and leaves the career alone.
+   custom run has its own name, start and goals. What the rider earns there
+   (goals, best scores, skill points) is kept beside the career's own files.
 6. [x] Ridden on Android: a custom run with the on-screen controls on a
    Galaxy S25.
 7. [x] Proof that a mountain can have ground of its own instead of a level's
@@ -2719,10 +2725,12 @@ game's ground works.
 11. [x] Riders run into what is placed: vehicles in any size, posts, fences,
     banners, snowmen, lift masts, and the high sides of jumps, boxes and
     half-pipes. The preview warns of what stands in the way.
-12. [ ] The pale pink New Zealand's sun gives bark up close.
+12. [x] Real mountains from measured heights. *Trysil Park*, *Geilo Park* and
+    *Tryvann Park* ship, with cabins, bent rails and pipes that ride as pipes.
+13. [ ] The pale pink New Zealand's sun gives bark up close.
 
-**MVP2:** Event mountains, kept scores, clearing
-trees off a level's line, more materials.
+**MVP2:** Event mountains, snowman, gap and trick goals, clearing trees off a
+level's line, more materials.
 
 **Exit:** a mountain sent in by a player is ridden on Windows and Linux and
 ships.

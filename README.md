@@ -520,14 +520,13 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.6.4):
+In the current release (0.7.0):
 
-- **Linux: the install fails in a folder with a space in its path** when it
-  uses the downloaded build tools (RecompLauncher's "Download the free build
-  tools"). Until 0.7.0, pick a folder without spaces.
 - **Linux is played on the Steam Deck** and tested under WSL2 and in
   containers. Reports from Ubuntu, Fedora, Arch, Bazzite and others are very
   welcome, working or not.
+- **Custom runs have no snowmen, gaps or trick goals yet**, only Pro and Photo
+  scores.
 - **HD movies on Linux** (`./install.sh --hd-movies`) are made with a plain
   resize, not the AI upscaler, unless you add Real-ESRGAN yourself, and have
   only been tried under WSL2.
@@ -547,8 +546,9 @@ In the current release (0.6.4):
 - **Android: changing to an app signed with another key** (from a
   `RE-Amped2.apk` built on your PC to the one from the releases page or
   RecompLauncher, or to one from another PC) needs the old app uninstalled
-  first, which deletes its saves. Copy `Android/data/org.reamped2.app/files/game/UDATA` off the phone
-  first and back afterwards.
+  first, which deletes its saves. Copy
+  `Android/data/org.reamped2.app/files/game/UDATA` off the phone first and
+  back afterwards.
 
 ---
 
