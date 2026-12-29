@@ -352,6 +352,12 @@ def bad():
                          ("points too close", [[20, 0], [22, 0], [50, 0]]), ("a sharp turn", [[20, 0], [20, 20]]), ("back again", [[40, 0], [0, 1]]), ("41 points", [[5 * k, 0] for k in range(1, 42)])):
         yield but("pipe: " + what, items=[{**pipe, "points": points}])
     yield but("pipe with a length and a line", items=[{**pipe, "length": 60, "points": [[60, 0]]}])
+    rail = {"kind": "rail", "x": 0, "z": 0}
+    for what, points in (("no points", []), ("without a height", [[10, 0]]), ("text", [["a", 1, 1]]), ("not a list", 5), ("too high", [[10, 0, 11]]), ("too low", [[10, 0, 0]]), ("too long", [[151, 0, 1]]),
+                         ("too short", [[1.5, 0, 0.8]]), ("too close", [[10, 0, 1], [10.5, 0, 1]]), ("a sharp turn", [[10, 0, 1], [12, 5, 1]]), ("a sharp drop", [[10, 0, 5], [12, 0, 1]]), ("41 points", [[2 * k, 0, 1] for k in range(1, 42)])):
+        yield but("bent rail: " + what, items=[{**rail, "points": points}])
+    yield but("bent rail with a length", items=[{**rail, "length": 10, "points": [[10, 0, 1]]}])
+    yield but("bent rail with an end", items=[{**rail, "endHeight": 1, "points": [[10, 0, 1]]}])
     yield but("a line for a jump", items=[{**item, "points": [[60, 0]]}])
 
 
@@ -362,6 +368,8 @@ def main():
         items += [{"kind": kind, "x": 0, "z": 0}, base, {**base, **{k: v[1] if k in M.WHOLE else v[2] * 1.2 for k, v in sizes.items() if k != "curve"},
                    **({"pitch": -7} if kind in M.TILTED else {})}]
     pipe = {"kind": "halfpipe", "x": 5, "z": 9, "rotation": -30, "width": 14, "height": 4, "points": [[40, 0], [80, 15], [130, -5]]}
+    bent = {"kind": "rail", "x": 5, "z": 9, "rotation": 25, "height": 0.7, "points": [[4, 0.5, 0.8], [8, 2, 1.5], [11, 4, 0.6], [30, 12, 2]]}
+    items += [bent, {**bent, "pitch": -5, "lift": 0.4, "points": [[12, 0, 0.5]]}]
     items += [pipe, {**pipe, "pitch": 4, "lift": 0.5, "points": [[12, 0]]}]
     jumps = [{"kind": k, "x": 0, "z": 0, "length": l, "height": h / 4, "pitch": p, **({"curve": c / 4} if k == "jump" else {"top": l / 3})}
              for k in ("jump", "tabletop") for l in (9, 15, 24) for h in range(2, 20, 2) for c in (0, 2, 4) for p in (0, 5)]

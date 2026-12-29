@@ -99,6 +99,7 @@ OWN_GROUND = ("lift", "lamp")           # need a mountain with its own ground
 WHOLE = ("style", "colour")             # a choice, not a size
 MAX_LIFTS = 6
 MAX_BENDS, MAX_PIPE = 40, 600           # points of a half-pipe's line, and its metres
+MAX_RAIL, SHARP = 150, 45               # metres of a bent rail, and the most it turns at a point, in degrees
 # Things that are models of the game's, by name: the player's copy has them.
 MODELS = {"snowcat": "Snow_Cat", "snowmobile": "Snowmobile", "bus": "Bus_Lower", "helicopter": "Helicopter",
           "snowman": "Snowman"}
@@ -186,7 +187,7 @@ def problems(m):
         what = "item %d (%s)" % (i, it["kind"])
         sizes = KINDS[it["kind"]]
         only(it, ["kind", "x", "z", "rotation", "lift"] + ["pitch"] * (it["kind"] in TILTED)
-             + ["points"] * (it["kind"] == "halfpipe") + list(sizes), what)
+             + ["points"] * (it["kind"] in ("halfpipe", "rail")) + list(sizes), what)
         number(it.get("x"), -10000, 10000, what + ": x")
         number(it.get("z"), -10000, 10000, what + ": z")
         number(it.get("rotation", 0), -360, 360, what + ": rotation")
@@ -212,6 +213,19 @@ def problems(m):
                     bad(what + ": it has a length and a line")
                 if not out:
                     pipe_problems(it, what, bad)
+        if it["kind"] == "rail" and "points" in it:
+            p = it["points"]
+            if not isinstance(p, list) or not 1 <= len(p) <= MAX_BENDS or not all(isinstance(q, list) and len(q) == 3 for q in p):
+                bad(what + ": its line has to be 1 to %d points with a height" % MAX_BENDS)
+            else:
+                for q in p:
+                    for v in q[:2]:
+                        number(v, -1000, 1000, what + ": a point of its line")
+                    number(q[2], *sizes["endHeight"][:2], what + ": the height at a point")
+                if "length" in it or "endHeight" in it:
+                    bad(what + ": it has a length or an end and a line")
+                if not out:
+                    bend_problems(it, what, bad)
     if sum(isinstance(it, dict) and it.get("kind") == "lift" for it in items) > MAX_LIFTS:
         bad("there are more than %d lifts" % MAX_LIFTS)
     for kind in OWN_GROUND:             # they take the place of the level's own lifts and lamps
@@ -235,6 +249,19 @@ def pipe_problems(it, what, bad):
             if turn * (size(it, "width") / 2 + 2) > math.dist(line[k], line[k + 1]) + 1e-6:
                 bad(what + ": it turns too sharply for its width")
                 break
+
+
+def bend_problems(it, what, bad):
+    p = [(0, 0, size(it, "height")), *it["points"]]
+    steps = [[v - u for u, v in zip(a, b)] for a, b in zip(p, p[1:])]
+    long = [math.sqrt(a * a + b * b + c * c) for a, b, c in steps]
+    if min(math.hypot(a, b) for a, b, _ in steps) < 1:
+        bad(what + ": points of its line are closer than 1 m")
+    elif not KINDS["rail"]["length"][0] <= sum(long) <= MAX_RAIL:
+        bad(what + ": its line has to be %d to %d m long" % (KINDS["rail"]["length"][0], MAX_RAIL))
+    elif any(sum(u * v for u, v in zip(a, b)) < math.cos(math.radians(SHARP)) * m * n - 1e-6
+             for a, b, m, n in zip(steps, steps[1:], long, long[1:])):
+        bad(what + ": it turns more than %d degrees at a point" % SHARP)
 
 
 def size(it, key):
@@ -690,10 +717,50 @@ class Shapes:
                 p, q = a[side], b[side]
                 self.dye(p, q, (q[0] + bx * k, q[1], q[2] + bz * k), (p[0] + ax * k, p[1], p[2] + az * k), "Blue")
 
+    def bent(self, n, it):
+        """A rail through points, straight between them, at a height over the
+        snow at each, on a post where the last is 4 m behind."""
+        r, lift = math.radians(it.get("rotation", 0)), it.get("lift", 0)
+        fx, fz, rx, rz = math.sin(r), math.cos(r), math.cos(r), -math.sin(r)
+        self.angle, rise = r, math.tan(math.radians(it.get("pitch", 0)))
+        top, foot = [], []
+        for s, t, h in [(0, 0, size(it, "height")), *it["points"]]:
+            x, z = it["x"] + s * fx + t * rx, it["z"] + s * fz + t * rz
+            y = self.snow.height(x, z)
+            if y is None:
+                raise ValueError("item %d (rail) stands outside the slope" % n)
+            top.append((x, y - SUNK + lift + h + rise * s, z))
+            foot.append((x, y - 0.5, z))
+        self.rail(top)
+        rights = []
+        for k in range(len(top)):
+            a, b = top[max(k - 1, 0)], top[min(k + 1, len(top) - 1)]
+            d = math.hypot(b[0] - a[0], b[2] - a[2]) or 1.0
+            rights.append(((b[2] - a[2]) / d, 0, -(b[0] - a[0]) / d))
+        off = lambda k, p, q: (top[k][0] + p * 0.06 * rights[k][0], top[k][1] + q, top[k][2] + p * 0.06 * rights[k][2])
+        for k in range(len(top) - 1):
+            side = rights[k]
+            for (p, q), (u, v), out in (((-1, 0), (1, 0), (0, 1, 0)), ((1, 0), (1, -0.12), side),
+                                        ((1, -0.12), (-1, -0.12), (0, -1, 0)), ((-1, -0.12), (-1, 0), [-w for w in side])):
+                self.quad(off(k, p, q), off(k + 1, p, q), off(k + 1, u, v), off(k, u, v), METAL, False, out)
+        since = 1e9
+        for k, (a, g) in enumerate(zip(top, foot)):
+            since += math.hypot(a[0] - top[k - 1][0], a[2] - top[k - 1][2]) if k else 0
+            if since < 4 and k < len(top) - 1:
+                continue
+            since = 0.0
+            wx, wz = 0.06 * rights[k][0], 0.06 * rights[k][2]
+            for nx, nz in ((wx, wz), (wz, -wx), (-wx, -wz), (-wz, wx)):
+                x0, x1, z0, z1 = nx - nz, nx + nz, nz + nx, nz - nx
+                self.wall((g[0] + x0, g[1], g[2] + z0), (g[0] + x1, g[1], g[2] + z1),
+                          (a[0] + x1, a[1] - 0.1, a[2] + z1), (a[0] + x0, a[1] - 0.1, a[2] + z0), METAL, (nx, 0, nz))
+
     def add(self, n, it):
         kind = it["kind"]
         if kind == "halfpipe":
             return self.pipe(n, it)
+        if kind == "rail" and "points" in it:
+            return self.bent(n, it)
         at, ground, length, half = self.place(n, it)
         h = size(it, "height") if "height" in KINDS[kind] else 0
         if kind == "jump":

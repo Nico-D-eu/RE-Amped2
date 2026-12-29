@@ -194,6 +194,10 @@ there is one start for each. A blank mountain has the starts you put on it.
   its middle goes through after `x` and `z`, in metres forward and to the right
   of its `rotation`. Up to 40, at least 4 m apart, 10 to 600 m in all, and no
   turn tighter than half the width and 2 m.
+- A `rail` has a `length` and an `endHeight`, or `points`: `[[10, 0, 0.8], [16, 2, 1.5]]`
+  are metres forward, to the right, and over the snow there. It starts at
+  `height` and is straight between them. Up to 40, at least 1 m apart, 2 to
+  150 m in all, and no more than 45 degrees of turn at a point.
 - What a rider runs into stops them: vehicles, posts, fences, banners,
   snowmen, lift masts, and the sides of boxes and rails where they stand more
   than 1 m over the snow (a rider gets on what is lower). Jumps and half-pipes

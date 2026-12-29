@@ -44,6 +44,7 @@ const Mountain = (() => {
   const WHOLE = ["style", "colour"];           // a choice, not a size
   const MAX_LIFTS = 6, MAX_STARTS = 4, MAX_RUNS = 8, MAX_POINTS = 100, MAX_PHOTOS = 30;
   const MAX_BENDS = 40, MAX_PIPE = 600;       // points of a half-pipe's line, and its metres
+  const MAX_RAIL = 150, SHARP = 45;           // metres of a bent rail, and the most it turns at a point, in degrees
   const DEEP = 0.08, LINE = 0.3, DECK = 1.5;  // the foot of piled snow under the snow around; a dyed line; behind a quarter-pipe
   // How hard a jump is, as on a trail sign: the steepest its lip may be, in
   // degrees over the slope, and the highest it may stand, in metres.
@@ -82,6 +83,32 @@ const Mountain = (() => {
       if (turn * (size(it, "width") / 2 + 2) > far(line[k], line[k + 1]) + 1e-6) { out.push(what + ": it turns too sharply for its width"); break; }
     }
   }
+
+  function bendProblems(it, what, out) {
+    const p = [[0, 0, size(it, "height")], ...it.points], steps = it.points.map((q, k) => q.map((v, i) => v - p[k][i])), long = steps.map(q => Math.hypot(...q)), least = KINDS.rail.length[0], total = long.reduce((a, b) => a + b, 0);
+    if (Math.min(...steps.map(([a, b]) => Math.hypot(a, b))) < 1) out.push(what + ": points of its line are closer than 1 m");
+    else if (!(total >= least && total <= MAX_RAIL)) out.push(`${what}: its line has to be ${least} to ${MAX_RAIL} m long`);
+    else if (steps.some((a, k) => k + 1 < steps.length && a.reduce((n, v, i) => n + v * steps[k + 1][i], 0) < Math.cos(SHARP * Math.PI / 180) * long[k] * long[k + 1] - 1e-6)) out.push(`${what}: it turns more than ${SHARP} degrees at a point`);
+  }
+
+  // A rail of `long` metres in one of these shapes. fall: how far the slope
+  // under it goes down a metre.
+  const SHAPES = ["Straight", "Curve to the left", "Curve to the right", "S-bend", "Kink", "Rainbow"];
+  function shaped(it, shape, long, fall = 0.35) {
+    const h = size(it, "height"), at = (s, t, y) => [s, t, Math.min(KINDS.rail.endHeight[1], Math.max(0.2, y))].map(v => Number(v.toFixed(2)));
+    delete it.points; delete it.length; delete it.endHeight;
+    if (!shape) { it.length = Number(Math.min(80, Math.max(2, long)).toFixed(2)); return it; }
+    const n = Math.min(MAX_BENDS, Math.max(shape === 3 ? 8 : 5, Math.ceil(long / 2.5))), along = f => Array.from({ length: n }, (_, k) => f((k + 1) / n));
+    if (shape === 4) it.points = [at(long * 0.35, 0, h), at(long * 0.65, 0, h + long * 0.3 * Math.min(0.4, Math.max(0.1, fall))), at(long, 0, h)];       // down, flat, down
+    else if (shape === 5) it.points = along(u => at(long * u, 0, h + long * 0.26 * u * (1 - u)));
+    else {                              // a bend of 50 degrees, or one of 35 to each side
+      let s = 0, t = 0, a = 0; const step = long / n;
+      it.points = along(u => { a = shape === 3 ? 35 * Math.sin(2 * Math.PI * (u - 0.5 / n)) : (shape === 1 ? -50 : 50) * (u - 0.5 / n); s += step * Math.cos(a * Math.PI / 180); t += step * Math.sin(a * Math.PI / 180); return at(s, t, h); });
+    }
+    return it;
+  }
+  const shapeOf = it => !it.points ? 0 : it.points.length === 3 && !it.points.some(p => p[1]) ? 4 : !it.points.some(p => p[1]) ? 5 : it.points.some(p => p[1] > 0) && it.points[0][1] * it.points[it.points.length - 1][1] <= Math.abs(it.points[0][1]) * 0.5 ? 3 : it.points[0][1] < 0 ? 1 : 2;
+  const railLong = it => it.points ? it.points.reduce((n, p, k) => n + Math.hypot(p[0] - (k ? it.points[k - 1][0] : 0), p[1] - (k ? it.points[k - 1][1] : 0)), 0) : size(it, "length");
 
   function problems(m, anywhere) {     // anywhere: a saved group, not on a mountain yet
     const out = [];
@@ -127,7 +154,7 @@ const Mountain = (() => {
     m.items.forEach((it, i) => {
       if (!table(it) || typeof it.kind !== "string" || !has(KINDS, it.kind)) { out.push(`item ${i + 1} is of an unknown kind`); return; }
       const what = `item ${i + 1} (${it.kind})`, sizes = KINDS[it.kind];
-      only(it, ["kind", "x", "z", "rotation", "lift", ...(TILTED.includes(it.kind) ? ["pitch"] : []), ...(it.kind === "halfpipe" ? ["points"] : []), ...Object.keys(sizes)], what);
+      only(it, ["kind", "x", "z", "rotation", "lift", ...(TILTED.includes(it.kind) ? ["pitch"] : []), ...(["halfpipe", "rail"].includes(it.kind) ? ["points"] : []), ...Object.keys(sizes)], what);
       number(it.x, -10000, 10000, what + ": x");
       number(it.z, -10000, 10000, what + ": z");
       number(has(it, "rotation") ? it.rotation : 0, -360, 360, what + ": rotation");
@@ -146,6 +173,15 @@ const Mountain = (() => {
           for (const v of p.flat()) number(v, -1000, 1000, what + ": a point of its line");
           if (has(it, "length")) out.push(what + ": it has a length and a line");
           if (!out.length) pipeProblems(it, what, out);
+        }
+      }
+      if (it.kind === "rail" && has(it, "points")) {
+        const p = it.points, [lo, hi] = sizes.endHeight;
+        if (!Array.isArray(p) || !p.length || p.length > MAX_BENDS || !p.every(q => Array.isArray(q) && q.length === 3)) out.push(`${what}: its line has to be 1 to ${MAX_BENDS} points with a height`);
+        else {
+          for (const q of p) { for (const v of q.slice(0, 2)) number(v, -1000, 1000, what + ": a point of its line"); number(q[2], lo, hi, what + ": the height at a point"); }
+          if (has(it, "length") || has(it, "endHeight")) out.push(what + ": it has a length or an end and a line");
+          if (!out.length) bendProblems(it, what, out);
         }
       }
     });
@@ -448,6 +484,36 @@ const Mountain = (() => {
     }
     // A half-pipe along a line. Its walls rise out of the snow at the start and
     // go down in it at the end.
+    // A rail through points, straight between them, at a height over the snow
+    // at each, on a post where the last is 4 m behind.
+    bent(n, it) {
+      const r = (it.rotation || 0) * Math.PI / 180, fx = Math.sin(r), fz = Math.cos(r), rx = Math.cos(r), rz = -Math.sin(r), rise = Math.tan((it.pitch || 0) * Math.PI / 180), top = [], foot = [];
+      this.angle = r;
+      for (const [s, t, h] of [[0, 0, size(it, "height")], ...it.points]) {
+        const x = it.x + s * fx + t * rx, z = it.z + s * fz + t * rz, y = this.snow.height(x, z);
+        if (y === null) throw new Error(`item ${n} (rail) stands outside the slope`);
+        top.push([x, y - SUNK + (it.lift || 0) + h + rise * s, z]); foot.push([x, y - 0.5, z]);
+      }
+      this.rails.push(top);
+      const rights = top.map((_, k) => { const a = top[Math.max(k - 1, 0)], b = top[Math.min(k + 1, top.length - 1)], d = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; return [(b[2] - a[2]) / d, 0, -(b[0] - a[0]) / d]; });
+      const off = (k, p, q) => [top[k][0] + p * 0.06 * rights[k][0], top[k][1] + q, top[k][2] + p * 0.06 * rights[k][2]];
+      for (let k = 0; k + 1 < top.length; k++) {
+        const side = rights[k];
+        for (const [[p, q], [u, v], out] of [[[-1, 0], [1, 0], [0, 1, 0]], [[1, 0], [1, -0.12], side], [[1, -0.12], [-1, -0.12], [0, -1, 0]], [[-1, -0.12], [-1, 0], side.map(w => -w)]])
+          this.quad(off(k, p, q), off(k + 1, p, q), off(k + 1, u, v), off(k, u, v), METAL, false, out);
+      }
+      let since = 1e9;
+      top.forEach((a, k) => {
+        if (k) since += Math.hypot(a[0] - top[k - 1][0], a[2] - top[k - 1][2]);
+        if (since < 4 && k < top.length - 1) return;
+        since = 0;
+        const g = foot[k], wx = 0.06 * rights[k][0], wz = 0.06 * rights[k][2];
+        for (const [nx, nz] of [[wx, wz], [wz, -wx], [-wx, -wz], [-wz, wx]]) {
+          const x0 = nx - nz, x1 = nx + nz, z0 = nz + nx, z1 = nz - nx;
+          this.wall([g[0] + x0, g[1], g[2] + z0], [g[0] + x1, g[1], g[2] + z1], [a[0] + x1, a[1] - 0.1, a[2] + z1], [a[0] + x0, a[1] - 0.1, a[2] + z0], METAL, [nx, 0, nz]);
+        }
+      });
+    }
     pipe(n, it) {
       const h = size(it, "height"), half = size(it, "width") / 2, [line, rights] = pipeLine(it), count = line.length, S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
       const fars = [0]; for (let k = 1; k < count; k++) fars.push(fars[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
@@ -477,6 +543,7 @@ const Mountain = (() => {
     }
     add(n, it) {
       if (it.kind === "halfpipe") { this.pipe(n, it); return; }
+      if (it.kind === "rail" && it.points) { this.bent(n, it); return; }
       const [at, ground, length, half] = this.place(n, it), h = KINDS[it.kind].height ? size(it, "height") : 0, S13 = Math.sin(1.3), C13 = 1 - Math.cos(1.3);
       const steps = (c, f) => Array.from({ length: c + 1 }, (_, k) => f(k / c));
       if (it.kind === "jump") {
@@ -590,6 +657,6 @@ const Mountain = (() => {
         ...tops.map((_, k) => at(length * (n - k) / n, -side, tops[n - k])), ...turn(0, tops[0], -1)], size(it, "style")]);
     }
   }
-  return { FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, MAX_RIDE, MAX_BENDS, MAX_PIPE, GRADES, GRADED, steepness, grade, pipeLine, problems, size, unzip, Terrain, readRails, Shapes, stopped };
+  return { SHAPES, shaped, shapeOf, railLong, FORMAT, VERSION, LEVELS, LATER, RANKS, KINDS, TILTED, FOOT, OWN_GROUND, MAX_ITEMS, WHOLE, MAX_LIFTS, MAX_STARTS, MAX_RUNS, MAX_POINTS, MAX_PHOTOS, MAX_BYTES, MAX_CORNERS, MAX_RIDE, MAX_BENDS, MAX_PIPE, GRADES, GRADED, steepness, grade, pipeLine, problems, size, unzip, Terrain, readRails, Shapes, stopped };
 })();
 if (typeof module !== "undefined") module.exports = Mountain;

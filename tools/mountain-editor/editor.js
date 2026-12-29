@@ -287,7 +287,7 @@
       const r = (it.rotation || 0) * Math.PI / 180, dx = p.x - it.x, dz = p.z - it.z;
       const s = dx * Math.sin(r) + dz * Math.cos(r), t = dx * Math.cos(r) - dz * Math.sin(r), k = M.KINDS[it.kind];
       if (it.points) {
-        const off = Math.max(0, beside(M.pipeLine(it)[0], p) - M.size(it, "width") / 2);
+        const off = Math.max(0, beside(M.pipeLine(it)[0], p) - (k.width ? M.size(it, "width") / 2 : 0.2));
         if (off < (cam.flat ? cam.span / 120 : 1 + cam.dist / 150) && off < near) { near = off; best = i; }
         return;
       }
@@ -442,7 +442,7 @@
     if (selected[0] === "finish") change(() => { it.width = round(limit((it.width || 60) * k, 10, 400), 1); it.length = round(limit((it.length || 40) * k, 10, 400), 1); }, wheeling("grow"));
     else if (!isMark()) change(() => {
       const all = several(); if (all) R.spread(all, k);
-      else for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !(n === "length" && it.points) && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
+      else for (const [n, [lo, hi]] of Object.entries(M.KINDS[it.kind])) if (n !== "curve" && !(["length", "endHeight"].includes(n) && it.points) && !M.WHOLE.includes(n) && !(it.kind === "lift" && n === "height")) it[n] = round(limit(M.size(it, n) * k, lo, hi));
     }, wheeling("grow"));
   }
   const tilt = by => { const all = chosen().map(i => doc.items[i]).filter(it => M.TILTED.includes(it.kind)); if (all.length) change(() => { for (const it of all) it.pitch = limit((it.pitch || 0) + by, -30, 30); }, wheeling("tilt")); };
@@ -587,9 +587,14 @@
       if (fieldsFor !== it || !box.contains(document.activeElement)) {
         fieldsFor = it; box.textContent = "";
         for (const [k, [lo, hi]] of Object.entries(M.KINDS[it.kind])) {
-          if (k === "length" && it.points) continue;
+          if (["length", "endHeight"].includes(k) && it.points) continue;
           if (M.WHOLE.includes(k)) choice(box, SIZES[k], CHOICES[it.kind === "banner" ? k === "style" ? "banner" : k : it.kind], M.size(it, k), v => { it[k] = v; });
           else field(box, SIZES[k], M.size(it, k), lo, hi, k === "curve" ? 0.05 : 0.1, v => { it[k] = v; });
+        }
+        if (it.kind === "rail") {
+          const fall = () => { const r = (it.rotation || 0) * Math.PI / 180, long = M.railLong(it), a = snow && snow.height(it.x, it.z), b = snow && snow.height(it.x + long * Math.sin(r), it.z + long * Math.cos(r)); return typeof a === "number" && typeof b === "number" ? (a - b) / long : undefined; };
+          choice(box, "Shape", M.SHAPES, M.shapeOf(it) + 1, v => { M.shaped(it, v - 1, M.railLong(it), fall()); fieldsFor = null; });
+          if (it.points) field(box, SIZES.length, round(M.railLong(it), 1), 4, 100, 1, v => { M.shaped(it, M.shapeOf(it), v, fall()); });
         }
         if (M.TILTED.includes(it.kind)) field(box, "Pitch (degrees)", it.pitch || 0, -30, 30, 1, v => { it.pitch = v; });
         field(box, "Direction (degrees)", it.rotation || 0, -360, 360, 1, v => { it.rotation = v; });
