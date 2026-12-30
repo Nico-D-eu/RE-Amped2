@@ -2639,6 +2639,18 @@ manages about 19 fps for the same reason.
    an RTX 2070 under WSLg (9.28 against 11.10 ms); no difference where the
    CPU is the limit. Not measured on a phone.
    Also open: about 5 ms more at 4K on the UHD 630.
+   **OpenGL, for old devices (2026-12-30):** on a Shield TV Pro the render
+   thread was the limit, at about 50 us a draw. A draw now sends only what
+   differs from the last, and a run of meshes with the same transform and
+   state is drawn with one call per set of textures: about 400 calls a frame
+   instead of 925 to 1,081 in ML1. Same picture but for a few pixels where
+   two surfaces lie at exactly the same depth (toolkit, `RECOMP_GL_BATCH`).
+   *Only what is in view:* nearly half of ML1's draws leave no pixel, but
+   only one in twenty is outside the picture: the game leaves out the rest
+   itself. A test for it cost more than it saved. The others are hidden
+   behind something, which takes an occlusion test to know. Open: the game
+   thread waits for the GPU in a bare loop (`0x0031E901`) and keeps a core
+   busy, which may matter with four of them.
    Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2
