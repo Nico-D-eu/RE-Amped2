@@ -1706,6 +1706,13 @@ static void amped2_setup(void)
             fprintf(stderr, "[BOOT] started from RecompLauncher's Big Picture mode: full screen\n");
         }
     }
+#if defined(__ANDROID__)
+    /* A phone's game fills the screen. For a window SDL tells Android to keep
+     * the status and navigation bars; swiping from the edge shows them for a
+     * moment. amped2.ini and the game's own menu can still say windowed. */
+    if (!getenv("RECOMP_WINDOW_MODE"))
+        host_putenv("RECOMP_WINDOW_MODE=borderless");
+#endif
     /* The game's own HD mode: with 720p reported it renders 1280x720, 16:9,
      * with its HUD and menus laid out for it (see README, "Built-in HD and
      * widescreen modes"). VideoModes=none in amped2.ini gives 640x480 4:3. */
