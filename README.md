@@ -346,9 +346,8 @@ the phone itself. The app has none of the game in it.
    Settings go in `Android/data/org.reamped2.app/files/amped2.ini`.
 
 The RE-Amped2 menus and look, the developer challenges and the players'
-mountains aren't in a game built on the phone yet. The Windows installer can
-build one with them, and with the HD movies if you like, and it is also the
-way for a device too weak to build the game itself:
+mountains are made on the phone too. For the HD movies, or for a device too
+weak to build the game itself, the Windows installer can make a pack:
 
 1. Run the installer as usual and tick **Also build for Android**.
    It downloads Java and Google's Android tools (about 3 GB, kept in the

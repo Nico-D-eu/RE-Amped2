@@ -15,8 +15,8 @@ be published. What is published is an app that makes the game on the device:
 | or **a pack** (`RE-Amped2-android-pack.zip`, about 4 GB) | `libmain.so` built from the player's disc, `game/`, `mods/` | the player, on their PC |
 
 The setup screen asks for the disc image. The same button takes a pack, which
-is the way for a device too weak to compile, and the one that brings the
-RE-Amped2 menus, look and mountains.
+is the way for a device too weak to compile, and the one that can bring the
+HD movies.
 
 The installer's Android option also makes `RE-Amped2.apk`, the same app with
 `libmain.so` inside, signed with a key made on that PC. It is what "install it
@@ -34,11 +34,18 @@ it, and `SetupActivity` shows how far it is:
    `tools/android/build_game.py` on `default.xbe`: the toolkit's Python tools
    write the C code, Clang compiles it with the project's sources, and LLD
    links it with the toolkit's libraries, which the kit has compiled already.
-3. `libmain.so` goes to `files/pack/`, where a pack's goes, and the build
+3. `tools/android/make_mods.py` runs the scripts of `tools/mods` in the PC
+   installer's order: menus, developer challenges, mountains, sharp fonts and
+   the look. They go to `mods/` beside `game/`; other packs there stay. What
+   fails is left out and told, since the game runs without it. JSON files in
+   `my-mountains/` are built too.
+4. `libmain.so` goes to `files/pack/`, where a pack's goes, and the build
    folder is deleted. `files/pack/built` says which kit made it.
 
 On a Galaxy S25 (2026-12-30) the C code takes 163 s and the compiler 48 s with
-8 files at a time; the battery went from 34 to 42 degrees.
+8 files at a time, and the menus and extras about 100 s; the battery went from
+34 to 42 degrees. In the background Android gives it the slow cores, and it
+takes about twice as long.
 
 A build that is stopped or cut off goes on where it was. `build.log` in
 `Android/data/org.reamped2.app/files` has the last build's log. After an
@@ -50,14 +57,16 @@ Android lets an app start only programs that came in its APK as
 program: `libllvm.so clang ...`, `libllvm.so ld.lld ...`) and Python is
 `libpyrun.so`. Everything they load may be anywhere in the app's storage.
 Python on Android has no process pools; the toolkit forks instead
-(`tools/recomp/local_regs.py`).
+(`tools/recomp/local_regs.py`). unluac, a Java program, is in the kit as a dex
+that `/system/bin/app_process` runs; in an app Android refuses a dex the app
+could write to, so it is made read-only.
 
 `tools/android/make_kit.sh` makes the kit, on Linux or WSL:
 
     tools/android/make_kit.sh ../xboxrecomp $SDL2_PREFIX ~/a2kit kit-out
 
-It builds LLVM and Capstone from source and takes python.org's Android build,
-all pinned by hash. The first run takes most of an hour, later ones a few
+It builds LLVM, Capstone and Pillow from source and takes python.org's and
+NumPy's Android builds, all pinned by hash. The first run takes most of an hour, later ones a few
 minutes. The compiler's flags come out of the CMake build (`build.json`), so
 there is no second list of them. No game files are needed, and none go in.
 
