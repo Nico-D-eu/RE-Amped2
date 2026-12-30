@@ -21,7 +21,7 @@ PY_LIB_SKIP = re.compile(r"^(_test|xx|_xx|_ssl|_sqlite3|_codecs_(cn|hk|jp|kr|tw|
 
 def main():
     a = argparse.ArgumentParser()
-    for n in ("work", "ndk", "sdl", "llvm", "capstone", "project", "out"):
+    for n in ("work", "ndk", "sdl", "llvm", "capstone", "pillow", "project", "out"):
         a.add_argument("--" + n, type=Path, required=True)
     a.add_argument("--api", required=True)
     o = a.parse_args()
@@ -51,7 +51,19 @@ def main():
             lambda r: not re.search(r"(^|/)test_", r) and r.endswith((".py", ".txt", ".json")))
     files["manifest.txt"] = src / "manifest.txt"
     files["amped2_version.c"] = build / "amped2_version.c"
-    files["build_game.py"] = o.project / "tools/android/build_game.py"
+    for n in ("build_game.py", "make_mods.py"):
+        files[n] = o.project / "tools/android" / n
+
+    # What make_mods.py works with, laid out as in the repository. All of it
+    # is the project's own (AGENTS.md); the scripts edit the player's files.
+    for n in ("menus", "dev_challenge", "font_pack", "mountain", "blank", "ground", "lamps", "trees"):
+        files[f"mods/tools/mods/{n}.py"] = o.project / f"tools/mods/{n}.py"
+    for n in ("amped_assets", "archive", "lua50beta", "rui_actions", "string_table", "xboxtex"):
+        files[f"mods/tools/assets/{n}.py"] = o.project / f"tools/assets/{n}.py"
+    files["mods/tools/bin/unluac-dex.jar"] = w / "unluac-dex.jar"
+    add(o.project / "content/dev-challenges", "mods/content/dev-challenges")
+    add(o.project / "content/mountains", "mods/content/mountains", lambda r: r.endswith(".json"))
+    add(o.project / "branding/pack/textures", "mods/branding/pack/textures")
 
     # Python and Capstone.
     add(w / "py/prefix/lib/python3.14", "python/lib/python3.14",
@@ -62,6 +74,14 @@ def main():
     for p in sorted((w / o.capstone / "capstone").glob("*.py")):
         files[site + p.name] = p
     files[site + "lib/libcapstone.so"] = w / "cs-build/libcapstone.so"
+
+    # NumPy without its tests and what is for building with it, and Pillow.
+    site = "python/lib/python3.14/site-packages/"
+    add(w / "np", site.rstrip("/"),
+        lambda r: r.split("/")[0] in ("numpy", "numpy.libs") and not r.endswith((".pyi", ".a", ".h", ".pxd", ".c"))
+        and not re.search(r"(^|/)(tests|f2py|distutils|_pyinstaller)/|_tests\.cpython|/_simd\.cpython", r))
+    add(w / o.pillow / "src/PIL", site + "PIL", lambda r: r.endswith(".py"))
+    files[site + "PIL/_imaging.so"] = w / "_imaging.so"
 
     # Headers, link stubs, the compiler's own headers and helper libraries.
     add(sysroot / "include", "sysroot/usr/include",
@@ -133,6 +153,10 @@ def main():
     files["licenses/LLVM.txt"] = w / o.llvm / "llvm/LICENSE.TXT"
     files["licenses/Python.txt"] = w / "py/prefix/lib/python3.14/LICENSE.txt"
     files["licenses/Capstone.txt"] = w / o.capstone / "LICENSE.TXT"
+    numpy_info = next((w / "np").glob("numpy-*.dist-info"))
+    add(numpy_info / "licenses", "licenses/NumPy")
+    files["licenses/Pillow.txt"] = w / o.pillow / "LICENSE"
+    files["licenses/unluac.txt"] = o.project / "licenses/unluac-LICENSE.txt"
     files["licenses/Android-NDK.txt"] = o.ndk / "NOTICE"
     files["licenses/Recomp-Achievements.txt"] = src / "amped2/third_party/rl-achievements/LICENSE"
 

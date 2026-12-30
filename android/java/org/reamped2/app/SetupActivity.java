@@ -203,7 +203,7 @@ public class SetupActivity extends Activity {
                     + "2. Copy " + GameFiles.PACK_NAME + " from the install folder to this device.\n"
                     + "3. Choose it here.\n\n"
                     + "A pack has the game's program in it. Only open one you built yourself.";
-        mText.setText(text);
+        mText.setText(text + (ready && problem == null ? InstallService.notes : ""));
         mBuild.setText(old ? "Build the update" : "Build the game");
         mPlay.setText(old ? "Play the version you have" : "Play");
         mPick.setText(kit ? "Choose the disc image (.iso)\u2026" : "Choose the pack\u2026");

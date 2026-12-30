@@ -8,7 +8,8 @@
 #   kit.zip                 the project's sources, the toolkit's Python tools
 #                           and headers, its libraries compiled, Capstone,
 #                           Python's library, Android's C headers and link
-#                           stubs, and the licences
+#                           stubs, NumPy, Pillow, unluac and the project's mod
+#                           scripts and art, and the licences
 #
 #   tools/android/make_kit.sh TOOLKIT SDL2_PREFIX WORK_DIR OUT_DIR
 #
@@ -40,6 +41,16 @@ CS_V=5.0.7
 CS_URL=https://files.pythonhosted.org/packages/source/c/capstone/capstone-$CS_V.tar.gz
 CS_SHA=796bdd69b05fa124fc2aa2e74b9a0b3d4c4e7f3e02add5e583cf2f3bca282ede
 
+# For the menus, look, challenges and mountains (tools/android/make_mods.py).
+NP_WHL=numpy-2.6.0-cp314-cp314-android_24_arm64_v8a.whl
+NP_URL=https://files.pythonhosted.org/packages/58/26/2a334a14fd138a70976ebc993f5c747d54ffa6db5590a4a86aca3bb44b06/$NP_WHL
+NP_SHA=e7ca67e18331d800bae6414d945db97617af1df4f6cc2de65ef550771cad80b8
+PIL_V=13.0.0
+PIL_URL=https://files.pythonhosted.org/packages/source/p/pillow/pillow-$PIL_V.tar.gz
+PIL_SHA=cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510
+UNLUAC_URL=https://downloads.sourceforge.net/project/unluac/Unstable/unluac_2025_12_23.jar
+UNLUAC_SHA=98be0fa84ac73ca66dce2842a2e4512226f4c611b6500dc96415571fc5538fcc     # as tools/linux/package.sh
+
 mkdir -p "$WORK/dl" "$OUT/lib"
 fetch() {   # URL SHA256
     local f="$WORK/dl/${1##*/}"
@@ -48,11 +59,14 @@ fetch() {   # URL SHA256
 }
 echo "Sources"
 fetch "$LLVM_URL" "$LLVM_SHA"; fetch "$PY_URL" "$PY_SHA"; fetch "$CS_URL" "$CS_SHA"
+fetch "$NP_URL" "$NP_SHA"; fetch "$PIL_URL" "$PIL_SHA"; fetch "$UNLUAC_URL" "$UNLUAC_SHA"
 cd "$WORK"
 [ -d "llvm-project-$LLVM_V.src/lld" ] || tar xf "dl/llvm-project-$LLVM_V.src.tar.xz" \
     "llvm-project-$LLVM_V.src"/{llvm,clang,cmake,third-party,libunwind,lld}
 [ -d py ] || { mkdir py.part; tar xf "dl/${PY_URL##*/}" -C py.part; mv py.part py; }
 [ -d "capstone-$CS_V" ] || tar xf "dl/capstone-$CS_V.tar.gz"
+[ -d "pillow-$PIL_V" ] || tar xf "dl/pillow-$PIL_V.tar.gz" "pillow-$PIL_V"/{src,setup.py,LICENSE}
+rm -rf np; mkdir np; python3 -I -m zipfile -e "dl/$NP_WHL" np
 
 NDK_CMAKE=(-G Ninja "-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake"
            -DANDROID_ABI=arm64-v8a "-DANDROID_PLATFORM=android-$API" -DCMAKE_BUILD_TYPE=Release)
@@ -95,6 +109,24 @@ CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$API-clan
 cp py/prefix/lib/libpython3.14.so "$OUT/lib/"
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$OUT/lib/libpython3.14.so"
 
+echo "Pillow's core, and unluac for Android"
+# The parts the scripts use: images in memory and PNG. Its setup.py has the list.
+PIL_SRC=$(python3 - "pillow-$PIL_V/setup.py" <<'EOF'
+import ast, sys
+lists = {}
+for n in ast.parse(open(sys.argv[1]).read()).body:
+    if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("_IMAGING", "_LIB_IMAGING"):
+        lists[n.targets[0].id] = ast.literal_eval(n.value)
+print(*["src/_imaging.c", "src/libImaging/Mode.c"] + [f"src/{n}.c" for n in lists["_IMAGING"]]
+      + [f"src/libImaging/{n}.c" for n in lists["_LIB_IMAGING"]])
+EOF
+)
+# shellcheck disable=SC2086
+(cd "pillow-$PIL_V" && "$CC" -O2 -fPIC -shared -s $PAGES -Wl,--no-undefined -DHAVE_LIBZ "-DPILLOW_VERSION=\"$PIL_V\"" \
+    -I../py/prefix/include/python3.14 $PIL_SRC -L../py/prefix/lib -lpython3.14 -lz -lm -o ../_imaging.so)
+"$SDK/build-tools/34.0.0/d8" --release --min-api $API --lib "$SDK/platforms/android-34/android.jar" \
+    --output unluac-dex.jar "dl/${UNLUAC_URL##*/}"
+
 echo "The toolkit's libraries and the compiler flags, from the project's own CMake build"
 rm -rf src; mkdir -p src/amped2/src/recomp/gen
 cp -r "$HERE"/{CMakeLists.txt,cmake,config} src/amped2/
@@ -114,5 +146,5 @@ xargs ninja -C game-build < archives.txt > game-build.log || { tail -20 game-bui
 
 echo "kit.zip"
 python3 "$HERE/tools/android/make_kit.py" --work "$WORK" --ndk "$NDK" --sdl "$SDLPRE" --api "$API" \
-    --llvm "llvm-project-$LLVM_V.src" --capstone "capstone-$CS_V" --project "$HERE" --out "$OUT/kit.zip"
+    --llvm "llvm-project-$LLVM_V.src" --capstone "capstone-$CS_V" --pillow "pillow-$PIL_V" --project "$HERE" --out "$OUT/kit.zip"
 ls -la "$OUT" "$OUT/lib"

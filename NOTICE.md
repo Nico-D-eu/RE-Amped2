@@ -119,6 +119,9 @@ unmodified, with their licence texts in the kit's `licenses/`:
 | Clang and LLD 21.1.8 | built by this project from the LLVM project's source release, fixed SHA-256 | Apache-2.0 with LLVM exception |
 | Python 3.14.11 for Android | python.org, fixed SHA-256 | PSF licence (and its bundled libraries') |
 | Capstone 5.0.7 | built by this project from the PyPI source release, fixed SHA-256 | BSD-3-Clause |
+| NumPy 2.6.0, official Android build (with OpenBLAS and LLVM's libc++) | PyPI, fixed SHA-256; without its tests and headers | BSD-3-Clause and others (`licenses/NumPy`) |
+| Pillow 13.0.0 | built by this project from the PyPI source release, fixed SHA-256; images in memory and PNG only | MIT-CMU |
+| unluac 2025-12-23 | SourceForge, fixed SHA-256, converted for Android with the SDK's d8 | MIT |
 | Android's C headers, link stubs and compiler helper libraries | the Android NDK r27c | Apache-2.0, BSD and others (the NDK's `NOTICE`) |
 | Recomp Achievements | see above | Recomp Achievements License 1.0 |
 

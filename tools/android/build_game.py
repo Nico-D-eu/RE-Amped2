@@ -2,7 +2,7 @@
 """Build the game's library (libmain.so) on the Android device itself, from
 the default.xbe of the player's own disc.
 
-    libpyrun.so build_game.py --kit DIR --xbe FILE --work DIR --out FILE --llvm FILE
+    libpyrun.so build_game.py --kit DIR --xbe FILE --work DIR --out FILE --llvm FILE [--mods DIR]
 
 The app runs it (android/java, InstallService); docs/android.md has the
 overview. It does what tools/linux/regen.sh and the CMake build do, with what
@@ -12,7 +12,10 @@ the app carries in its kit (tools/android/make_kit.sh):
   2. Clang compiles that and the project's own sources, with the flags CMake
      gave the same files (build.json);
   3. LLD links them with the toolkit's libraries, which are in the kit
-     compiled: they hold nothing of the game.
+     compiled: they hold nothing of the game;
+  4. with --mods, make_mods.py makes the RE-Amped2 menus, look, developer
+     challenges and mountains. The game runs without them, so a failure there
+     is only told ("note <text>") and in the log.
 
 Lines for the app start with "progress <0..1> <text>"; the rest is the log.
 What is finished stays in --work, so a build that was cut off goes on where it
@@ -32,12 +35,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-GENERATE = 0.62         # share of the time until the C is written
+GENERATE = 0.62         # share of the time until the C is written, of what comes before the mods
 MB_PER_JOB = 420        # the largest file takes about 350 MB
 
 
+share = 1.0             # of the whole for the game's library; the mods get the rest
+
+
 def progress(at, text):
-    print(f"progress {at:.4f} {text}", flush=True)
+    print(f"progress {at * share:.4f} {text}", flush=True)
 
 
 class Children:
@@ -47,25 +53,36 @@ class Children:
         self.running = set()
         self.stopped = False
 
-    def run(self, args, **kw):
+    def start(self, args, **kw):
         with self.lock:
             if self.stopped:
                 raise SystemExit(1)
-            p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, text=True, errors="replace", **kw)
+            p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                 text=True, errors="replace", start_new_session=True, **kw)
             self.running.add(p)
+            return p
+
+    def finish(self, p):
+        p.wait()
+        with self.lock:
+            self.running.discard(p)
+        return p.returncode
+
+    def run(self, args, **kw):
+        p = self.start(args, **kw)
         try:
             out, _ = p.communicate()
         finally:
-            with self.lock:
-                self.running.discard(p)
+            self.finish(p)
         return p.returncode, out
 
     def stop(self, *_):
-        with self.lock:
-            self.stopped = True
-            for p in self.running:
-                p.kill()
+        self.stopped = True         # no lock: this may interrupt the thread that has it
+        for p in list(self.running):
+            try:
+                os.killpg(p.pid, signal.SIGKILL)        # with what it started itself
+            except OSError:
+                pass
 
 
 children = Children()
@@ -232,6 +249,24 @@ def compile_all(kit, work, gen, llvm, version, jobs):
     return result, fill(info["link"])
 
 
+def make_mods(kit, game, mods, work):
+    """make_mods.py, its lines passed on as they come."""
+    p = children.start([sys.executable, "-u", str(kit / "make_mods.py"), "--kit", str(kit), "--game", str(game),
+                        "--mods", str(mods), "--work", str(work / "mods")])
+    for line in p.stdout:
+        if line.startswith("progress "):
+            _, at, text = line.rstrip().split(" ", 2)
+            print(f"progress {share + (1 - share) * float(at):.4f} {text}", flush=True)
+        else:
+            print(line, end="", flush=True)
+    code = children.finish(p)
+    if children.stopped:
+        raise SystemExit(1)
+    if code != 0:
+        print(f"make_mods.py: exit {code}\nnote The RE-Amped2 menus and extras couldn't be made. "
+              "The game works without them.", flush=True)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     a.add_argument("--kit", type=Path, required=True)
@@ -240,7 +275,11 @@ def main():
     a.add_argument("--out", type=Path, required=True)
     a.add_argument("--llvm", type=Path, required=True, help="Clang and LLD in one program (libllvm.so)")
     a.add_argument("--jobs", type=int, default=0)
+    a.add_argument("--mods", type=Path, help="the player's mods folder, beside their game folder")
     o = a.parse_args()
+    global share
+    if o.mods:
+        share = 0.85
     signal.signal(signal.SIGTERM, children.stop)
     os.environ["TMPDIR"] = str(o.work / "tmp")
     (o.work / "tmp").mkdir(parents=True, exist_ok=True)
@@ -263,6 +302,9 @@ def main():
     os.replace(part, o.out)
     print(f"Done: C code {t1 - t:.0f} s, compiler {t2 - t1:.0f} s, link {time.monotonic() - t2:.1f} s; "
           f"{o.out.stat().st_size >> 20} MB")
+    if o.mods:
+        make_mods(o.kit, o.xbe.parent, o.mods, o.work)
+    share = 1.0
     progress(1, "Done")
     return 0
 

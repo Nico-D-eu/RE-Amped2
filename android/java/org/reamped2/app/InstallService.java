@@ -30,7 +30,7 @@ public class InstallService extends Service {
 
     /* All read and set on the main thread, but for the two volatile ones. */
     static boolean busy;
-    static String text = "", problem;
+    static String text = "", problem, notes = "";
     static int percent;
     static boolean fromPack;
     /** Called on the main thread when something above changed. */
@@ -51,6 +51,7 @@ public class InstallService extends Service {
         busy = true;
         stop = false;
         problem = null;
+        notes = "";
         text = "Starting";
         percent = 0;
         fromPack = false;
@@ -178,6 +179,7 @@ public class InstallService extends Service {
     private GameBuilder.Progress part(final double from, final double to) {
         return new GameBuilder.Progress() {
             @Override public void at(double p, String what) { show(from + (to - from) * p, what); }
+            @Override public void note(String what) { main.post(() -> notes += "\n\n" + what); }
             @Override public boolean cancelled() { return stop; }
         };
     }

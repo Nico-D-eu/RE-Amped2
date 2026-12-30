@@ -15,7 +15,9 @@ final in three ways, which is why stock decompilers reject them:
 Everything else (instruction encoding, constants, nested prototypes) matches,
 so a chunk can be rewritten losslessly for unluac / LuaDec.
 """
+import shutil
 import struct
+import sys
 
 SIGNATURE = b"\x1bLuaP"
 HEADER_LEN = 22                     # signature .. test number, inclusive
@@ -125,6 +127,21 @@ def beta_to_final(data: bytes) -> bytes:
     if r.p != len(data):
         raise ValueError(f"{len(data) - r.p} trailing bytes after main function")
     return bytes(out)
+
+
+def has_java() -> bool:
+    """Whether unluac can run here."""
+    return sys.platform == "android" or bool(shutil.which("java"))
+
+
+def unluac_command(jar, chunk):
+    """The command that decompiles a final chunk with tools/bin/unluac.jar.
+    Android has no java, but its own runtime runs the same program from a .dex
+    beside the jar's place (tools/android/make_kit.sh makes it)."""
+    if sys.platform == "android":
+        return ["/system/bin/app_process", "-Djava.class.path=" + str(jar.with_name("unluac-dex.jar")),
+                "/system/bin", "unluac.Main", str(chunk)]
+    return ["java", "-jar", str(jar), str(chunk)]
 
 
 def restore_wide_literals(source: str) -> str:

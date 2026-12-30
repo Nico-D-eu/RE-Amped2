@@ -28,11 +28,13 @@ import java.util.zip.ZipInputStream;
 final class GameBuilder {
     interface Progress {
         void at(double part, String text);
+        /** Something was left out; the game works without it. */
+        void note(String text);
         boolean cancelled();
     }
 
     /** Room for the unpacked kit, the C code and the compiled files. */
-    private static final long BUILD_ROOM = 900L << 20;
+    private static final long BUILD_ROOM = 1200L << 20;
     private static final String TAG = "RE-Amped2";
 
     private GameBuilder() { }
@@ -161,11 +163,12 @@ final class GameBuilder {
         work.mkdirs();
         ProcessBuilder b = new ProcessBuilder(libs + "/libpyrun.so", "-u", kit + "/build_game.py",
                 "--kit", kit.getPath(), "--xbe", new File(GameFiles.data(c), "game/default.xbe").getPath(),
-                "--work", work.getPath(), "--out", made.getPath(), "--llvm", libs + "/libllvm.so");
+                "--work", work.getPath(), "--out", made.getPath(), "--llvm", libs + "/libllvm.so",
+                "--mods", new File(GameFiles.data(c), "mods").getPath());
         Map<String, String> env = b.environment();
         env.put("PYTHONHOME", kit + "/python");
         env.put("PYTHONUTF8", "1");
-        env.put("LD_LIBRARY_PATH", libs);
+        env.remove("LD_LIBRARY_PATH");          // each finds its own beside itself
         env.put("HOME", work.getPath());
         b.redirectErrorStream(true);
 
@@ -192,6 +195,8 @@ final class GameBuilder {
                     progress.at(Double.parseDouble(w[1]), w[2]);
                     continue;
                 }
+                if (line.startsWith("note "))
+                    progress.note(line.substring(5));
                 log.println(line);
                 log.flush();
                 Log.i(TAG, line);
