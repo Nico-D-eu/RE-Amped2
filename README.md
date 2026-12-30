@@ -533,7 +533,7 @@ and about 6.5 GB. The conversion runs in a minimised window. If you close it,
 
 ## Known issues
 
-In the current release (0.7.0):
+In the current release (0.7.1):
 
 - **Linux is played on the Steam Deck** and tested under WSL2 and in
   containers. Reports from Ubuntu, Fedora, Arch, Bazzite and others are very

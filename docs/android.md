@@ -104,7 +104,7 @@ installs an `.apk` from the game's GitHub release, keeps it up to date and
 starts it. What it needs from us:
 
 - **An asset named with `android` and the CPU**, directly on the release:
-  `RE-Amped2-v0.7.0-android-arm64.apk`.
+  `RE-Amped2-v0.7.1-android-arm64.apk`.
 - **One package name** (`org.reamped2.app`) **and one signing key, for ever.**
   Android refuses an update signed with another key, and the way out, an
   uninstall, deletes the saves.
@@ -139,7 +139,7 @@ then:
     tools/android/make_kit.sh ../xboxrecomp $SDL2_PREFIX ~/a2kit kit-out
     RE_AMPED2_KEYSTORE=~/keys/re-amped2-release.keystore \
     android/build_apk.sh --shell --kit kit-out build-shell $SDL2_SOURCE $SDL2_PREFIX \
-        RE-Amped2-v0.7.0-android-arm64.apk
+        RE-Amped2-v0.7.1-android-arm64.apk
 
 `--shell` stops if anything but the app's own files, `libSDL2.so` and the kit
 is in the APK, or if the kit holds a file of the game or C code made from it,

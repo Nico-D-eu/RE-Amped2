@@ -10,8 +10,8 @@
      signing key: none of the three may change but versionCode, upwards. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.reamped2.app"
-    android:versionCode="7"
-    android:versionName="0.7.0">
+    android:versionCode="8"
+    android:versionName="0.7.1">
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
