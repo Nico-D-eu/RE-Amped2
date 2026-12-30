@@ -385,7 +385,8 @@ You need Android 10 or newer with OpenGL ES 3.2 (most phones since 2017).
 level, with an Xbox controller over Bluetooth. You need a controller; the
 TV's remote isn't enough. The screen stays black for about five seconds
 while the game starts. The first start after an install or update stutters
-while the device prepares the graphics; it keeps the result.
+while the device prepares the graphics; it keeps the result. Building the
+game on the Shield itself takes about 30 minutes.
 
 ---
 
