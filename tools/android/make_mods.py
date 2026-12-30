@@ -77,6 +77,8 @@ def main():
     shutil.rmtree(root, ignore_errors=True)
     shutil.copytree(o.kit / "mods", root)       # tools, content and branding, as in the repository
     (root / "game").symlink_to(o.game, target_is_directory=True)
+    # In an app, Android runs no dex file that the app could still write to.
+    (root / "tools/bin/unluac-dex.jar").chmod(0o444)
     made, packs = root / "mods", root / "mods" / "packs"
 
     progress(0.0, "Making the RE-Amped2 menus")
