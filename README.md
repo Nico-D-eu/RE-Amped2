@@ -484,7 +484,7 @@ writes it the first time it starts, with each line commented out. Remove the
 | Section | Setting | Values |
 |---|---|---|
 | `[Display]` | `WindowSize` | `1280x960`, `1920x1080`, … |
-| | `WindowMode` | `windowed` or `borderless` |
+| | `WindowMode` | `windowed` or `borderless` (the default on Android, where `windowed` keeps the status and navigation bars) |
 | | `RenderScale` | `1` to `8` (fractions such as `1.5` too), or `720p`, `1080p`, `1440p`, `4k` |
 | | `VideoModes` | which of `480p`, `720p`, `1080i`, `widescreen` the game may use, or `none` |
 | | `Anisotropic` | `1` (off) to `16` (default) |
