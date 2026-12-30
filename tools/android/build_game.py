@@ -123,7 +123,7 @@ def generate(kit, xbe, work, version):
         line = line.split("#")[0].strip()
         if line:
             recomp += ["--force-return", line]
-    # Where each step starts, by the time it took on a PC.
+    # Where each step starts, by the time it took on a Galaxy S25.
     steps = [
         (0.00, "Reading the game's program file",
          ["tools.xbe_parser", game_xbe, "--json", project / "game" / "default_analysis.json"]),
@@ -149,9 +149,11 @@ def generate(kit, xbe, work, version):
         code, out = children.run([sys.executable, "-m", *map(str, args)], cwd=tools)
         over.set()
         mover.join()
-        print(f"== {args[0]}: {time.monotonic() - t:.1f} s, exit {code}")
-        print(out[-6000:], flush=True)
+        print(f"== {args[0]}: {time.monotonic() - t:.1f} s, exit {code}", flush=True)
+        # A good step's words stay out of the log: they have data off the disc,
+        # and players send the log in.
         if code != 0:
+            print(out[-3000:])
             print(f"{args[0]} failed")
             raise SystemExit(5 if code in (-9, 137) else 3)
     if not list(gen.glob("recomp_[0-9]*.c")):
