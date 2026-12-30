@@ -44,6 +44,7 @@ def main():
     add(src / "amped2/third_party/rl-achievements/sdk/include", "rl-achievements/include")
     add(src / "xboxrecomp/include", "xboxrecomp/include")
     add(src / "xboxrecomp/src", "xboxrecomp/src", lambda r: r.endswith((".h", ".inc", ".def")))
+    files["xboxrecomp/templates/runtime/recomp_types.h"] = src / "xboxrecomp/templates/runtime/recomp_types.h"
     files["xboxrecomp/tools/__init__.py"] = src / "xboxrecomp/tools/__init__.py"
     for t in ("xbe_parser", "disasm", "func_id", "abi_analysis", "recomp"):
         add(src / "xboxrecomp/tools" / t, "xboxrecomp/tools/" + t,

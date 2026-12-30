@@ -90,7 +90,8 @@ cmake -S "capstone-$CS_V/src" -B cs-build "${NDK_CMAKE[@]}" -DBUILD_SHARED_LIBS=
     -DCAPSTONE_BUILD_TESTS=OFF "-DCMAKE_SHARED_LINKER_FLAGS=$PAGES -s" > cs-config.log
 ninja -C cs-build > cs-build.log
 CC=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android$API-clang
-"$CC" -O2 -s $PAGES "$HERE/android/native/pyrun.c" -L py/prefix/lib -lpython3.14 -o "$OUT/lib/libpyrun.so"
+# It finds Python beside itself, also where the loader ignores LD_LIBRARY_PATH.
+"$CC" -O2 -s $PAGES -Wl,-rpath,'$ORIGIN' "$HERE/android/native/pyrun.c" -L py/prefix/lib -lpython3.14 -o "$OUT/lib/libpyrun.so"
 cp py/prefix/lib/libpython3.14.so "$OUT/lib/"
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$OUT/lib/libpython3.14.so"
 
@@ -100,7 +101,7 @@ cp -r "$HERE"/{CMakeLists.txt,cmake,config} src/amped2/
 cp "$HERE"/src/*.[ch] src/amped2/src/
 [ -d "$HERE/third_party/rl-achievements/sdk" ] || python3 "$HERE/tools/fetch_rl_achievements.py"
 mkdir -p src/amped2/third_party; cp -r "$HERE/third_party/rl-achievements" src/amped2/third_party/
-mkdir src/xboxrecomp; cp -r "$TOOLKIT"/{CMakeLists.txt,include,src,tools} src/xboxrecomp/
+mkdir src/xboxrecomp; cp -r "$TOOLKIT"/{CMakeLists.txt,include,src,templates,tools} src/xboxrecomp/
 find src/xboxrecomp/tools -name output -type d -prune -exec rm -rf {} +
 echo "/* stands in for the C code made from the disc */" > src/amped2/src/recomp/gen/recomp_0000.c
 # Git for Windows' worktrees can't be read from WSL: the versions may be given.

@@ -123,7 +123,7 @@ def generate(kit, xbe, work, version):
         line = line.split("#")[0].strip()
         if line:
             recomp += ["--force-return", line]
-    # Where each step starts, by the time it took on a Galaxy S25.
+    # Where each step starts, by the time it took on a PC.
     steps = [
         (0.00, "Reading the game's program file",
          ["tools.xbe_parser", game_xbe, "--json", project / "game" / "default_analysis.json"]),
@@ -157,6 +157,8 @@ def generate(kit, xbe, work, version):
     if not list(gen.glob("recomp_[0-9]*.c")):
         print("no C code came out")
         raise SystemExit(3)
+    # The part of the generated code that is the same for every game.
+    shutil.copyfile(kit / "xboxrecomp/templates/runtime/recomp_types.h", gen / "recomp_types.h")
     done.write_text(want)
     return gen
 
