@@ -156,7 +156,7 @@ Measured on a riding level (ML1, frame rate unlimited, average and slowest
 | Core i7-8750H laptop (2018, 6 cores) + RTX 2070 Max-Q | Windows 11 | 184 fps (172) | 187 fps (187) | 188 fps (180) |
 | Same laptop, its Intel UHD 630 integrated graphics | Windows 11 | 104 fps (100) | 80 fps (77) | 46 fps (45) |
 | Galaxy S25 (2025 phone) | Android | 58–60 fps at 60 | | |
-| NVIDIA Shield TV Pro (2015, Android TV) | Android | 21–24 fps | | |
+| NVIDIA Shield TV Pro (2015, Android TV) | Android | 51–60 fps at 60 | | |
 | Huawei Mate 10 Pro (2017 phone) | Android | about 19 fps | | |
 
 What other PCs should manage, **estimated** from the laptop above (no
@@ -381,10 +381,11 @@ when you use a gamepad and come back when you touch the screen.
 
 You need Android 10 or newer with OpenGL ES 3.2 (most phones since 2017).
 
-**Android TV.** It runs on a 2015 NVIDIA Shield TV Pro, at 21 to 24 fps in a
+**Android TV.** It runs on a 2015 NVIDIA Shield TV Pro, at 51 to 60 fps in a
 level, with an Xbox controller over Bluetooth. You need a controller; the
 TV's remote isn't enough. The screen stays black for about five seconds
-while the game starts.
+while the game starts. The first start after an install or update stutters
+while the device prepares the graphics; it keeps the result.
 
 ---
 

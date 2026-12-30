@@ -2648,9 +2648,15 @@ manages about 19 fps for the same reason.
    *Only what is in view:* nearly half of ML1's draws leave no pixel, but
    only one in twenty is outside the picture: the game leaves out the rest
    itself. A test for it cost more than it saved. The others are hidden
-   behind something, which takes an occlusion test to know. Open: the game
-   thread waits for the GPU in a bare loop (`0x0031E901`) and keeps a core
-   busy, which may matter with four of them.
+   behind something, which takes an occlusion test to know.
+   **Then the game's own code on Android (same day):** in a shared library
+   each guest register took a call into the dynamic linker on every function
+   entry. They are now one block behind bionic's app slot (24% fewer
+   instructions, no calls), and the executor writes vertices straight into the
+   GPU's memory instead of the render thread copying them again. ML1 on the
+   Shield, 10-second windows: 36–38, then 51–54, then 51–60 fps (cap 60);
+   21–24 in 0.7.0. The game thread is the limit again there, at 85–95% of a
+   core. The bare wait at `0x0031E901` is down to 6% of it.
    Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2
