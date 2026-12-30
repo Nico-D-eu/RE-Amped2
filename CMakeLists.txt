@@ -183,6 +183,11 @@ else()
     # (which never exploits either) has always compiled it.
     target_compile_options(${PROJECT_NAME} PRIVATE -fno-strict-aliasing -fwrapv)
 endif()
+if(ANDROID)
+    # Calls between the generated functions go straight there, not through a
+    # table another library could change.
+    target_link_options(${PROJECT_NAME} PRIVATE -Wl,-Bsymbolic)
+endif()
 
 # MSVC-specific: large address aware, increase section limit for big generated files
 if(MSVC)

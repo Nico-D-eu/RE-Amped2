@@ -142,7 +142,7 @@ def main():
     # What Clang passes for -shared with the NDK (clang -###), and CMake's.
     link = ["-EL", "--fix-cortex-a53-843419", "-z", "now", "-z", "relro", "-z", "max-page-size=16384",
             "--hash-style=gnu", "--eh-frame-hdr", "--build-id=sha1", "-m", "aarch64linux", "-shared",
-            "-soname", "libmain.so", "--gc-sections", "--no-undefined", "--strip-debug",
+            "-Bsymbolic", "-soname", "libmain.so", "--gc-sections", "--no-undefined", "--strip-debug",
             "@KIT@/lib/crtbegin_so.o", "-L@KIT@/lib", "@OBJECTS@", "--start-group",
             *("@KIT@/lib/" + os.path.basename(p) for p in archives), "--end-group",
             "-lSDL2", "-llog", "-landroid", "-lmediandk", "-lGLESv3", "-lEGL", "-latomic", "-ldl", "-lm", "-lc",
