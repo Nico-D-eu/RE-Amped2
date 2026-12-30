@@ -201,6 +201,9 @@ final class GameBuilder {
         } catch (InterruptedException x) {
             p.destroy();
             throw new IOException(x);
+        } catch (IOException x) {
+            stopIf(progress);           // stopping it cuts the reading off
+            throw x;
         }
         stopIf(progress);
         if (code == 5)

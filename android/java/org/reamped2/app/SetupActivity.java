@@ -162,8 +162,8 @@ public class SetupActivity extends Activity {
             mTitle.setText("Installing RE-Amped2: " + InstallService.percent + " %");
             mText.setText(InstallService.text + (InstallService.fromPack ? ""
                     : "\n\nThe game is built here, from your own disc. That takes a few minutes on a fast phone "
-                    + "and much longer on an old device, and the device gets warm. You can leave the app; "
-                    + "it goes on."));
+                    + "and much longer on an old device, and the device gets warm. You can leave the app: "
+                    + "it goes on, but Android then gives it less speed."));
             mBar.setProgress(InstallService.percent);
             return;
         }
