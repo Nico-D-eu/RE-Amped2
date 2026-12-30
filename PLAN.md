@@ -2521,7 +2521,11 @@ waitlist, 2026-12).
 3. **The Android launcher.** **Built (2026-12-22, `docs/android.md`):** an app
    without the game in it, which a release can carry, and a pack the player
    makes on a PC. Open: the release signing key, and the Save Door class,
-   whose licence has to be asked for. The original note:
+   whose licence has to be asked for. **Since 2026-12-30** the app builds the
+   game itself from the player's .iso, with Clang and Python inside the APK
+   (about 52 MB): 3.5 minutes on a Galaxy S25, and a level played. Open: the
+   RE-Amped2 menus, look, dev challenges and mountains in such a game, and a
+   try on an old device. The original note:
    RecompLauncher's docs (checked 2026-12-04)
    cover Android only for cloud saves: `android_saves`,
    `android_saves_shared` (shared storage only), and the "Save Door", a

@@ -37,6 +37,9 @@ it, and `SetupActivity` shows how far it is:
 3. `libmain.so` goes to `files/pack/`, where a pack's goes, and the build
    folder is deleted. `files/pack/built` says which kit made it.
 
+On a Galaxy S25 (2026-12-30) the C code takes 163 s and the compiler 48 s with
+8 files at a time; the battery went from 34 to 42 degrees.
+
 A build that is stopped or cut off goes on where it was. `build.log` in
 `Android/data/org.reamped2.app/files` has the last build's log. After an
 update of the app (`built` differs from the kit's version) the setup screen
