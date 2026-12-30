@@ -46,14 +46,24 @@ def run(root, script, *args):
     return r.returncode == 0
 
 
+def copy_folder(source, target):
+    """Contents only. shutil.copytree would give the folders the modes they
+    have in the app's private storage, and the player couldn't open them."""
+    target.mkdir(parents=True)
+    for p in source.iterdir():
+        if p.is_dir():
+            copy_folder(p, target / p.name)
+        else:
+            shutil.copyfile(p, target / p.name)
+
+
 def put(made, place):
     """A finished folder in place of the one there. They may be on different
     storage, so it is copied beside it first."""
     part, old = place.with_name(place.name + ".part"), place.with_name(place.name + ".old")
     for d in (part, old):
         shutil.rmtree(d, ignore_errors=True)
-    place.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(made, part, copy_function=shutil.copyfile)
+    copy_folder(made, part)
     if place.exists():
         os.rename(place, old)
     os.rename(part, place)
