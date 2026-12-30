@@ -23,7 +23,7 @@ the original Xbox) to Windows as a native PC game. It isn't an emulator. The
 game's own code is translated to C and compiled into a Windows program, on
 your PC, from your own disc. It runs at a steady 60 fps, in widescreen, at
 up to 4K and beyond, with controller and keyboard support. The same
-installer can also build it for your Android phone. On Linux and the Steam
+way, the Android app builds it on your phone. On Linux and the Steam
 Deck, an install script, the AppImage or RecompLauncher builds it the same
 way.
 
@@ -112,7 +112,7 @@ RE-Amped2 is also listed in RecompLauncher, Decomp Buddy and PlayPorted:
 | | New characters and remixed levels | ⬜ planned |
 | **Platforms** | Windows 10 and 11 (64-bit) | ✅ |
 | | Linux (x86-64; arm64 through the install script) | ✅ an install script that builds the game from your disc, the AppImage, RecompLauncher, and a community-maintained AUR package `re-amped2` for Arch, CachyOS and the like. Played on the Steam Deck (SteamOS), and tested under WSL2 and in clean Ubuntu and Arch containers; reports from more distros welcome |
-| | Android phones and tablets (on-screen controls or a gamepad) | ✅ new in 0.5.0: the Windows installer builds the app from your disc and can put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
+| | Android phones and tablets (on-screen controls or a gamepad) | ✅ the app builds the game on the device from your disc image; the Windows installer can build it too, and put it on a phone over USB. Galaxy S25: 58 fps; a 2017 phone (Mate 10 Pro): about 19 fps |
 | | Steam Deck (SteamOS) | ✅ plays well. Install it through RecompLauncher (new in 0.6.1), which downloads its own build tools, or the install script in a Distrobox container, so SteamOS's read-only system isn't touched; see [On the Steam Deck](#on-the-steam-deck) |
 | | macOS | ⬜ planned (builds, untested) |
 | **Launchers** | RecompLauncher: one-click install, settings on the game's page and in Big Picture mode, save backups and cloud saves | ✅ new in 0.5.0 (Windows); Linux and Steam Deck new in 0.6.1, with the build tools downloaded into the game's folder (no administrator rights, no `sudo`) |
@@ -332,8 +332,23 @@ since it is compiled from that release's code; your saves and settings stay.
 ### On Android (new in 0.5.0)
 
 RE-Amped2 runs on Android phones, tablets and handhelds, with on-screen
-controls or a gamepad. Like the PC game, it is built from your own disc, by
-the Windows installer. The app itself has none of the game in it.
+controls or a gamepad. Like the PC game, it is built from your own disc, on
+the phone itself. The app has none of the game in it.
+
+1. Get the app: install RE-Amped2 with RecompLauncher, or take the Android APK
+   from the [releases page](../../releases) (allow installs from that source).
+2. Copy the disc image (`.iso`) of your Amped 2, USA or Europe, to the phone.
+3. Open RE-Amped2, tap **Choose the disc image** and pick it. The app copies
+   the game and builds it: a few minutes on a fast phone, much longer on an
+   old device. You need about 5.5 GB free, and can delete the `.iso`
+   afterwards.
+4. To update, update the app and tap **Build the update**. Your saves stay.
+   Settings go in `Android/data/org.reamped2.app/files/amped2.ini`.
+
+The RE-Amped2 menus and look, the developer challenges and the players'
+mountains aren't in a game built on the phone yet. The Windows installer can
+build one with them, and with the HD movies if you like, and it is also the
+way for a device too weak to build the game itself:
 
 1. Run the installer as usual and tick **Also build for Android**.
    It downloads Java and Google's Android tools (about 3 GB, kept in the
@@ -348,18 +363,14 @@ the Windows installer. The app itself has none of the game in it.
    copies.
 3. Without a phone connected, the install folder gets
    `RE-Amped2-android-pack.zip` (about 4 GB): your game, in one file.
-   - Get the app: install RE-Amped2 on the phone with RecompLauncher, or
-     take the Android APK from the [releases page](../../releases), or
-     `RE-Amped2.apk` from the install folder (allow installs from that
-     source).
-   - Copy the pack to the phone (USB, a card or your own cloud storage),
-     open RE-Amped2, tap **Choose the pack** and pick it. The app copies the
-     game in and starts it. You can delete the pack afterwards.
+   - Get the app as above, or use `RE-Amped2.apk` from the install folder.
+   - Copy the pack to the phone (USB or a card), open RE-Amped2, tap **Choose
+     the disc image** and pick the pack instead. You can delete the pack
+     afterwards.
    - The pack holds your copy of the game, so keep it to yourself. Only open
      packs you built.
 4. To update, build a new pack and choose it from **Add or update game
-   files** (long-press the app's icon). Your saves stay. Settings go in
-   `Android/data/org.reamped2.app/files/amped2.ini`.
+   files** (long-press the app's icon). Your saves stay.
 
 **On-screen controls.** A stick on the left, A, B, X and Y on the right, the
 two triggers above them. On the snow the buttons are the controller's own (B
@@ -610,8 +621,8 @@ installed through RecompLauncher ([On the Steam Deck](#on-the-steam-deck)).
 macOS is planned.
 
 **Android?** Yes, with on-screen controls or a gamepad: see
-[On Android](#on-android-new-in-050). The Windows installer builds the game
-for it from your disc.
+[On Android](#on-android-new-in-050). The app builds the game on your phone
+from your disc image; you don't need a PC.
 
 **Can I install it with RecompLauncher?** Yes, on Windows
 ([In RecompLauncher](#in-recomplauncher-new-in-050)), Linux

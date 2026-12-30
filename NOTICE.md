@@ -108,6 +108,20 @@ OpenSSL 3.0.15's libcrypto (Apache-2.0) and pkgconf 2.3.0 (ISC). A game
 built with it carries the three libraries in its `lib/` folder and their
 licence texts in `licenses/`.
 
+### What the Android app carries to build the game on the device
+
+The app on the releases page holds a build kit (`tools/android/make_kit.sh`,
+`docs/android.md`). It has nothing of the game in it. Its parts, all
+unmodified, with their licence texts in the kit's `licenses/`:
+
+| Part | Where it comes from | Licence |
+|---|---|---|
+| Clang and LLD 21.1.8 | built by this project from the LLVM project's source release, fixed SHA-256 | Apache-2.0 with LLVM exception |
+| Python 3.14.11 for Android | python.org, fixed SHA-256 | PSF licence (and its bundled libraries') |
+| Capstone 5.0.7 | built by this project from the PyPI source release, fixed SHA-256 | BSD-3-Clause |
+| Android's C headers, link stubs and compiler helper libraries | the Android NDK r27c | Apache-2.0, BSD and others (the NDK's `NOTICE`) |
+| Recomp Achievements | see above | Recomp Achievements License 1.0 |
+
 ### HD movie tools the installer can download
 
 When the player ticks "Convert the movies to HD" and agrees in the

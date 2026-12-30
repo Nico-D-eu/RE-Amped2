@@ -3,7 +3,7 @@
 # zipalign and apksigner from the Android SDK.
 #
 #   android/build_apk.sh BUILD_DIR SDL2_SOURCE SDL2_PREFIX [OUT.apk]
-#   android/build_apk.sh --shell WORK_DIR SDL2_SOURCE SDL2_PREFIX [OUT.apk]
+#   android/build_apk.sh --shell [--kit KIT_DIR] WORK_DIR SDL2_SOURCE SDL2_PREFIX [OUT.apk]
 #
 # BUILD_DIR    the NDK build of this project (holds libmain.so), e.g.
 #                cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -21,9 +21,15 @@
 # Android/data/org.reamped2.app/files/game, or give it a pack.
 #
 # --shell makes the app for the releases page (docs/android.md): no
-# libmain.so, nothing of the game. It takes a pack (tools/android/
-# make_pack.py) on the device. It is refused if anything but the app's own
-# files would go in.
+# libmain.so, nothing of the game. It is refused if anything but the app's
+# own files would go in.
+#
+# --kit KIT_DIR (from tools/android/make_kit.sh) puts in what the app builds
+# the game with on the device, from the player's disc image. An app without it
+# only takes a pack made on a PC (tools/android/make_pack.py).
+#
+# TEST_PACKAGE=org.reamped2.app.test TEST_LABEL="RE-Amped2 test" makes an app
+# that installs beside the real one, for trying things out.
 #
 # Signing: the debug key made on first use (~/.android/debug.keystore), fine
 # for sideloading, or for a release the project's own key:
@@ -35,7 +41,15 @@
 # saves). The file is theirs and is not in this repository.
 set -euo pipefail
 SHELL_ONLY=
-if [ "${1:-}" = --shell ]; then SHELL_ONLY=1; shift; mkdir -p "$1"; fi
+KIT=
+while :; do
+    case "${1:-}" in
+        --shell) SHELL_ONLY=1; shift ;;
+        --kit) KIT=$(realpath "$2"); shift 2 ;;
+        *) break ;;
+    esac
+done
+[ -z "$SHELL_ONLY" ] || mkdir -p "$1"
 BUILD=$(realpath "$1"); SDLSRC=$(realpath "$2"); SDLPRE=$(realpath "$3")
 OUT=$(realpath -m "${4:-$BUILD/RE-Amped2.apk}")
 SDK=${ANDROID_HOME:-$HOME/android-sdk}
@@ -61,10 +75,21 @@ javac -nowarn -source 8 -target 8 -cp "$JAR" -d "$W/classes" \
 echo "Manifest, icon and native libraries"
 # The launcher icon (android/res, made from branding/RE-Amped2.ico).
 "$BT/aapt2" compile --dir "$HERE/res" -o "$W/res.zip"
+RENAME=()
+if [ -n "${TEST_PACKAGE:-}" ]; then
+    RENAME=(--rename-manifest-package "$TEST_PACKAGE")
+    sed -i "s/android:label=\"RE-Amped2\"/android:label=\"${TEST_LABEL:-RE-Amped2 test}\"/" "$W/AndroidManifest.xml"
+fi
 "$BT/aapt2" link -o "$W/base.apk" --manifest "$W/AndroidManifest.xml" -I "$JAR" \
-    --min-sdk-version 29 --target-sdk-version 34 "$W/res.zip"
+    --min-sdk-version 29 --target-sdk-version 34 "${RENAME[@]}" "$W/res.zip"
 [ -n "$SHELL_ONLY" ] || cp "$BUILD/libmain.so" "$W/lib/arm64-v8a/"
 cp "$SDLPRE/lib/libSDL2.so" "$W/lib/arm64-v8a/"
+if [ -n "$KIT" ]; then
+    cp "$KIT"/lib/{libllvm,libpyrun,libpython3.14}.so "$W/lib/arm64-v8a/"
+    mkdir -p "$W/assets"; cp "$KIT/kit.zip" "$W/assets/"
+    python3 -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("manifest.txt"))' \
+        "$KIT/kit.zip" > "$W/assets/kit.txt"
+fi
 # Python's zipfile rather than zip(1), which many systems lack.
 python3 - "$W" <<'PY'
 import os, sys, zipfile
@@ -73,20 +98,33 @@ with zipfile.ZipFile(os.path.join(w, "base.apk"), "a", zipfile.ZIP_DEFLATED) as 
     z.write(os.path.join(w, "classes.dex"), "classes.dex")
     for name in sorted(os.listdir(os.path.join(w, "lib", "arm64-v8a"))):
         z.write(os.path.join(w, "lib", "arm64-v8a", name), "lib/arm64-v8a/" + name)
+    if os.path.isdir(os.path.join(w, "assets")):
+        z.write(os.path.join(w, "assets", "kit.txt"), "assets/kit.txt")
+        z.write(os.path.join(w, "assets", "kit.zip"), "assets/kit.zip", zipfile.ZIP_STORED)
 PY
 
 echo "Align and sign"
 "$BT/zipalign" -f -p 4 "$W/base.apk" "$W/aligned.apk"
 if [ -n "$SHELL_ONLY" ]; then
-    # What goes on the releases page: SDL and the app, and nothing else.
+    # What goes on the releases page: SDL, the app and the build kit, and
+    # nothing else. In the kit: no program off the disc, no C made from it.
     python3 - "$W/aligned.apk" <<'PY'
-import sys, zipfile
-libs = [n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith("lib/")]
-extra = [n for n in zipfile.ZipFile(sys.argv[1]).namelist()
-         if not (n in ("AndroidManifest.xml", "classes.dex", "resources.arsc") or n.startswith("res/")
-                 or n == "lib/arm64-v8a/libSDL2.so")]
-if extra or libs != ["lib/arm64-v8a/libSDL2.so"]:
-    sys.exit("not only the app's own files: %s" % (extra or libs))
+import io, sys, zipfile
+apk = zipfile.ZipFile(sys.argv[1])
+lib = "lib/arm64-v8a/"
+own = {"AndroidManifest.xml", "classes.dex", "resources.arsc", lib + "libSDL2.so"}
+kit = {lib + "libllvm.so", lib + "libpyrun.so", lib + "libpython3.14.so", "assets/kit.zip", "assets/kit.txt"}
+names = set(apk.namelist())
+extra = [n for n in names - own - kit if not n.startswith("res/")]
+if extra or lib + "libSDL2.so" not in names or (names & kit and not kit <= names):
+    sys.exit("not only the app's own files, or half a kit: %s" % (extra or sorted(names & kit)))
+if "assets/kit.zip" in names:
+    z = zipfile.ZipFile(io.BytesIO(apk.read("assets/kit.zip")))
+    bad = [i.filename for i in z.infolist()
+           if i.filename.lower().endswith((".xbe", ".iso", ".gfx", ".res", ".xpr")) or "/gen/" in i.filename
+           or b"XBEH" == z.open(i).read(4)]
+    if bad:
+        sys.exit("files of the game in the kit: %s" % bad)
 PY
 fi
 if [ -n "${RE_AMPED2_KEYSTORE:-}" ]; then

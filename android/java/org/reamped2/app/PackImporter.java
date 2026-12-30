@@ -44,6 +44,7 @@ final class PackImporter {
         File lib = GameFiles.packLibrary(c);
         File libPart = new File(lib.getPath() + ".part");
         byte[] buf = new byte[256 * 1024];
+        GameFiles.discMark(c).delete();             // its files may be another disc's
         long done = 0, total, files = 0, wantFiles;
         boolean gotLib = false;
         String version;
@@ -51,8 +52,8 @@ final class PackImporter {
         try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw, buf.length))) {
             ZipEntry e = zip.getNextEntry();
             if (e == null || !e.getName().equals("pack.json"))
-                throw new PackException("This is not a RE-Amped2 pack. Choose the file "
-                        + GameFiles.PACK_NAME + " that the RE-Amped2 installer made on your PC.");
+                throw new PackException("This .zip is not a RE-Amped2 pack. If your disc image is in it, "
+                        + "unzip it first and choose the .iso.");
             try {
                 JSONObject j = new JSONObject(text(zip));
                 if (!"re-amped2-android-pack".equals(j.optString("kind")))
@@ -110,6 +111,7 @@ final class PackImporter {
             libPart.setReadOnly();
             if (!libPart.renameTo(lib))
                 throw new IOException("cannot put the game's library in place");
+            GameFiles.builtMark(c).delete();        // a pack updates this one from now on
         }
         return version;
     }
