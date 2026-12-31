@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- RE-Amped2 for Android (PLAN Phase 27). SetupActivity is what opens: it
      goes on to the game (GameActivity, SDL's activity with libmain.so), or
-     first takes the pack the player built on their PC from their own disc.
+     first asks for the player's disc image and builds the game from it
+     (InstallService). It takes a pack made on a PC as well.
      The app on the releases page has none of the game in it; an app built on
      the player's PC may have libmain.so inside. See docs/android.md.
 
@@ -9,8 +10,8 @@
      signing key: none of the three may change but versionCode, upwards. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.reamped2.app"
-    android:versionCode="7"
-    android:versionName="0.7.0">
+    android:versionCode="8"
+    android:versionName="0.7.1">
     <uses-feature android:glEsVersion="0x00030002" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -18,6 +19,10 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The install goes on while the player looks at something else. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <application android:label="RE-Amped2"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner"
@@ -47,6 +52,9 @@
             android:launchMode="singleInstance"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
+            android:exported="false" />
+        <service android:name="org.reamped2.app.InstallService"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
         <!-- SAVE_DOOR -->
     </application>

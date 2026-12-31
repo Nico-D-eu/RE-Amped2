@@ -2521,7 +2521,11 @@ waitlist, 2026-12).
 3. **The Android launcher.** **Built (2026-12-22, `docs/android.md`):** an app
    without the game in it, which a release can carry, and a pack the player
    makes on a PC. Open: the release signing key, and the Save Door class,
-   whose licence has to be asked for. The original note:
+   whose licence has to be asked for. **Since 2026-12-30** the app builds the
+   game itself from the player's .iso, with Clang and Python inside the APK
+   (about 75 MB), with the menus, look, dev challenges and mountains: 5.5
+   minutes on a Galaxy S25, and levels played. Open: a try on an old device.
+   The original note:
    RecompLauncher's docs (checked 2026-12-04)
    cover Android only for cloud saves: `android_saves`,
    `android_saves_shared` (shared storage only), and the "Save Door", a
@@ -2635,6 +2639,24 @@ manages about 19 fps for the same reason.
    an RTX 2070 under WSLg (9.28 against 11.10 ms); no difference where the
    CPU is the limit. Not measured on a phone.
    Also open: about 5 ms more at 4K on the UHD 630.
+   **OpenGL, for old devices (2026-12-30):** on a Shield TV Pro the render
+   thread was the limit, at about 50 us a draw. A draw now sends only what
+   differs from the last, and a run of meshes with the same transform and
+   state is drawn with one call per set of textures: about 400 calls a frame
+   instead of 925 to 1,081 in ML1. Same picture but for a few pixels where
+   two surfaces lie at exactly the same depth (toolkit, `RECOMP_GL_BATCH`).
+   *Only what is in view:* nearly half of ML1's draws leave no pixel, but
+   only one in twenty is outside the picture: the game leaves out the rest
+   itself. A test for it cost more than it saved. The others are hidden
+   behind something, which takes an occlusion test to know.
+   **Then the game's own code on Android (same day):** in a shared library
+   each guest register took a call into the dynamic linker on every function
+   entry. They are now one block behind bionic's app slot (24% fewer
+   instructions, no calls), and the executor writes vertices straight into the
+   GPU's memory instead of the render thread copying them again. ML1 on the
+   Shield, 10-second windows: 36–38, then 51–54, then 51–60 fps (cap 60);
+   21–24 in 0.7.0. The game thread is the limit again there, at 85–95% of a
+   core. The bare wait at `0x0031E901` is down to 6% of it.
    Ranking: guest code first (items 9, 6, 5). Spread: no single game function above 5%; hottest `sub_0002D786` 5%, `sub_001412B0` 4%,
    `sub_00236B90` 3%. Taken already: `recomp_lookup_manual` as a switch
    (3% of the thread on every indirect call; about +4% fps, amped2

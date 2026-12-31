@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -17,39 +18,50 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.InputStream;
 
 /**
- * What the app's icon opens. With the game's files in place it goes straight
- * to the game; without them it takes the pack the player built on their PC.
- * ACTION_SETUP (the icon's long-press menu) opens it on purpose, to update
- * the files. RecompLauncher's "Easy Setup" works through the same file
- * picker, and what it passes to the app goes on to the game.
+ * What the app's icon opens. With the game in place it goes straight to it;
+ * without it, it asks for the disc image and has InstallService build the
+ * game from it. ACTION_SETUP (the icon's long-press menu) opens it on
+ * purpose, to update or repair the game. RecompLauncher's "Easy Setup" works
+ * through the same file picker, and what it passes to the app goes on to the
+ * game.
  */
-public class SetupActivity extends Activity implements PackImporter.Progress {
+public class SetupActivity extends Activity {
     static final String ACTION_SETUP = "org.reamped2.app.SETUP";
     private static final int PICK = 1;
     private static final String TAG = "RE-Amped2";
 
     private TextView mTitle, mText;
-    private Button mPick, mFound, mPlay;
+    private Button mPick, mFound, mPlay, mBuild, mStop;
     private ProgressBar mBar;
-    private volatile boolean mStop;
-    private boolean mBusy;
-    private int mLastPercent = -1;
+    private boolean mWasBusy;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        if (!ACTION_SETUP.equals(getIntent().getAction()) && GameFiles.ready(this)) {
+        if (!ACTION_SETUP.equals(getIntent().getAction()) && !InstallService.busy
+                && GameFiles.ready(this) && !GameFiles.outdated(this)) {
             play();
             return;
         }
         build();
-        idle(null);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (mTitle == null)
+            return;                     // on its way to the game
+        InstallService.listener = this::show;
+        show();
+    }
+
+    @Override
+    protected void onStop() {
+        InstallService.listener = null;
+        super.onStop();
     }
 
     private void play() {
@@ -105,14 +117,16 @@ public class SetupActivity extends Activity implements PackImporter.Progress {
         box.addView(mBar, p);
 
         mPlay = button(box, "Play", v -> play());
-        mFound = button(box, "Use the pack found in this app's folder", v -> {
+        mBuild = button(box, "Build the game", v -> begin(null));
+        mFound = button(box, "", v -> {
             try {
-                take(new FileInputStream(found()));
+                begin(ParcelFileDescriptor.open(found(), ParcelFileDescriptor.MODE_READ_ONLY));
             } catch (FileNotFoundException x) {
-                idle("The pack is gone from the app's folder.");
+                idle("The file is gone from the app's folder.");
             }
         });
-        mPick = button(box, "Choose the pack\u2026", v -> pick());
+        mPick = button(box, "", v -> pick());
+        mStop = button(box, "Stop", v -> askStop());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -121,29 +135,86 @@ public class SetupActivity extends Activity implements PackImporter.Progress {
         setContentView(scroll);
     }
 
+    /** A disc image or a pack someone put in the app's folder (over USB, or on
+     *  a TV box without a file picker). */
     private File found() {
-        return new File(GameFiles.data(this), GameFiles.PACK_NAME);
+        File dir = GameFiles.data(this);
+        File[] images = GameFiles.kitVersion(this) == null ? null : dir.listFiles(
+                f -> f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".iso"));
+        return images != null && images.length > 0 ? images[0] : new File(dir, GameFiles.PACK_NAME);
     }
 
-    /** The screen while nothing is being unpacked. */
+    private static void visible(View v, boolean yes) {
+        v.setVisibility(yes ? View.VISIBLE : View.GONE);
+    }
+
+    private void show() {
+        if (InstallService.busy) {
+            if (!mWasBusy) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                visible(mBar, true);
+                for (Button b : new Button[] { mPlay, mBuild, mFound, mPick })
+                    visible(b, false);
+                visible(mStop, true);
+                mStop.requestFocus();
+            }
+            mWasBusy = true;
+            mTitle.setText("Installing RE-Amped2: " + InstallService.percent + " %");
+            mText.setText(InstallService.text + (InstallService.fromPack ? ""
+                    : "\n\nThe game is built here, from your own disc. That takes a few minutes on a fast phone "
+                    + "and much longer on an old device, and the device gets warm. You can leave the app: "
+                    + "it goes on, but Android then gives it less speed."));
+            mBar.setProgress(InstallService.percent);
+            return;
+        }
+        boolean ended = mWasBusy;
+        mWasBusy = false;
+        idle(InstallService.problem);
+        if (ended && InstallService.problem == null && found().isFile())
+            offerDelete();
+    }
+
+    /** The screen while nothing is being installed. */
     private void idle(String problem) {
-        boolean ready = GameFiles.ready(this);
-        mBusy = false;
+        boolean ready = GameFiles.ready(this), game = GameFiles.hasGame(this);
+        boolean kit = GameFiles.kitVersion(this) != null, old = ready && GameFiles.outdated(this);
+        boolean found = found().isFile();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        mTitle.setText(ready ? "RE-Amped2 is ready" : "One more step");
-        mText.setText(problem != null ? problem : ready
-                ? "To update the game's files, choose a new pack. Your saves are kept."
-                : "This app has none of Amped 2 in it. The game comes from your own disc:\n\n"
-                + "1. On a Windows PC, run the RE-Amped2 installer with your disc image and tick "
-                + "\u201CAlso build for Android\u201D.\n"
-                + "2. Copy " + GameFiles.PACK_NAME + " from the install folder to this device.\n"
-                + "3. Choose it here.\n\n"
-                + "A pack has the game's program in it. Only open one you built yourself.");
-        mBar.setVisibility(View.GONE);
-        mPlay.setVisibility(ready ? View.VISIBLE : View.GONE);
-        mFound.setVisibility(found().isFile() ? View.VISIBLE : View.GONE);
-        mPick.setVisibility(View.VISIBLE);
-        (ready ? mPlay : found().isFile() ? mFound : mPick).requestFocus();
+        mTitle.setText(old ? "RE-Amped2 has an update" : ready ? "RE-Amped2 is ready" : "One more step");
+        String text;
+        if (problem != null)
+            text = problem;
+        else if (old)
+            text = "The game is built again from the files that are already here. That takes a few minutes on a fast "
+                    + "phone. Your saves are kept.";
+        else if (ready)
+            text = kit ? "To install the game again, choose your disc image. Your saves are kept."
+                    : "To update the game's files, choose a new pack. Your saves are kept.";
+        else if (kit && game)
+            text = "The game's files are here. What is left is to build the game from them.";
+        else if (kit)
+            text = "This app has none of Amped 2 in it. The game comes from your own disc.\n\n"
+                    + "Choose the disc image (.iso) of your Amped 2, USA or Europe. The game is then built here, on "
+                    + "this device. You need about 5.5 GB of free space, and can delete the .iso afterwards.";
+        else
+            text = "This app has none of Amped 2 in it. The game comes from your own disc:\n\n"
+                    + "1. On a Windows PC, run the RE-Amped2 installer with your disc image and tick "
+                    + "\u201CAlso build for Android\u201D.\n"
+                    + "2. Copy " + GameFiles.PACK_NAME + " from the install folder to this device.\n"
+                    + "3. Choose it here.\n\n"
+                    + "A pack has the game's program in it. Only open one you built yourself.";
+        mText.setText(text + (ready && problem == null ? InstallService.notes : ""));
+        mBuild.setText(old ? "Build the update" : "Build the game");
+        mPlay.setText(old ? "Play the version you have" : "Play");
+        mPick.setText(kit ? "Choose the disc image (.iso)\u2026" : "Choose the pack\u2026");
+        mFound.setText("Use " + found().getName() + " from this app's folder");
+        visible(mBar, false);
+        visible(mStop, false);
+        visible(mPlay, ready);
+        visible(mBuild, kit && game && (old || !ready));
+        visible(mFound, found);
+        visible(mPick, true);
+        (mBuild.getVisibility() == View.VISIBLE ? mBuild : ready ? mPlay : found ? mFound : mPick).requestFocus();
     }
 
     private void pick() {
@@ -154,7 +225,7 @@ public class SetupActivity extends Activity implements PackImporter.Progress {
             startActivityForResult(i, PICK);
         } catch (ActivityNotFoundException x) {
             /* Some TV boxes have no file picker. */
-            idle("This device has no file picker. Copy the pack to\n" + found()
+            idle("This device has no file picker. Copy the file to the folder\n" + GameFiles.data(this)
                     + "\nand open RE-Amped2 again.");
         }
     }
@@ -163,59 +234,29 @@ public class SetupActivity extends Activity implements PackImporter.Progress {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         Uri uri = data != null ? data.getData() : null;
-        if (request != PICK || result != RESULT_OK || uri == null || mBusy)
+        if (request != PICK || result != RESULT_OK || uri == null || InstallService.busy)
             return;
         try {
-            InputStream in = getContentResolver().openInputStream(uri);
-            if (in == null)
-                throw new FileNotFoundException("no stream");
-            take(in);
-        } catch (IOException | SecurityException x) {
-            Log.w(TAG, "cannot open the pack", x);
+            ParcelFileDescriptor f = getContentResolver().openFileDescriptor(uri, "r");
+            if (f == null)
+                throw new FileNotFoundException("no file");
+            begin(f);
+        } catch (FileNotFoundException | SecurityException x) {
+            Log.w(TAG, "cannot open the file", x);
             idle("The file can't be opened: " + x.getMessage());
         }
     }
 
-    private void take(final InputStream in) {
-        mBusy = true;
-        mStop = false;
-        mLastPercent = -1;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        mTitle.setText("Copying the game");
-        mText.setText("This takes a few minutes. Keep the app open.");
-        mBar.setProgress(0);
-        mBar.setVisibility(View.VISIBLE);
-        mPlay.setVisibility(View.GONE);
-        mFound.setVisibility(View.GONE);
-        mPick.setVisibility(View.GONE);
-        new Thread(() -> {
-            String problem = null, version = null;
-            try {
-                version = PackImporter.run(this, in, this);
-                Log.i(TAG, "pack " + version + " unpacked");
-            } catch (PackImporter.PackException x) {
-                problem = x.getMessage();
-            } catch (IOException x) {
-                problem = "The pack can't be unpacked: " + x.getMessage();
-            }
-            if (problem != null)
-                Log.w(TAG, "pack: " + problem);
-            final String p = problem;
-            runOnUiThread(() -> {
-                if (isDestroyed())
-                    return;
-                idle(p);
-                if (p == null && found().isFile())
-                    offerDelete();
-            });
-        }, "pack").start();
+    private void begin(ParcelFileDescriptor from) {
+        InstallService.begin(this, from);
+        show();
     }
 
-    /** The copy in the app's folder has done its job and is as big as the game. */
+    /** The file in the app's folder has done its job and is as big as the game. */
     private void offerDelete() {
         final File f = found();
         new AlertDialog.Builder(this)
-                .setMessage("The game is in place. Delete the pack file from the app's folder? "
+                .setMessage("The game is in place. Delete " + f.getName() + " from the app's folder? "
                         + "It takes " + (f.length() >> 20) + " MB.")
                 .setPositiveButton("Delete", (d, w) -> {
                     f.delete();
@@ -225,36 +266,11 @@ public class SetupActivity extends Activity implements PackImporter.Progress {
                 .show();
     }
 
-    @Override
-    public void at(long done, long total, String name) {
-        final int percent = total > 0 ? (int) (done * 100 / total) : 0;
-        if (percent == mLastPercent)
-            return;
-        mLastPercent = percent;
-        runOnUiThread(() -> mBar.setProgress(percent));
-    }
-
-    @Override
-    public boolean cancelled() {
-        return mStop;
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (!mBusy) {
-            super.onBackPressed();
-            return;
-        }
+    private void askStop() {
         new AlertDialog.Builder(this)
-                .setMessage("Stop copying the game?")
-                .setPositiveButton("Stop", (d, w) -> mStop = true)
+                .setMessage("Stop the install? What is done so far is kept.")
+                .setPositiveButton("Stop", (d, w) -> InstallService.cancel())
                 .setNegativeButton("Go on", null)
                 .show();
-    }
-
-    @Override
-    protected void onDestroy() {
-        mStop = true;
-        super.onDestroy();
     }
 }

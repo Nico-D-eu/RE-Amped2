@@ -100,7 +100,7 @@ def _decompile_one(job):
         f.write(lua50beta.beta_to_final(data))
         tmp = f.name
     try:
-        r = subprocess.run(["java", "-jar", str(BIN / "unluac.jar"), tmp],
+        r = subprocess.run(lua50beta.unluac_command(BIN / "unluac.jar", tmp),
                            capture_output=True, text=True, encoding="latin-1")
     finally:
         os.unlink(tmp)

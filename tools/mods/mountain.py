@@ -1452,12 +1452,12 @@ def decompile(data):
     if not lua50beta.is_beta_chunk(data):
         return data.decode("latin-1")
     jar = ROOT / "tools" / "bin" / "unluac.jar"
-    if not jar.exists():
+    if sys.platform != "android" and not jar.exists():
         raise ValueError("tools/bin/unluac.jar is missing (tools/assets/README.md says where to get it)")
     with tempfile.TemporaryDirectory() as folder:
         chunk = Path(folder) / "script.luac"
         chunk.write_bytes(lua50beta.beta_to_final(data))
-        r = subprocess.run(["java", "-jar", str(jar), str(chunk)],
+        r = subprocess.run(lua50beta.unluac_command(jar, chunk),
                            capture_output=True, text=True, encoding="latin-1")
     if r.returncode or not r.stdout.strip():
         raise ValueError("a script of the level couldn't be decompiled: " + (r.stderr.strip() or "no output"))
@@ -1695,7 +1695,9 @@ def mine(project, files):
         print("The game was installed without the RE-Amped2 menus, where the mountains are picked.\n"
               "Run the installer again with the menus ticked, then this.")
         return 1
-    if not shutil.which("java"):
+    sys.path.insert(0, str(ROOT / "tools" / "assets"))
+    import lua50beta
+    if not lua50beta.has_java():
         print("This needs Java, and it wasn't found. Run the RE-Amped2 installer again: it can fetch it.")
         return 1
     ships = lambda ident: (packs / ("mountain-" + ident)).exists() and not (packs / ("mountain-" + ident) / "mine").exists()
